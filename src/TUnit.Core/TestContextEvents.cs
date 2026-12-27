@@ -26,6 +26,7 @@ public class TestContextEvents : ITestEvents
     internal Action<object, object, bool>? StaticPropertyResolved { get; set; }
     internal Action<object, object?, string, Type, Func<object, object?>?>? StaticPropertyAssigning { get; set; }
     internal Action<object, object?>? StaticPropertyAssigned { get; set; }
+    internal Func<IDisposable?>? HoldStaticRead { get; set; }
     internal Action<object, string>? StaticPropertyReading { get; set; }
     internal Action<object, object?>? StaticPropertyRead { get; set; }
     internal Action<object>? StaticInjectionFailed { get; set; }

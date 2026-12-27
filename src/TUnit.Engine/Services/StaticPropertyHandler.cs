@@ -40,6 +40,18 @@ internal sealed class StaticPropertyHandler
         private Exception? _error;
         private ObjectTracker? _tracker;
         private StaticPropertyMetadata? _publishedProperty;
+        private ConcurrentDictionary<object[], byte>? _releasing;
+
+        // A cancelled predecessor can retire its last lease between a getter and
+        // the report of its value. Protect only this registration's pending releases.
+        private ObjectTracker.ScopeSnapshotHold? HoldPendingReleases()
+        {
+            if (_releasing is not { IsEmpty: false }) return null;
+            var hold = new ObjectTracker.ScopeSnapshotHold();
+            foreach (var graph in _releasing)
+                foreach (var item in graph.Key) hold.Protect(item);
+            return hold;
+        }
 
         public async ValueTask AcquireAsync(StaticPropertyHandler handler, StaticPropertyMetadata property, CancellationToken cancellationToken)
         {
@@ -129,6 +141,7 @@ internal sealed class StaticPropertyHandler
                             }
                         };
                         _context.Events.StaticPropertyAssigned = (target, item) => Record(target, item, InjectionEdge.Assigned);
+                        if (_releasing is { IsEmpty: false }) _context.Events.HoldStaticRead = HoldPendingReleases;
                         _context.Events.StaticPropertyReading = (target, property) =>
                         {
                             lock (injections)
@@ -156,6 +169,7 @@ internal sealed class StaticPropertyHandler
                             if (target is not IAsyncDiscoveryInitializer && !ObjectGraphDiscoverer.MayHaveNestedObjects(target.GetType())) return;
                             // Discovery runs before assignment. Keep the actual edges for scope
                             // ownership even if a later getter returns a different child.
+                            using var predecessors = HoldPendingReleases();
                             using var scan = new ObjectTracker.ScopeSnapshotHold();
                             scan.Protect(target);
                             var captured = new ObjectGraphDiscoverer.StaticPropertyGraph { Hold = scan, Boxes = graph.Boxes };
@@ -192,6 +206,7 @@ internal sealed class StaticPropertyHandler
                                 }
                             }
                             scan.Dispose();
+                            predecessors?.Dispose();
                             await InitializeGraphAsync(target, captured.GetInitializationLevels(target), token, child =>
                             {
                                 lock (injections)
@@ -217,6 +232,7 @@ internal sealed class StaticPropertyHandler
                             _context.Events.StaticPropertyResolved = null;
                             _context.Events.StaticPropertyAssigning = null;
                             _context.Events.StaticPropertyAssigned = null;
+                            _context.Events.HoldStaticRead = null;
                             _context.Events.StaticPropertyReading = null;
                             _context.Events.StaticPropertyRead = null;
                             _context.Events.StaticInjectionFailed = null;
@@ -227,7 +243,7 @@ internal sealed class StaticPropertyHandler
                         ObjectGraphDiscoverer.StaticPropertyGraph? scopeSnapshot = null;
                         var localScopes = _context.EventsIfCreated?.DataRowScopes;
                         // A service can also belong to a scope from another session.
-                        using var hold = new ObjectTracker.ScopeSnapshotHold();
+                        using var hold = HoldPendingReleases() ?? new ObjectTracker.ScopeSnapshotHold();
                         graph.Hold = hold;
                         if (graph.Failure == null && localScopes != null)
                         {
@@ -356,6 +372,7 @@ internal sealed class StaticPropertyHandler
             TestBuilderContext context;
             ObjectTracker tracker;
             List<object> trackedObjects;
+            object[]? releasing = null;
             Dictionary<object, Func<ValueTask>?>? discoveryReleases;
             await _gate.WaitAsync().ConfigureAwait(false);
             try
@@ -386,6 +403,8 @@ internal sealed class StaticPropertyHandler
 
                 // Cancellation ends the wait, not the initializer. Hand off this graph
                 // alone so later callbacks and a fresh acquisition can proceed.
+                releasing = trackedObjects.ToArray();
+                (_releasing ??= new()).TryAdd(releasing, 0);
                 _trackedObjects = [];
             }
             finally
@@ -434,6 +453,11 @@ internal sealed class StaticPropertyHandler
                 }
                 try { await ReleaseScopesAsync().ConfigureAwait(false); }
                 catch (Exception ex) { errors.Add(ex); }
+                if (releasing != null)
+                {
+                    _releasing!.TryRemove(releasing, out _);
+                    releasing = null;
+                }
                 trackedObjects.Clear();
                 if (pending != null)
                 {

@@ -267,9 +267,8 @@ internal sealed class PropertyInjector
         // Preserve that contract without acquiring unreadable attribute-owned dependencies.
         if (getter == null && !IsScalar(metadata.PropertyType) && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName)
             .IsDefined(typeof(IDataSourceAttribute), inherit: false)) throw MissingGetter(instance, metadata.PropertyName);
-        if (!metadata.PropertyType.IsValueType && getter?.Invoke(instance) is { } existing)
+        if (!metadata.PropertyType.IsValueType && ReadProperty(instance, getter, events) != null)
         {
-            events.StaticPropertyRead?.Invoke(instance, existing);
             return;
         }
 
@@ -342,9 +341,8 @@ internal sealed class PropertyInjector
     {
         var property = injection.Property;
         if (injection.Getter == null && !IsScalar(property.PropertyType)) throw MissingGetter(instance, property.Name);
-        if (!property.PropertyType.IsValueType && injection.Getter?.Invoke(instance) is { } existing)
+        if (!property.PropertyType.IsValueType && ReadProperty(instance, injection.Getter, events) != null)
         {
-            events.StaticPropertyRead?.Invoke(instance, existing);
             return;
         }
 
@@ -369,6 +367,15 @@ internal sealed class PropertyInjector
         events.StaticPropertyAssigning?.Invoke(instance, resolvedValue, property.Name, property.PropertyType, injection.Getter);
         propertySetter(instance, resolvedValue);
         events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
+    }
+
+    private static object? ReadProperty(object instance, Func<object, object?>? getter, TestContextEvents events)
+    {
+        if (getter == null) return null;
+        using var hold = events.HoldStaticRead?.Invoke();
+        var value = getter(instance);
+        events.StaticPropertyRead?.Invoke(instance, value);
+        return value;
     }
 
     // A write-only setter can consume a scalar without hiding a dependency from cleanup.
@@ -422,8 +429,7 @@ internal sealed class PropertyInjector
                 }
 
                 events.StaticPropertyReading?.Invoke(instance, metadata.PropertyName);
-                var value = getter(instance);
-                events.StaticPropertyRead?.Invoke(instance, value);
+                var value = ReadProperty(instance, getter, events);
                 await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }
@@ -434,8 +440,7 @@ internal sealed class PropertyInjector
                 var injection = plan.ReflectionProperties[i];
                 if (injection.Getter == null) continue;
                 events.StaticPropertyReading?.Invoke(instance, injection.Property.Name);
-                var value = injection.Getter(instance);
-                events.StaticPropertyRead?.Invoke(instance, value);
+                var value = ReadProperty(instance, injection.Getter, events);
                 await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }

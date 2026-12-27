@@ -1,3 +1,4 @@
+using System.Threading.Tasks.Sources;
 using TUnit.Core.Discovery;
 using TUnit.Core.Interfaces;
 using TUnit.Core.Tracking;
@@ -2857,6 +2858,88 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    public async Task Replacement_Retains_A_Live_Leaf_Between_Its_Getter_And_The_Injection_Report()
+    {
+        var first = CreateInitializingHandler(CreateSession());
+        var leaf = new SharedLeaf();
+        var pending = new PendingInitializer();
+        var original = new InterruptedHandoff(leaf, pending);
+        var current = original;
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(InterruptedHandoff), PropertyName = "ReplacementRead",
+            PropertyType = typeof(InterruptedHandoff), InitializerAsync = () => Task.FromResult<object?>(current)
+        };
+        var session = CreateSession();
+        var resumed = false;
+        var liveAtRead = false;
+        var injector = new Lazy<PropertyInjector>(() =>
+        {
+            // Resume the old release after the getter returns, before reporting its value.
+            var events = TestSessionContext.GlobalStaticPropertyContext.Events;
+            var report = events.StaticPropertyRead!;
+            events.StaticPropertyRead = (target, item) =>
+            {
+                if (!resumed && ReferenceEquals(item, leaf))
+                {
+                    liveAtRead = leaf.DisposeCount == 0;
+                    resumed = true;
+                    original.Resume();
+                }
+                report(target, item);
+            };
+            return new(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), session.Id);
+        });
+        var second = new StaticPropertyHandler(null!, new(new(), GlobalContext.Current.Disposer), null!, injector, session);
+        using var cancellation = new CancellationTokenSource();
+        var timeout = TimeSpan.FromMinutes(1);
+        try
+        {
+            var acquisition = InitializeWithoutAmbientTestAsync(first, metadata, cancellation.Token);
+            await pending.Started.Task.WaitAsync(timeout);
+            cancellation.Cancel();
+            await Assert.That(() => acquisition.WaitAsync(timeout)).Throws<InvalidOperationException>();
+            await first.ReleaseSessionCallbacksAfterFailedInitializationAsync().AsTask().WaitAsync(timeout);
+            pending.Finish.SetResult();
+            await original.Suspended.Task.WaitAsync(timeout);
+
+            current = new InterruptedHandoff(leaf);
+            await InitializeWithoutAmbientTestAsync(second, metadata).WaitAsync(timeout);
+            await Assert.That(liveAtRead).IsTrue();
+            await Assert.That(leaf.DisposeCount).IsEqualTo(0);
+        }
+        finally
+        {
+            pending.Finish.TrySetResult();
+            if (!resumed) original.Resume();
+            await first.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+            await second.DisposeStaticPropertiesAsync([], []);
+        }
+        await leaf.Disposed.Task.WaitAsync(timeout);
+        await Assert.That(leaf.DisposeCount).IsEqualTo(1);
+    }
+
+    private sealed class InterruptedHandoff(SharedLeaf leaf, PendingInitializer? pending = null) : IAsyncInitializer, IAsyncDisposable, IValueTaskSource
+    {
+        [InstanceMethodDataSource(nameof(GetLeaf))]
+        public SharedLeaf Shared { get; set; } = leaf;
+        public SharedLeaf GetLeaf() => throw new InvalidOperationException();
+        public Task InitializeAsync() => pending?.InitializeAsync() ?? Task.CompletedTask;
+
+        private ManualResetValueTaskSourceCore<bool> _release;
+        internal readonly TaskCompletionSource Suspended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal void Resume() => _release.SetResult(true);
+        public ValueTask DisposeAsync() => pending == null ? default : new(this, _release.Version);
+        public void GetResult(short token) => _release.GetResult(token);
+        public ValueTaskSourceStatus GetStatus(short token) => _release.GetStatus(token);
+        public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
+        {
+            _release.OnCompleted(continuation, state, token, flags);
+            Suspended.SetResult();
+        }
+    }
+
+    [Test]
     [Arguments(false, false)]
     [Arguments(true, false)]
     [Arguments(false, true)]
@@ -2909,7 +2992,8 @@ public class StaticPropertyHandlerCleanupTests
     private sealed class SharedLeaf : IDisposable
     {
         public int DisposeCount;
-        public void Dispose() => DisposeCount++;
+        public readonly TaskCompletionSource Disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Dispose() { DisposeCount++; Disposed.TrySetResult(); }
     }
 
     private sealed class LeafSource(SharedLeaf leaf)
