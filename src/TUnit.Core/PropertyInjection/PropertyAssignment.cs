@@ -70,21 +70,20 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
         // Keep the original setup error even if a nested getter also fails.
         var graph = new ObjectGraphDiscoverer().DiscoverTrackableObjectGraph(value, default, retainPartialGraphOnError: true);
         var seen = new HashSet<object>(Helpers.ReferenceEqualityComparer<object>.Instance);
-        var retained = new List<(int Level, object Value)>();
         for (var i = 0; i < graph.Count; i++)
         foreach (var item in graph.Values[i])
         {
             if (!seen.Add(item)) continue;
             foreach (var owner in ExternalObjectOwnership.FindOwners(item))
                 owner.CaptureOwnershipFor(item, [], retainPartialGraphOnError: true);
-            if (item is IDisposable or IAsyncDisposable)
-                retained.Add((i, item));
         }
 
-        // Register leaves first so each parent can release before its dependencies.
-        for (var i = retained.Count - 1; i >= 0; i--)
+        // A shallow alias can precede its parent. Register each identity only at its
+        // deepest occurrence so the parent can order cleanup before that dependency.
+        for (var level = graph.Count - 1; level >= 0; level--)
+        foreach (var item in graph.Values[level])
         {
-            var (level, item) = retained[i];
+            if (!seen.Remove(item) || item is not IDisposable and not IAsyncDisposable) continue;
             if (ObjectTracker.IsExternallyOwned(item))
                 events.DataRowScopes?.RegisterPropertyCleanup(null, item, graph, level);
             else

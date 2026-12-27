@@ -1125,6 +1125,45 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    public async Task Releasing_A_Shallow_Alias_First_Disposes_The_Parent_Of_The_Deeper_Dependency()
+    {
+        var parent = new GraphChild { Injected = new(), Service = new() };
+        var graph = new AliasedDependencyGraph { Alias = parent.Injected, Parent = parent };
+        var events = new TestContextEvents();
+        var argument = Core.Tracking.ObjectTracker.RetainForRowCleanup(graph.Alias);
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
+        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), graph, events)).Throws<InvalidOperationException>();
+        var scopes = events.DataRowScopes!;
+        var ownerCount = scopes.GetOwners().Length;
+        await scopes.ReleaseAsync(graph.Alias);
+        await argument.DisposeAsync();
+        await scopes.CompleteAsync();
+        await Assert.That(ownerCount).IsEqualTo(4);
+        await Assert.That(graph.Cycle.DisposeCount).IsEqualTo(1);
+        await parent.AssertDisposedAsync();
+    }
+
+    public sealed class AliasedDependencyGraph
+    {
+        [ClassDataSource<GraphDependency>]
+        public GraphDependency Alias { get; set; } = null!;
+
+        [ClassDataSource<GraphChild>]
+        public GraphChild Parent { get; set; } = null!;
+
+        [ClassDataSource<CyclicDependency>]
+        public CyclicDependency Cycle { get; set; } = new();
+    }
+
+    public sealed class CyclicDependency : IAsyncInitializer, IDisposable
+    {
+        public IAsyncInitializer Next => this;
+        public int DisposeCount;
+        public Task InitializeAsync() => Task.CompletedTask;
+        public void Dispose() => DisposeCount++;
+    }
+
+    [Test]
     public async Task Aliased_Arguments_Release_Both_Assignments_And_Their_Dependencies()
     {
         var fixture = new RetiredGraphFixture();
