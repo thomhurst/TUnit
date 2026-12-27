@@ -7,7 +7,7 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
-    public async Task NonTestFixturesKeepInheritedProvidersAcrossClassAndMethodSources()
+    public async Task NonTestFixturesKeepInheritedProvidersAcrossClassMethodAndCustomSources()
     {
         const string source = """
             using TUnit.Core;
@@ -22,6 +22,12 @@ public class InjectedProviderRootingTests
             public class FromMethod : Base { private new static int Rows() => 5; }
             public class FromExternal : Base { private new static int Rows() => 6; }
             public class FromInstance : Base { private new static int Rows() => 7; }
+            public class FromContainer : Base { private new static int Rows() => 8; }
+            public class ResolveAttribute : DependencyInjectionDataSourceAttribute<object>
+            {
+                public override object CreateScope(DataGeneratorMetadata metadata) => new();
+                public override object Create(object scope, System.Type type) => new FromContainer();
+            }
             public class Sources
             {
                 public static FromExternal GetExternal() => new();
@@ -31,6 +37,7 @@ public class InjectedProviderRootingTests
                 [ClassDataSource<StaticFixture>] public static StaticFixture First { get; set; }
                 [ClassDataSource(typeof(Explicit))] public Base Second { get; set; }
                 [ClassDataSource] public Inferred Third { get; set; }
+                [Resolve] public FromContainer Injected { get; set; }
                 public static FromMethod GetFixture() => new();
                 public FromInstance GetInstance() => new();
                 [Test, MethodDataSource(nameof(GetFixture))] public void TestMethod(FromMethod value) { }
@@ -51,6 +58,7 @@ public class InjectedProviderRootingTests
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"FromMethod\", \"Consumer\")");
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"FromExternal\", \"Consumer\")");
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"FromInstance\", \"Consumer\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"FromContainer\", \"Consumer\")");
         await Assert.That(generated).Contains("static TUnit_PropertyRegistration()");
     }
 }
