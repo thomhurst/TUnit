@@ -273,7 +273,8 @@ internal sealed record InitializerPropertyModel : IEquatable<InitializerProperty
 {
     public required string PropertyName { get; init; }
     public required string PropertyTypeFullyQualified { get; init; }
-    public required string GetterExpression { get; init; }
+    // Null when a reflected getter must be bound at registration.
+    public required string? GetterExpression { get; init; }
     public required string DeclaringTypeExpression { get; init; }
     public bool IsFallback { get; init; }
 
@@ -293,7 +294,7 @@ internal sealed record InitializerPropertyModel : IEquatable<InitializerProperty
         unchecked
         {
             var hash = (PropertyName.GetHashCode() * 397) ^ PropertyTypeFullyQualified.GetHashCode();
-            hash = (hash * 397) ^ GetterExpression.GetHashCode();
+            hash = (hash * 397) ^ (GetterExpression?.GetHashCode() ?? 0);
             hash = (hash * 397) ^ DeclaringTypeExpression.GetHashCode();
             return (hash * 397) ^ IsFallback.GetHashCode();
         }

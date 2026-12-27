@@ -288,6 +288,31 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task Reflected_Override_Resolves_The_Property_At_Registration()
+    {
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core.Interfaces;
+            public class Parent
+            {
+                public virtual IAsyncInitializer Child { [System.Obsolete("retired", true)] get; set; }
+            }
+            public class Derived : Parent, IAsyncInitializer
+            {
+                public override IAsyncInitializer Child { get; set; }
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = GetSource(driver);
+        await Assert.That(generated).Contains("GetValue = CreateGetter_");
+        await Assert.That(generated).Contains("(typeof(global::Derived).GetProperty(\"Child\", global::System.Reflection.BindingFlags.DeclaredOnly");
+        await Assert.That(generated).Contains("return property?.GetValue(obj);");
+    }
+
+    [Test]
     public async Task UnnameableGetterPrecedesAnOlderGetterWithTheSameName()
     {
         const string source = """

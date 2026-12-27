@@ -406,17 +406,14 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     continue;
 
                 var owner = DeclaringTypeExpression(compilation, typeSymbol, current, depth);
-                string getterExpression;
+                string? getterExpression = null;
                 if (requiresBaseCast && (!compilation.IsSymbolAccessibleWithin(current, compilation.Assembly) || !CanReferenceType(compilation, current)))
                 {
                     // The replacement supplies the cached getter. Keep its original position
                     // ahead of older declarations with the same name but a different type.
                     hidden.Add((property.Name, propertyTypeName, false, owner));
-                    getterExpression = ReflectedInitializerGetter(owner, property.Name, propertyTypeName);
                 }
-                else if (OverridesObsoleteAccessor(getter))
-                    getterExpression = ReflectedInitializerGetter(owner, property.Name, propertyTypeName);
-                else
+                else if (!OverridesObsoleteAccessor(getter))
                     getterExpression = $"(({(requiresBaseCast ? current : typeSymbol).GloballyQualified()})obj).{IdentifierHelper.Escape(property.Name)}";
 
                 initializerProperties.Add(new InitializerPropertyModel
@@ -985,13 +982,6 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         context.AddSource(fileName, sb.ToString());
     }
 
-    // The delegate is also available directly from InitializerPropertyRegistry.
-    // Match a direct property read even when the engine never wraps this delegate.
-    private static string ReflectedInitializerGetter(string owner, string name, string type)
-        => "{ try { return " + DeclaredProperty(owner, name, type) + "?.GetValue(obj); } " +
-           "catch (global::System.Reflection.TargetInvocationException ex) when (ex.InnerException != null) " +
-           "{ global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw(); throw; } }";
-
     private static string DeclaredProperty(string owner, string name, string type, bool isStatic = false)
         => $"{owner}.GetProperty(\"{name}\", global::System.Reflection.BindingFlags.DeclaredOnly | " +
            $"global::System.Reflection.BindingFlags.{(isStatic ? "Static" : "Instance")} | global::System.Reflection.BindingFlags.Public | " +
@@ -1145,6 +1135,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         sb.AppendLine($"    static readonly int _r_{model.SafeTypeName}_InitProps_{stableHash} = InitializerPropertyRegistry.Register(typeof({model.TypeFullyQualified}), new InitializerPropertyInfo[]");
         sb.AppendLine("    {");
 
+        string? getterFactory = null;
         foreach (var prop in model.Properties)
         {
             sb.AppendLine("        new InitializerPropertyInfo");
@@ -1154,7 +1145,14 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine($"            DeclaringType = {prop.DeclaringTypeExpression},");
             if (prop.IsFallback)
                 sb.AppendLine("            IsFallback = true,");
-            sb.AppendLine($"            GetValue = static obj => {prop.GetterExpression}");
+            if (prop.GetterExpression != null)
+                sb.AppendLine($"            GetValue = static obj => {prop.GetterExpression}");
+            else
+            {
+                getterFactory ??= $"CreateGetter_{model.SafeTypeName}_{stableHash}";
+                var property = DeclaredProperty(prop.DeclaringTypeExpression, prop.PropertyName, prop.PropertyTypeFullyQualified);
+                sb.AppendLine($"            GetValue = {getterFactory}({property})");
+            }
             sb.AppendLine("        },");
         }
 
@@ -1173,6 +1171,21 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 sb.AppendLine($"        (\"{p.Name}\", typeof({p.Type}), {(p.DeclaredOnly ? "true" : "false")}, {replacement}),");
             }
             sb.AppendLine("    });");
+        }
+        if (getterFactory != null)
+        {
+            // Resolve the property once at registration. Direct registry callers should
+            // see the original exception just as they would with a generated getter.
+            sb.AppendLine($"    private static global::System.Func<object, object> {getterFactory}(global::System.Reflection.PropertyInfo property)");
+            sb.AppendLine("        => obj =>");
+            sb.AppendLine("        {");
+            sb.AppendLine("            try { return property?.GetValue(obj); }");
+            sb.AppendLine("            catch (global::System.Reflection.TargetInvocationException ex) when (ex.InnerException != null)");
+            sb.AppendLine("            {");
+            sb.AppendLine("                global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();");
+            sb.AppendLine("                throw;");
+            sb.AppendLine("            }");
+            sb.AppendLine("        };");
         }
         sb.AppendLine("}");
 
