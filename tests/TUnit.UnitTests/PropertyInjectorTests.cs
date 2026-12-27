@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using TUnit.Core.Discovery;
 using TUnit.Core.Interfaces;
 using TUnit.Core.Interfaces.SourceGenerator;
 using TUnit.Engine.Services;
@@ -87,6 +88,85 @@ public class PropertyInjectorTests
     }
 
     private sealed class DerivedFixture : InternalFixture;
+
+    [Test]
+    public async Task Legacy_Getter_Is_Read_Once_Without_Excluding_A_Hidden_Initializer()
+    {
+        var inherited = new InheritedInitializer();
+        var hidden = new HidingInitializer();
+        PropertySourceRegistry.Register(inherited.GetType(), new InitializerSource(inherited.GetType()));
+        PropertySourceRegistry.Register(hidden.GetType(), new InitializerSource(hidden.GetType()));
+        InitializerPropertyRegistry.Register(typeof(InitializerBase),
+        [
+            new()
+            {
+                DeclaringType = typeof(InitializerBase), PropertyName = nameof(InitializerBase.Child), PropertyType = typeof(IAsyncInitializer),
+                GetValue = obj => ((InitializerBase)obj).Child
+            }
+        ]);
+
+        var discoverer = new ObjectGraphDiscoverer();
+        var inheritedGraph = discoverer.DiscoverStaticPropertyTrackableObjects(inherited, default);
+        var hiddenGraph = discoverer.DiscoverStaticPropertyTrackableObjects(hidden, default);
+
+        await Assert.That(inherited.Reads).IsEqualTo(1);
+        await Assert.That(inheritedGraph[1].Count).IsEqualTo(1);
+        await Assert.That(hidden.Reads).IsEqualTo(1);
+        await Assert.That(hiddenGraph[1].Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Static_Discovery_Preserves_Cancellation_From_An_Injected_Getter()
+    {
+        var failure = new OperationCanceledException();
+        var fixture = new CancelledInitializer { Failure = failure };
+        PropertySourceRegistry.Register(fixture.GetType(), new InitializerSource(fixture.GetType()));
+
+        var error = await Assert.That(() => new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default))
+            .Throws<OperationCanceledException>();
+        await Assert.That(ReferenceEquals(error, failure)).IsTrue();
+    }
+
+    private class InitializerBase
+    {
+        internal int Reads;
+        internal Exception? Failure;
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        internal IAsyncInitializer Child
+        {
+            get
+            {
+                Reads++;
+                if (Failure != null) throw Failure;
+                return new ExternalObjectOwnershipTests.Initializer();
+            }
+            set => throw new NotSupportedException();
+        }
+    }
+
+    private sealed class InitializerSource(Type type) : IPropertySource
+    {
+        public Type Type => type;
+        public bool ShouldInitialize => true;
+        public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata() =>
+        [
+            new()
+            {
+                ContainingType = Type, PropertyName = nameof(InitializerBase.Child), PropertyType = typeof(IAsyncInitializer),
+                CreateDataSource = () => throw new NotSupportedException(),
+                SetProperty = (_, _) => throw new NotSupportedException()
+            }
+        ];
+    }
+
+    private sealed class InheritedInitializer : InitializerBase;
+    private sealed class CancelledInitializer : InitializerBase;
+
+    private sealed class HidingInitializer : InitializerBase
+    {
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        internal new IAsyncInitializer Child { get; set; } = new ExternalObjectOwnershipTests.Initializer();
+    }
 
     private sealed class LegacySource(Type type) : IPropertySource
     {

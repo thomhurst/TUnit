@@ -67,6 +67,17 @@ public sealed class PropertyInjectionMetadata
         init => _sourceGenGetter = value;
     }
 
+    // Keep the resolved declaration with the cached delegate. A legacy registration
+    // can name a derived type even though discovery reads the base property.
+    private sealed class ReflectedGetter(PropertyInfo property)
+    {
+        internal Type? DeclaringType => property.DeclaringType;
+        internal object? Read(object instance) => ObjectGraphDiscoverer.ReadReflectedGetter(property, instance);
+    }
+
+    internal static Func<object, object?> CreateReflectedGetter(PropertyInfo property) => new ReflectedGetter(property).Read;
+    internal Type GetterDeclaringType => (GetOrCreateGetter()?.Target as ReflectedGetter)?.DeclaringType ?? ContainingType;
+
     /// <summary>
     /// Returns a delegate that reads the property value from a given instance, or <c>null</c>
     /// when the property is not readable (callers should skip such properties). Uses the
@@ -100,7 +111,7 @@ public sealed class PropertyInjectionMetadata
         property ??= ContainingType.GetProperty(PropertyName);
         var computed = property is null || !property.CanRead
             ? s_notReadableSentinel
-            : (Func<object, object?>)(obj => ObjectGraphDiscoverer.ReadReflectedGetter(property, obj));
+            : CreateReflectedGetter(property);
 
         // Benign race: both racers compute equivalent delegates; CompareExchange makes the
         // winner visible to any subsequent reader without a lock.

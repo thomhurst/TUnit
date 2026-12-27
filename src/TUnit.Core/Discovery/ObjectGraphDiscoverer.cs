@@ -1080,7 +1080,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         var plan = PropertyInjectionCache.GetOrCreatePlan(type);
         foreach (var metadata in plan.SourceGeneratedProperties)
         {
-            if (metadata.PropertyName == name && metadata.PropertyType == propertyType && SameGetter(metadata.ContainingType, declaringType, name, propertyType))
+            if (metadata.PropertyName == name && metadata.PropertyType == propertyType && SameGetter(metadata.GetterDeclaringType, declaringType, name, propertyType))
                 return true;
         }
         foreach (var injection in plan.ReflectionProperties)
