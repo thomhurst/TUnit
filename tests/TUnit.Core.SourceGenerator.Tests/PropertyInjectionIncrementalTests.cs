@@ -612,6 +612,7 @@ public class PropertyInjectionIncrementalTests
             public class Root
             {
                 public IAsyncInitializer Child => null;
+                public virtual IAsyncInitializer Retired => null;
             }
             public class Registered : Root, IAsyncInitializer
             {
@@ -621,6 +622,7 @@ public class PropertyInjectionIncrementalTests
             public class Middle : Registered
             {
                 public new IAsyncInitializer Child { set { } }
+                [System.Obsolete("Retired", true)] public override IAsyncInitializer Retired => null;
             }
             """));
         var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddReferences(library.ToMetadataReference()).AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
@@ -634,6 +636,7 @@ public class PropertyInjectionIncrementalTests
 
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         await Assert.That(GetSource(driver)).Contains("(\"Child\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false, typeof(global::Middle).GetProperty(\"Child\", global::System.Reflection.BindingFlags.DeclaredOnly");
+        await Assert.That(GetSource(driver)).Contains("(\"Retired\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false, typeof(global::Middle).GetProperty(\"Retired\", global::System.Reflection.BindingFlags.DeclaredOnly");
     }
 
     [Test]

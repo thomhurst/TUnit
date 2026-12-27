@@ -354,7 +354,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         // A base that does not implement IAsyncInitializer has no registration of its own.
         // Walk derived-first so a hidden member cannot bind the emitted getter to a different property.
         var seen = new HashSet<(string Name, string Type)>();
-        var hidden = new List<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)>();
+        var hidden = new List<(string Name, string Type, bool DeclaredOnly, string? ReplacementExpression)>();
         List<(IPropertySymbol Property, int Depth)>? unreadable = null;
         var accessibleNames = new HashSet<string>(StringComparer.Ordinal);
         var depth = 0;
@@ -415,7 +415,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 {
                     // The replacement supplies the cached getter. Keep its original position
                     // ahead of older declarations with the same name but a different type.
-                    hidden.Add((property.Name, propertyTypeName, false, owner));
+                    hidden.Add((property.Name, propertyTypeName, false, DeclaredProperty(owner, property.Name, propertyTypeName)));
                 }
                 else if (!OverridesObsoleteAccessor(getter))
                     getterExpression = $"(({(requiresBaseCast ? current : typeSymbol).GloballyQualified()})obj).{IdentifierHelper.Escape(property.Name)}";
@@ -439,7 +439,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             TypeFullyQualified = typeSymbol.GloballyQualified(),
             SafeTypeName = isConcreteGeneric ? GetSafeClassName(typeSymbol) + "_Generic" : GetSafeClassName(typeSymbol),
             Properties = new EquatableArray<InitializerPropertyModel>(initializerProperties.ToArray()),
-            HiddenProperties = new EquatableArray<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)>(hidden.ToArray())
+            HiddenProperties = new EquatableArray<(string Name, string Type, bool DeclaredOnly, string? ReplacementExpression)>(hidden.ToArray())
         };
     }
 
@@ -450,7 +450,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             : $"typeof({target.GloballyQualified()})" + string.Concat(Enumerable.Repeat(".BaseType!", depth));
 
     private static bool KeepGetterCandidate(Compilation compilation, INamedTypeSymbol target, List<(IPropertySymbol Property, int Depth)> unreadable, IPropertySymbol property,
-        string propertyTypeName, List<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)> hidden)
+        string propertyTypeName, List<(string Name, string Type, bool DeclaredOnly, string? ReplacementExpression)> hidden)
     {
         // The list is derived-first. A private hider takes precedence on this type only.
         // Descendants still need the nearest inherited declaration for the same signature.
@@ -468,7 +468,12 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 for (var ancestor = replacement.OverriddenMethod; ancestor != null; ancestor = ancestor.OverriddenMethod)
                 {
                     if (!SymbolEqualityComparer.Default.Equals(ancestor, property.GetMethod)) continue;
-                    hidden.Add((property.Name, propertyTypeName, false, null));
+                    // The exclusion belongs to the override. A nearer implementation
+                    // getter may be absent from the consumer's reference assembly.
+                    var declaration = depth == 0 ? null : DeclaredProperty(
+                        DeclaringTypeExpression(compilation, target, blocker.ContainingType, depth), blocker.Name,
+                        sameType ? propertyTypeName : null);
+                    hidden.Add((property.Name, propertyTypeName, false, declaration));
                     return false;
                 }
                 if (sameType) return false;
@@ -482,7 +487,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 ? null
                 : DeclaringTypeExpression(compilation, target, blocker.ContainingType, depth);
             var declaredOnly = blocker.DeclaredAccessibility == Accessibility.Private;
-            hidden.Add((property.Name, propertyTypeName, declaredOnly, replacementOwner));
+            hidden.Add((property.Name, propertyTypeName, declaredOnly, replacementOwner == null ? null : DeclaredProperty(replacementOwner, property.Name, propertyTypeName)));
             if (!declaredOnly)
             {
                 // Retain a readable replacement's position ahead of older, differently typed
@@ -999,10 +1004,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         context.AddSource(fileName, sb.ToString());
     }
 
-    private static string DeclaredProperty(string owner, string name, string type, bool isStatic = false)
+    private static string DeclaredProperty(string owner, string name, string? type, bool isStatic = false)
         => $"{owner}.GetProperty(\"{name}\", global::System.Reflection.BindingFlags.DeclaredOnly | " +
            $"global::System.Reflection.BindingFlags.{(isStatic ? "Static" : "Instance")} | global::System.Reflection.BindingFlags.Public | " +
-           $"global::System.Reflection.BindingFlags.NonPublic, null, typeof({type}), global::System.Type.EmptyTypes, null)";
+           $"global::System.Reflection.BindingFlags.NonPublic, null, {(type == null ? "null" : $"typeof({type})")}, global::System.Type.EmptyTypes, null)";
 
     private static void GenerateInjectionFactories(StringBuilder sb, EquatableArray<PropertyDataSourceModel> properties)
     {
@@ -1215,7 +1220,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             {
                 // Look up only the exact declaration. A trimmed setter must never
                 // cause a lookup on the leaf to resolve to an unrelated ancestor getter.
-                var replacement = p.ReplacementOwner == null ? "null" : DeclaredProperty(p.ReplacementOwner, p.Name, p.Type);
+                var replacement = p.ReplacementExpression ?? "null";
                 sb.AppendLine($"        (\"{p.Name}\", typeof({p.Type}), {(p.DeclaredOnly ? "true" : "false")}, {replacement}),");
             }
             sb.AppendLine("    });");

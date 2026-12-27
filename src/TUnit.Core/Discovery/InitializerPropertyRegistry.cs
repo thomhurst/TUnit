@@ -32,7 +32,7 @@ public static class InitializerPropertyRegistry
     /// empty exclusion array when no properties are hidden. A private property
     /// hides a getter only on its declaring type (<c>DeclaredOnly</c>).
     /// A readable non-public declaration can provide its own <c>Replacement</c>. A setter-only
-    /// replacement blocks the getter at the setter's declaring type. A null replacement blocks
+    /// or error-obsolete replacement blocks the getter at its declaring type. A null replacement blocks
     /// it at the registered type. An empty getter list records only the exclusions.
     /// </summary>
     public static int Register(Type type, InitializerPropertyInfo[] properties, (string Name, Type PropertyType, bool DeclaredOnly, PropertyInfo? Replacement)[] hiddenProperties)

@@ -1163,7 +1163,9 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                             // A public property is inherited even when its private getter is not.
                             // The declaring-type lookup still includes that accessor.
                             var replacement = signature.Replacement;
-                            if (replacement is { CanRead: false } || (replacement?.GetMethod is { IsPrivate: true } && replacement.DeclaringType != t))
+                            // A retired override identifies the owner of the exclusion only.
+                            if (replacement != null && (!replacement.CanRead || (replacement.GetMethod is { IsPrivate: true } && owner != t)
+                                || IsObsoleteGetter(replacement) || owner.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true))
                                 replacement = null;
                             replacements[key] = (owner, replacement);
                         }

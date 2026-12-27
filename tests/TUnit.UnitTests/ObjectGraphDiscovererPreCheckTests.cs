@@ -439,6 +439,23 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task InheritedObsoleteOverrideAllowsANearerImplementationGetter()
+    {
+        // The reference assembly contains the retired override but omits the internal getter.
+        if (InitializerPropertyRegistry.HasRegistration(typeof(VirtualGetterMiddle)))
+        {
+            var retired = typeof(PrivateRetiredOverride).GetProperty("Child");
+            foreach (var type in new[] { typeof(StillRetiredConsumer), typeof(RestoredConsumer) })
+                InitializerPropertyRegistry.Register(type, [], [("Child", typeof(IAsyncInitializer), false, retired)]);
+        }
+
+        var blocked = new StillRetiredConsumer();
+        await AssertParity(blocked, expectedMayHaveNested: true, expectedNested: [blocked.Own]);
+        var restored = new RestoredConsumer();
+        await AssertParity(restored, expectedMayHaveNested: true, expectedNested: [restored.Own, restored.Child]);
+    }
+
+    [Test]
     public async Task RegisteredObsoleteOverrideBlocksInheritedVirtualGetter()
     {
         var registered = new RegisteredRetiredOverride();
@@ -742,6 +759,15 @@ public class ObjectGraphDiscovererPreCheckTests
     {
         public override IAsyncInitializer Child { [Obsolete("Retired", true)] get => throw new InvalidOperationException(); }
     }
+
+    private sealed class StillRetiredConsumer : PrivateRetiredOverride;
+
+    private class RestoredImplementation : PrivateRetiredOverride
+    {
+        internal new IAsyncInitializer Child => Original;
+    }
+
+    private sealed class RestoredConsumer : RestoredImplementation;
 
     private sealed class HiddenRetiredOverride : PrivateRetiredOverride
     {

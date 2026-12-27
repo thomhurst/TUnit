@@ -241,7 +241,7 @@ internal sealed record AsyncInitializerModel : IEquatable<AsyncInitializerModel>
     public required string TypeFullyQualified { get; init; }
     public required string SafeTypeName { get; init; }
     public required EquatableArray<InitializerPropertyModel> Properties { get; init; }
-    public required EquatableArray<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)> HiddenProperties { get; init; }
+    public required EquatableArray<(string Name, string Type, bool DeclaredOnly, string? ReplacementExpression)> HiddenProperties { get; init; }
 
     public bool Equals(AsyncInitializerModel? other)
     {
