@@ -109,6 +109,12 @@ public sealed class PropertyInjectionMetadata
                 BindingFlags.Static | BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null);
         }
         property ??= ContainingType.GetProperty(PropertyName);
+        // A setter-only override inherits the getter from its virtual slot. A new
+        // write-only property has its own slot and must not read the hidden property.
+        if (property is { CanRead: false, SetMethod.IsVirtual: true } &&
+            property.SetMethod.GetBaseDefinition().DeclaringType is { } origin && origin != property.DeclaringType)
+            property = origin.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+                BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null);
         var computed = property is null || !property.CanRead
             ? s_notReadableSentinel
             : CreateReflectedGetter(property);

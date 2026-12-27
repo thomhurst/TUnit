@@ -168,6 +168,41 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    public async Task Legacy_Setter_Override_Keeps_The_Inherited_Initializer()
+    {
+        var fixture = new SetterOverride();
+        PropertySourceRegistry.Register(typeof(SetterOverride), new InitializerSource(typeof(SetterOverride)));
+        InitializerPropertyRegistry.Register(typeof(SetterOverride),
+        [
+            new()
+            {
+                DeclaringType = typeof(VirtualInitializer), PropertyName = nameof(VirtualInitializer.Child), PropertyType = typeof(IAsyncInitializer),
+                GetValue = obj => ((VirtualInitializer)obj).Child
+            }
+        ]);
+
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        await Assert.That(ReferenceEquals(graph[1].Single(), fixture.Stored)).IsTrue();
+    }
+
+    private class VirtualInitializer
+    {
+        internal int Reads;
+        internal IAsyncInitializer Stored = new ExternalObjectOwnershipTests.Initializer();
+        public virtual IAsyncInitializer Child
+        {
+            get { Reads++; return Stored; }
+            set => Stored = value;
+        }
+    }
+
+    private sealed class SetterOverride : VirtualInitializer
+    {
+        public override IAsyncInitializer Child { set => base.Child = value; }
+    }
+
+    [Test]
     public async Task Static_Discovery_Preserves_Cancellation_From_An_Injected_Getter()
     {
         var failure = new OperationCanceledException();
