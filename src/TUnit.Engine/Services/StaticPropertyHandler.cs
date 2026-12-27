@@ -23,6 +23,7 @@ internal sealed class StaticPropertyHandler
     private readonly Lazy<PropertyInjector> _propertyInjector;
     private readonly ConcurrentDictionary<string, object?> _sessionObjectBag = new();
     private readonly TestBuilderContext _staticPropertyContext;
+    private readonly DispatchedFixtureCleanup _fixtureCleanup;
     private bool _initialized;
     private Exception? _initializationError;
     private static readonly ConditionalWeakTable<StaticPropertyMetadata, SharedInitialization> s_sharedInitializations = new();
@@ -32,7 +33,7 @@ internal sealed class StaticPropertyHandler
         private readonly SemaphoreSlim _gate = new(1, 1);
         private int _owners;
         private TestBuilderContext? _context;
-        private readonly List<object> _trackedObjects = new();
+        private List<object> _trackedObjects = new();
         private Dictionary<object, Func<ValueTask>?>? _discoveryReleases;
         private Task? _initialization;
         private Exception? _error;
@@ -44,17 +45,15 @@ internal sealed class StaticPropertyHandler
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                // A failed acquisition cannot share the fixture. Leave its teardown with
+                // the originating session, which also owns its tracker and services.
+                if (_error is { } error)
+                    throw new InvalidOperationException("Shared static property initialization failed", error);
+
                 var first = _owners++ == 0;
                 // Subscribe before initialization so provider disposal also releases partial failures.
-                TestSessionContext.RegisterStaticOnDispose(handler._staticPropertyContext, (_, _) => ReleaseAsync());
-                if (!first)
-                {
-                    if (_error is { } error)
-                    {
-                        throw new InvalidOperationException("Shared static property initialization failed", error);
-                    }
-                    return;
-                }
+                TestSessionContext.RegisterStaticOnDispose(handler._staticPropertyContext, (_, _) => ReleaseAsync(handler._fixtureCleanup));
+                if (!first) return;
 
                 _context = new TestBuilderContext { TestMetadata = handler._staticPropertyContext.TestMetadata };
                 _tracker = handler._objectTracker;
@@ -331,34 +330,65 @@ internal sealed class StaticPropertyHandler
             }
         }
 
-        private async ValueTask ReleaseAsync()
+        private async ValueTask ReleaseAsync(DispatchedFixtureCleanup cleanup)
         {
+            Task? initialization;
+            Exception? error;
+            TestBuilderContext context;
+            ObjectTracker tracker;
+            List<object> trackedObjects;
+            Dictionary<object, Func<ValueTask>?>? discoveryReleases;
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
                 if (--_owners != 0) return;
-                if (_initialization is { } pending)
-                {
-                    // Cancellation ends acquisition's wait. Keep every lease and its scope
-                    // alive until the initializers that were already started have settled.
-                    try { await pending.ConfigureAwait(false); }
-                    catch when (_error != null) { /* Acquisition already reported the failure. */ }
-                    _initialization = null;
-                }
-                var context = _context!;
-                var tracker = _tracker!;
+                initialization = _initialization;
+                error = _error;
+                context = _context!;
+                tracker = _tracker!;
+                trackedObjects = _trackedObjects;
+                discoveryReleases = _discoveryReleases;
                 if (_publishedProperty is { } property)
                     StaticPropertyRegistry.RemoveInitializedValue(property.DeclaringType, property.PropertyName);
                 _publishedProperty = null;
+                _initialization = null;
+                _discoveryReleases = null;
                 _context = null;
                 _error = null;
                 _tracker = null;
+                if (initialization is not { IsCompleted: false })
+                {
+                    await ReleaseResourcesAsync().ConfigureAwait(false);
+                    return;
+                }
+
+                // Cancellation ends the wait, not the initializer. Hand off this graph
+                // alone so later callbacks and a fresh acquisition can proceed.
+                _trackedObjects = [];
+            }
+            finally
+            {
+                _gate.Release();
+            }
+
+            cleanup.Retain(ReleaseResourcesAsync());
+
+            async Task ReleaseResourcesAsync()
+            {
                 var errors = new List<Exception>();
+                if (initialization != null)
+                {
+                    try { await initialization.ConfigureAwait(false); }
+                    catch (Exception ex)
+                    {
+                        if (!ReferenceEquals(ex, error) && ex is not OperationCanceledException) errors.Add(ex);
+                    }
+                }
                 // A fixture (including a nested fixture) can also belong to another static
                 // property. Keep this graph's scopes until every fixture's final lease ends.
                 // A discovery-only lease has its own scope references. The extra count
                 // keeps the session alive until this entire release pass has finished.
-                var remaining = _trackedObjects.Count - (_discoveryReleases?.Count ?? 0) + 1;
+                var remaining = trackedObjects.Count - (discoveryReleases?.Count ?? 0) + 1;
                 async ValueTask ReleaseScopesAsync()
                 {
                     if (Interlocked.Decrement(ref remaining) != 0) return;
@@ -366,21 +396,16 @@ internal sealed class StaticPropertyHandler
                     await TestOnDisposeRaiser.RaiseForSessionAsync(context, scopeErrors).ConfigureAwait(false);
                     if (scopeErrors.Count > 0) throw new AggregateException("Errors occurred while disposing static scopes", scopeErrors);
                 }
-                foreach (var obj in _trackedObjects)
+                foreach (var obj in trackedObjects)
                 {
-                    var release = _discoveryReleases?.TryGetValue(obj, out var callback) == true ? callback : ReleaseScopesAsync;
+                    var release = discoveryReleases?.TryGetValue(obj, out var callback) == true ? callback : ReleaseScopesAsync;
                     try { await tracker.ReleaseStaticLeaseObjectAsync(obj, release).ConfigureAwait(false); }
                     catch (Exception ex) { errors.Add(ex); }
                 }
-                _discoveryReleases = null;
                 try { await ReleaseScopesAsync().ConfigureAwait(false); }
                 catch (Exception ex) { errors.Add(ex); }
-                _trackedObjects.Clear();
+                trackedObjects.Clear();
                 if (errors.Count > 0) throw new AggregateException("Errors occurred while disposing shared static property", errors);
-            }
-            finally
-            {
-                _gate.Release();
             }
         }
     }
@@ -389,9 +414,10 @@ internal sealed class StaticPropertyHandler
         ObjectTracker objectTracker,
         TrackableObjectGraphProvider trackableObjectGraphProvider,
         Lazy<PropertyInjector> propertyInjector,
-        TestSessionContext sessionContext)
+        TestSessionContext sessionContext, DispatchedFixtureCleanup? fixtureCleanup = null)
     {
         _staticPropertyContext = sessionContext.StaticPropertyContext;
+        _fixtureCleanup = fixtureCleanup ?? new();
         _logger = logger;
         _objectTracker = objectTracker;
         _trackableObjectGraphProvider = trackableObjectGraphProvider;
