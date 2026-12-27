@@ -863,6 +863,13 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         {
             sb.AppendLine($"            GetProperty = static _ => {prop.ContainingTypeFullyQualified}.{prop.PropertyName},");
         }
+        else if (prop.IsContainingTypeValueType)
+        {
+            // A lazy getter can mutate the box. Older targets use the cached reflection getter.
+            sb.AppendLine("#if NET8_0_OR_GREATER");
+            sb.AppendLine($"            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<{classTypeName}>(instance).{prop.PropertyName},");
+            sb.AppendLine("#endif");
+        }
         else if (prop.GetterAccess != PropertyGetterAccess.Reflected || classTypeName == prop.ContainingTypeFullyQualified)
         {
             var getterReceiver = prop.GetterAccess == PropertyGetterAccess.Declared ? prop.ContainingTypeFullyQualified : classTypeName;

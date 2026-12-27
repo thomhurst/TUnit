@@ -58,6 +58,32 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    public async Task Populated_Check_Preserves_A_Lazy_Child_In_The_Boxed_Fixture()
+    {
+        object fixture = new LazyFixture();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+
+        var stored = ((LazyFixture)fixture).Stored;
+        await Assert.That(stored).IsNotNull();
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(ReferenceEquals(graph[1].Single(), stored)).IsTrue();
+    }
+
+    public struct LazyFixture
+    {
+        public ExternalObjectOwnershipTests.Initializer? Stored;
+
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer Child
+        {
+            get => Stored ??= new();
+            set => throw new InvalidOperationException("The getter has already created the child.");
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Cached_Getter_Preserves_The_Original_Exception(bool cancellation)
