@@ -69,6 +69,12 @@ public class PropertyInjectionIncrementalTests
                 public static int Rows => 1;
             }
             public class Middle : Base { protected new static int Rows => 2; }
+            public interface IMarker { }
+            public class Token : IMarker, System.IComparable<IMarker> { public int CompareTo(IMarker other) => 0; }
+            public class Constrained<T> where T : IMarker, System.IComparable<IMarker>
+            {
+                [Arguments(9)] public int Number { get; init; }
+            }
             public enum Choice { First, Second }
             public class GenericBase<T>
             {
@@ -81,6 +87,9 @@ public class PropertyInjectionIncrementalTests
                 public class Middle<U> : Base { protected new static int Rows => 3; }
             }
             """));
+#if NETFRAMEWORK
+        library = library.AddSyntaxTrees(CSharpSyntaxTree.ParseText(ReferencesHelper.NetFrameworkPolyfills));
+#endif
         using var image = new MemoryStream();
         var result = library.Emit(image);
         await Assert.That(result.Success).IsTrue().Because(string.Join("\n", result.Diagnostics));
@@ -92,8 +101,12 @@ public class PropertyInjectionIncrementalTests
             public class Derived : lib::Library.@event.Middle { [Test] public void Verify() { } }
             public class Nested : lib::Library.@event.Outer<lib::Library.@event.Middle>.Middle<int> { [Test] public void Verify() { } }
             public class Mixed : lib::Library.@event.GenericBase<int> { [Arguments(1)] public int Other { get; set; } }
+            public class WithInit : lib::Library.@event.Constrained<lib::Library.@event.Token> { }
             """));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+#if NET9_0_OR_GREATER
+        driver = driver.WithUpdatedParseOptions(CSharpParseOptions.Default.WithPreprocessorSymbols("NET8_0_OR_GREATER", "NET9_0_OR_GREATER"));
+#endif
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
 
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
@@ -125,6 +138,12 @@ public class PropertyInjectionIncrementalTests
             await Assert.That(fixture.GetProperty("Value")!.GetValue(instance)).IsEqualTo(42);
             await Assert.That(fixture.GetProperty("Marker")!.GetValue(instance)).IsEqualTo(providers.GetType("Library.event.Middle"));
             await Assert.That(fixture.GetProperty("Kind")!.GetValue(instance)!.ToString()).IsEqualTo("Second");
+
+            var withInit = assembly.GetType("WithInit")!;
+            var target = Activator.CreateInstance(withInit)!;
+            var number = PropertySourceRegistry.GetSource(withInit.BaseType!)!.GetPropertyMetadata().Single();
+            number.SetProperty(target, ((ArgumentsAttribute)number.CreateDataSource()).Values.Single());
+            await Assert.That(number.GetProperty!(target)).IsEqualTo(9);
         }
         finally
         {

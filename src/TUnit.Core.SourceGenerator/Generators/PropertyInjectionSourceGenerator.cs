@@ -260,7 +260,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             openGenericType = TypeName(originalDefinition, target, alias);
             typeParameters = string.Join(", ", originalDefinition.TypeParameters.Select(tp => tp.Name));
             typeArguments = string.Join(", ", containingType.TypeArguments.Select(ta => TypeName(ta, target, alias)));
-            typeConstraints = GetTypeParameterConstraints(originalDefinition.TypeParameters);
+            typeConstraints = GetTypeParameterConstraints(originalDefinition.TypeParameters, aliasName);
         }
 
         return new PropertyDataSourceModel
@@ -1608,7 +1608,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
     /// <summary>
     /// Generates type parameter constraints string (e.g., "where T : class" or "where T1 : class where T2 : struct, new()").
     /// </summary>
-    private static string? GetTypeParameterConstraints(ImmutableArray<ITypeParameterSymbol> typeParameters)
+    private static string? GetTypeParameterConstraints(ImmutableArray<ITypeParameterSymbol> typeParameters, Func<ITypeSymbol, string>? aliasName)
     {
         var constraintParts = new List<string>();
 
@@ -1639,7 +1639,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             // Type constraints (base class and interfaces)
             foreach (var constraintType in tp.ConstraintTypes)
             {
-                constraints.Add(constraintType.ToDisplayString(GlobalTypeNameFormat));
+                constraints.Add(aliasName?.Invoke(constraintType) ?? constraintType.ToDisplayString(GlobalTypeNameFormat));
             }
 
             // Constructor constraint (must come last)
