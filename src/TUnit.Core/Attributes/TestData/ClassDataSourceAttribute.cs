@@ -130,14 +130,19 @@ public sealed class ClassDataSourceAttribute : UntypedDataSourceGeneratorAttribu
 
                     if (x is PropertyMetadata propertyMetadata)
                     {
-                        // Activating Nullable<T> yields null. Construct the value the property can hold.
-                        return Nullable.GetUnderlyingType(propertyMetadata.Type) ?? propertyMetadata.Type;
+                        return propertyMetadata.Type;
                     }
 
                     throw new ArgumentOutOfRangeException(nameof(dataGeneratorMetadata),
                         "Member to generate must be either a parameter or a property.");
                 }).ToArray();
             }
+
+            // Activating Nullable<T> yields null. For an inferred or explicit
+            // property source, construct the value the property can hold.
+            if (dataGeneratorMetadata.MembersToGenerate is [PropertyMetadata] && _types is [var type] &&
+                Nullable.GetUnderlyingType(type) is { } underlying)
+                _types = [underlying];
 
             var items = new object?[_types.Length];
 

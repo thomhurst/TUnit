@@ -162,7 +162,9 @@ internal sealed class StaticPropertyHandler
                                     foreach (var child in scan.Candidates)
                                     {
                                         if (ReferenceEquals(child, value) || discoveryLeases?.Contains(child) == true) continue;
-                                        var requireTracked = !scoped && child is not IAsyncDiscoveryInitializer;
+                                        // Keep existing leases alive now. An untracked borrowed object
+                                        // only needs a lease if its own discovery initializer starts.
+                                        var requireTracked = !scoped;
                                         if (requireTracked && trackerRoots?.Contains(target) == true)
                                         {
                                             owned ??= ObjectGraphDiscoverer.DiscoverOwnedObjects([target], [], captured: captured);
@@ -174,7 +176,15 @@ internal sealed class StaticPropertyHandler
                                 }
                             }
                             scan.Dispose();
-                            await InitializeGraphAsync(target, captured.GetInitializationLevels(target), token, discovery: true).ConfigureAwait(false);
+                            await InitializeGraphAsync(target, captured.GetInitializationLevels(target), token, child =>
+                            {
+                                lock (injections)
+                                {
+                                    if (ReferenceEquals(child, value)) return;
+                                    if ((discoveryLeases ??= new(ReferenceEqualityComparer<object>.Instance)).Add(child))
+                                        _tracker.TrackStaticLeaseObject(child);
+                                }
+                            }).ConfigureAwait(false);
                         };
                         try
                         {
@@ -476,7 +486,7 @@ internal sealed class StaticPropertyHandler
     /// This ensures that containers/resources are fully initialized before the parent
     /// object (like a WebApplicationFactory) tries to use them.
     /// </summary>
-    private static async Task InitializeGraphAsync(object root, SortedList<int, HashSet<object>> graph, CancellationToken cancellationToken, bool discovery = false)
+    private static async Task InitializeGraphAsync(object root, SortedList<int, HashSet<object>> graph, CancellationToken cancellationToken, Action<object>? retainDiscovery = null)
     {
         // The lease records aliases at each depth. Initialize each object once at its
         // deepest occurrence, leaving the root until last.
@@ -505,8 +515,12 @@ internal sealed class StaticPropertyHandler
 
         async Task InitializeLeasedObjectAsync(object obj)
         {
-            if (discovery)
+            if (retainDiscovery != null)
+            {
+                if (obj is IAsyncDiscoveryInitializer and (IDisposable or IAsyncDisposable))
+                    retainDiscovery(obj);
                 await ObjectInitializer.InitializeForDiscoveryAsync(obj, cancellationToken).ConfigureAwait(false);
+            }
             else if (TestContext.Current is { } context)
                 await ObjectInitializer.InitializeOwnedFixtureAsync(obj, context, cancellationToken).ConfigureAwait(false);
             else

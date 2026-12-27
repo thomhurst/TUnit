@@ -209,10 +209,16 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
             ?? (item1 as PropertyMetadata)?.ClassMetadata.Type
             ?? TestClassTypeHelper.GetTestClassType(dataGeneratorMetadata);
 
-        // If we have a test class instance and no explicit class was provided,
+        // A new member cannot hide the provider on a concrete property declaration.
+        // Abstract bases can rely on a provider supplied by the derived class (#7551).
+        var usePropertyDeclaration = item1 is PropertyMetadata && targetType is { IsAbstract: false }
+            && targetType.IsInstanceOfType(dataGeneratorMetadata.TestClassInstance);
+
+        // If we have a test class instance and no explicit class or concrete property declaration,
         // use the instance's actual type (which will be the constructed generic type)
         // Skip PlaceholderInstance as it's used during discovery when the actual instance isn't created yet
         if (ClassProvidingDataSource == null
+            && !usePropertyDeclaration
             && dataGeneratorMetadata.TestClassInstance != null
             && dataGeneratorMetadata.TestClassInstance is not PlaceholderInstance)
         {
@@ -237,13 +243,25 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
             throw new InvalidOperationException($"Could not determine target type for method '{MethodNameProvidingDataSource}'. This may occur during static property initialization without a test context.");
         }
 
-        // Try to find a method first.
-        var methodInfo = ResolveDataSourceMethod(targetType)
-            ?? targetType.GetMethod(MethodNameProvidingDataSource, BindingFlags);
+        MemberInfo? provider;
+        if (ClassProvidingDataSource == null && item1 is PropertyMetadata property
+            && property.ClassMetadata.Type is { IsAbstract: true, ContainsGenericParameters: false } declaration
+            && declaration != targetType)
+        {
+            // FlattenHierarchy omits private providers on the annotated abstract base.
+            provider = ResolveInheritedProvider(targetType) ?? ResolveInheritedProvider(declaration);
+        }
+        else
+        {
+            provider = ResolveDataSourceMethod(targetType)
+                ?? targetType.GetMethod(MethodNameProvidingDataSource, BindingFlags)
+                ?? (MemberInfo?)targetType.GetProperty(MethodNameProvidingDataSource, BindingFlags)
+                ?? targetType.GetField(MethodNameProvidingDataSource, BindingFlags);
+        }
 
         object? methodResult;
 
-        if (methodInfo != null)
+        if (provider is MethodInfo methodInfo)
         {
             // Determine if it's an instance method
             object? instance = null;
@@ -256,11 +274,7 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         }
         else
         {
-            // Try to find a property or field
-            var propertyInfo = targetType.GetProperty(MethodNameProvidingDataSource, BindingFlags);
-            var fieldInfo = targetType.GetField(MethodNameProvidingDataSource, BindingFlags);
-
-            if (propertyInfo != null)
+            if (provider is PropertyInfo propertyInfo)
             {
                 // Determine if it's an instance property
                 object? instance = null;
@@ -271,7 +285,7 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
 
                 methodResult = propertyInfo.GetValue(instance);
             }
-            else if (fieldInfo != null)
+            else if (provider is FieldInfo fieldInfo)
             {
                 // Determine if it's an instance field
                 object? instance = null;
@@ -547,6 +561,21 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         }
 
         return null;
+    }
+
+    // An overload with incompatible arguments cannot hide a property or field.
+    // A name-only GetProperty is ambiguous when a derived property changes type.
+    private MemberInfo? ResolveInheritedProvider([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
+    {
+        if (ResolveDataSourceMethod(type) is { } method) return method;
+
+        MemberInfo? nearest = null;
+        foreach (var member in type.GetMember(MethodNameProvidingDataSource, MemberTypes.Property | MemberTypes.Field, BindingFlags))
+        {
+            if (member is PropertyInfo property && (property.GetMethod == null || property.GetIndexParameters().Length != 0)) continue;
+            if (nearest == null || nearest.DeclaringType!.IsAssignableFrom(member.DeclaringType)) nearest = member;
+        }
+        return nearest;
     }
 
     /// <summary>

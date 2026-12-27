@@ -587,6 +587,156 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    public async Task Hidden_Injection_Uses_The_Provider_On_The_Annotated_Declaration()
+    {
+        var fixture = new ProviderHider();
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "ProviderHider",
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            });
+            await Assert.That(((ProviderBase)fixture).Value).IsEqualTo("base");
+            await Assert.That(fixture.Value).IsNull();
+            await Assert.That(fixture.ReceiverValue).IsEqualTo(nameof(ProviderHider));
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+    }
+
+    public class ProviderBase
+    {
+        [MethodDataSource(nameof(Rows))]
+        public string? Value { get; set; }
+        public static string Rows() => "base";
+
+        [InstanceMethodDataSource(nameof(InstanceRows))]
+        public string? ReceiverValue { get; set; }
+        public string InstanceRows() => GetType().Name;
+    }
+
+    public sealed class ProviderHider : ProviderBase
+    {
+        public new string? Value { get; set; }
+        public new static string Rows() => "derived";
+    }
+
+    [Test]
+    public async Task Abstract_Base_Can_Use_A_Provider_Declared_Only_On_The_Concrete_Fixture()
+    {
+        var fixture = new ConcreteProvider();
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "ConcreteProvider",
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            });
+            await Assert.That(fixture.Value).IsEqualTo(49);
+            await Assert.That(fixture.FromBase).IsEqualTo(50);
+            await Assert.That(fixture.FromField).IsEqualTo(51);
+            await Assert.That(fixture.FromVisible).IsEqualTo(52);
+            await Assert.That(fixture.FromHidden).IsEqualTo(53);
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+    }
+
+    public abstract class AbstractProvider
+    {
+        [MethodDataSource("Rows")]
+        public int Value { get; set; }
+
+        [MethodDataSource(nameof(PrivateValue))]
+        public int FromBase { get; set; }
+        private static int PrivateValue => 50;
+
+        [MethodDataSource(nameof(PrivateField))]
+        public int FromField { get; set; }
+        private const int PrivateField = 51;
+
+        [MethodDataSource(nameof(VisibleValue))]
+        public int FromVisible { get; set; }
+        public static int VisibleValue => 52;
+
+        [MethodDataSource(nameof(HiddenValue))]
+        public int FromHidden { get; set; }
+        public static int HiddenValue => -1;
+    }
+
+    public sealed class ConcreteProvider : AbstractProvider
+    {
+        public static int Rows() => 49;
+        public static int PrivateValue(int ignored) => 0;
+        public new static int VisibleValue(int ignored) => 0;
+        public new static int[] HiddenValue => [53];
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Failed_Discovery_Only_Leases_Borrowed_Initializers_That_Started(bool failDuringScan)
+    {
+        var fixture = new BorrowedFailureFixture(failDuringScan);
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "BorrowedFailure",
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            })).Throws<InvalidOperationException>();
+            await Assert.That(failure!.GetBaseException().Message).IsEqualTo(failDuringScan ? "Failed during scan" : "Failed during initialization");
+            await Assert.That(fixture.Branch).IsNull();
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(fixture.Source.InitializeCount).IsEqualTo(0);
+        await Assert.That(fixture.Source.DisposeCount).IsEqualTo(0);
+        await Assert.That(fixture.Source.Child.InitializeCount).IsEqualTo(failDuringScan ? 0 : 1);
+        await Assert.That(fixture.Source.Child.DisposeCount).IsEqualTo(failDuringScan ? 0 : 1);
+    }
+
+    public sealed class BorrowedFailureFixture(bool failDuringScan)
+    {
+        internal readonly BorrowedBranch Source = new(failDuringScan);
+        [InstanceMethodDataSource(nameof(Create))]
+        public BorrowedBranch? Branch { get; set; }
+        public BorrowedBranch Create() => Source;
+    }
+
+    public sealed class BorrowedBranch(bool failDuringScan) : IAsyncDiscoveryInitializer, IDisposable
+    {
+        internal int InitializeCount;
+        internal int DisposeCount;
+        public ThrowingDiscoveryChild Child { get; } = new();
+        public IAsyncInitializer? Failure => failDuringScan ? throw new InvalidOperationException("Failed during scan") : null;
+        public Task InitializeAsync() { InitializeCount++; return Task.CompletedTask; }
+        public void Dispose() => DisposeCount++;
+    }
+
+    public sealed class ThrowingDiscoveryChild : IAsyncDiscoveryInitializer, IDisposable
+    {
+        internal int InitializeCount;
+        internal int DisposeCount;
+        public Task InitializeAsync()
+        {
+            InitializeCount++;
+            throw new InvalidOperationException("Failed during initialization");
+        }
+        public void Dispose() => DisposeCount++;
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task Discovery_Failure_Releases_Ordinary_Children_Of_Unshared_Class_Data_Only(bool owned)
@@ -791,7 +941,7 @@ public class StaticPropertyHandlerCleanupTests
             else
             {
                 var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
-                await Assert.That(failure.GetBaseException().Message).IsEqualTo(scenario);
+                await Assert.That(failure!.GetBaseException().Message).IsEqualTo(scenario);
             }
         }
         finally
@@ -1457,7 +1607,7 @@ public class StaticPropertyHandlerCleanupTests
                 DeclaringType = root.GetType(), PropertyName = "WriteOnly",
                 PropertyType = root.GetType(), InitializerAsync = () => Task.FromResult<object?>(root)
             })).Throws<InvalidOperationException>();
-            await Assert.That(failure.ToString()).Contains("WriteOnlyFixture.Resource' requires a getter");
+            await Assert.That(failure!.ToString()).Contains("WriteOnlyFixture.Resource' requires a getter");
         }
         finally
         {

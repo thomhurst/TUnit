@@ -288,6 +288,37 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task Reflected_Injection_Delegates_Propagate_The_Original_Accessor_Error()
+    {
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core;
+            public class Dependency { }
+            public class Subject
+            {
+                public readonly System.InvalidOperationException Error = new();
+                [ClassDataSource<Dependency>]
+                protected Dependency Value { get => throw Error; set => throw Error; }
+            }
+            """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        using var stream = new System.IO.MemoryStream();
+        var result = output.Emit(stream);
+        await Assert.That(result.Success).IsTrue().Because(string.Join("\n", result.Diagnostics));
+
+        var assembly = System.Reflection.Assembly.Load(stream.ToArray());
+        var subject = Activator.CreateInstance(assembly.GetType("Subject")!)!;
+        var error = subject.GetType().GetField("Error")!.GetValue(subject);
+        var sourceType = assembly.GetTypes().Single(t => typeof(Interfaces.SourceGenerator.IPropertySource).IsAssignableFrom(t));
+        var source = (Interfaces.SourceGenerator.IPropertySource)Activator.CreateInstance(sourceType)!;
+        var metadata = source.GetPropertyMetadata().Single();
+        var read = await Assert.That(() => metadata.GetProperty!(subject)).ThrowsException();
+        var write = await Assert.That(() => metadata.SetProperty(subject, null)).ThrowsException();
+        await Assert.That(ReferenceEquals(read, error)).IsTrue();
+        await Assert.That(ReferenceEquals(write, error)).IsTrue();
+    }
+
+    [Test]
     public async Task Reflected_Override_Resolves_The_Property_At_Registration()
     {
         var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""

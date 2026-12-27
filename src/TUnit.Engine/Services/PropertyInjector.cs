@@ -687,7 +687,9 @@ internal sealed class PropertyInjector
             dataSource,
             _testSessionId,
             context.TestContext,
-            context.TestContext?.Metadata.TestDetails.ClassInstance,
+            dataSource is MethodDataSourceAttribute { ClassProvidingDataSource: null } && context.Instance is not PlaceholderInstance
+                ? context.Instance
+                : context.TestContext?.Metadata.TestDetails.ClassInstance,
             context.Events,
             context.ObjectBag);
     }

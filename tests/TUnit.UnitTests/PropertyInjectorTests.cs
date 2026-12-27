@@ -99,7 +99,7 @@ public class PropertyInjectorTests
         try
         {
             var failure = await Assert.That(() => service.RegisterTestAsync(context)).ThrowsException();
-            await Assert.That(failure.ToString()).Contains("requires a getter");
+            await Assert.That(failure!.ToString()).Contains("requires a getter");
         }
         finally
         {
@@ -323,18 +323,22 @@ public class PropertyInjectorTests
     }
 
     [Test]
-    public async Task Inferred_Class_Source_Constructs_The_Underlying_Nullable_Value()
+    public async Task Class_Source_Constructs_The_Underlying_Nullable_Value()
     {
         var fixture = new NullableChildFixture();
         var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
         await injector.InjectPropertiesAsync(fixture, new(), null, new());
         await Assert.That(fixture.Child?.Number).IsEqualTo(42);
+        await Assert.That(fixture.Explicit?.Number).IsEqualTo(42);
     }
 
     public sealed class NullableChildFixture
     {
         [ClassDataSource]
         public ChildValue? Child { get; set; }
+
+        [ClassDataSource(typeof(ChildValue?))]
+        public ChildValue? Explicit { get; set; }
     }
 
     public readonly struct ChildValue

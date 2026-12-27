@@ -942,6 +942,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         }
 
         sb.AppendLine("    }");
+        GenerateInjectionFactories(sb, model.Properties);
         sb.AppendLine("}");
 
         // Generate generic accessor classes for init-only properties on generic types
@@ -987,6 +988,37 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
            $"global::System.Reflection.BindingFlags.{(isStatic ? "Static" : "Instance")} | global::System.Reflection.BindingFlags.Public | " +
            $"global::System.Reflection.BindingFlags.NonPublic, null, typeof({type}), global::System.Type.EmptyTypes, null)";
 
+    private static void GenerateInjectionFactories(StringBuilder sb, EquatableArray<PropertyDataSourceModel> properties)
+    {
+        var getter = false;
+        var setter = false;
+        foreach (var property in properties)
+        {
+            if (property.ReflectedGetterOwner == null) continue;
+            getter |= !property.IsWriteOnly;
+            setter |= !property.IsInitOnly;
+        }
+        if (getter) GenerateAccessorFactory(sb, "CreateGetter", setter: false);
+        if (setter) GenerateAccessorFactory(sb, "CreateSetter", setter: true);
+    }
+
+    // Bind reflection once. Both registries expose delegates directly, so their
+    // callers should see the same exception as a direct property access.
+    private static void GenerateAccessorFactory(StringBuilder sb, string name, bool setter)
+    {
+        var result = setter ? "Action<object, object>" : "Func<object, object>";
+        sb.AppendLine($"    private static global::System.{result} {name}(global::System.Reflection.PropertyInfo property)");
+        sb.AppendLine(setter ? "        => (obj, value) =>" : "        => obj =>");
+        sb.AppendLine("        {");
+        sb.AppendLine(setter ? "            try { property.SetValue(obj, value); }" : "            try { return property?.GetValue(obj); }");
+        sb.AppendLine("            catch (global::System.Reflection.TargetInvocationException ex) when (ex.InnerException != null)");
+        sb.AppendLine("            {");
+        sb.AppendLine("                global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();");
+        sb.AppendLine("                throw;");
+        sb.AppendLine("            }");
+        sb.AppendLine("        };");
+    }
+
     private static void GeneratePropertyMetadata(StringBuilder sb, PropertyDataSourceModel prop, string classTypeName, string safeClassName)
     {
         var ctorArgsStr = string.Join(", ", prop.ConstructorArgs);
@@ -1024,12 +1056,12 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             if (!prop.IsWriteOnly)
             {
                 var getter = DeclaredProperty(prop.ReflectedGetterOwner, prop.PropertyName, prop.PropertyTypeForTypeof, prop.IsStatic);
-                sb.AppendLine($"            GetProperty = {getter}!.GetValue,");
+                sb.AppendLine($"            GetProperty = CreateGetter({getter}!),");
             }
             if (!prop.IsInitOnly)
             {
                 var setter = DeclaredProperty($"typeof({prop.ContainingTypeFullyQualified})", prop.PropertyName, prop.PropertyTypeForTypeof, prop.IsStatic);
-                sb.AppendLine($"            SetProperty = {setter}!.SetValue");
+                sb.AppendLine($"            SetProperty = CreateSetter({setter}!)");
                 sb.AppendLine("        };");
                 sb.AppendLine();
                 return;
@@ -1173,20 +1205,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("    });");
         }
         if (getterFactory != null)
-        {
-            // Resolve the property once at registration. Direct registry callers should
-            // see the original exception just as they would with a generated getter.
-            sb.AppendLine($"    private static global::System.Func<object, object> {getterFactory}(global::System.Reflection.PropertyInfo property)");
-            sb.AppendLine("        => obj =>");
-            sb.AppendLine("        {");
-            sb.AppendLine("            try { return property?.GetValue(obj); }");
-            sb.AppendLine("            catch (global::System.Reflection.TargetInvocationException ex) when (ex.InnerException != null)");
-            sb.AppendLine("            {");
-            sb.AppendLine("                global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();");
-            sb.AppendLine("                throw;");
-            sb.AppendLine("            }");
-            sb.AppendLine("        };");
-        }
+            GenerateAccessorFactory(sb, getterFactory, setter: false);
         sb.AppendLine("}");
 
         context.AddSource(fileName, sb.ToString());
@@ -1244,6 +1263,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         }
 
         sb.AppendLine("    }");
+        GenerateInjectionFactories(sb, model.DataSourceProperties);
         sb.AppendLine("}");
 
         // Generate generic accessor classes for init-only properties on generic types
