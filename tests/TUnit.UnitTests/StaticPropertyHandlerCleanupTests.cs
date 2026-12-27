@@ -465,6 +465,55 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    public async Task Static_Data_Source_Does_Not_Reuse_An_Injected_Dependency_After_Release()
+    {
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(SourceConsumer), PropertyName = "Consumer",
+            PropertyType = typeof(SourceConsumer), InitializerAsync = () => Task.FromResult<object?>(new SourceConsumer())
+        };
+        for (var session = 0; session < 2; session++)
+        {
+            var handler = CreateDiscoveryHandler();
+            ExternalObjectOwnershipTests.Initializer client;
+            try
+            {
+                await InitializeWithoutAmbientTestAsync(handler, metadata);
+                await Assert.That(StaticPropertyRegistry.TryGetInitializedValue(metadata.DeclaringType, metadata.PropertyName, out var value)).IsTrue();
+                client = ((SourceConsumer)value!).Result.Client;
+                await Assert.That(client.DisposeCount).IsEqualTo(0);
+            }
+            finally
+            {
+                await handler.DisposeStaticPropertiesAsync([], []);
+            }
+            await Assert.That(client.DisposeCount).IsEqualTo(1);
+        }
+    }
+
+    public sealed class SourceConsumer
+    {
+        [SourceWithClient]
+        public SourceResult Result { get; set; } = null!;
+    }
+
+    public sealed class SourceResult(ExternalObjectOwnershipTests.Initializer client)
+    {
+        internal readonly ExternalObjectOwnershipTests.Initializer Client = client;
+    }
+
+    public sealed class SourceWithClientAttribute : DataSourceGeneratorAttribute<SourceResult>
+    {
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer Client { get; set; } = null!;
+
+        protected override IEnumerable<Func<SourceResult>> GenerateDataSources(DataGeneratorMetadata dataGeneratorMetadata)
+        {
+            yield return () => new SourceResult(Client);
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Discovery_Only_Child_Retains_Only_Its_Own_Scope(bool scoped)
