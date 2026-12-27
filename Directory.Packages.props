@@ -93,7 +93,7 @@
     <PackageVersion Include="BenchmarkDotNet.Annotations" Version="0.16.0-preview.2" />
     <PackageVersion Include="bunit" Version="2.16.3" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
-    <PackageVersion Include="CliWrap" Version="3.12.0" />
+    <PackageVersion Include="CliWrap" Version="3.12.1" />
     <PackageVersion Include="FakeItEasy" Version="9.0.1" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
     <PackageVersion Include="FsCheck" Version="3.6.1" />
