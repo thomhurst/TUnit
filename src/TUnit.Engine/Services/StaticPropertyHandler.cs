@@ -87,7 +87,8 @@ internal sealed class StaticPropertyHandler
                             Record(target, item, InjectionEdge.Resolved);
                             // Unshared class data and tracker-owned DI results need cleanup even
                             // when discovery fails before the setter can publish the instance.
-                            if (ReferenceEquals(item, value) || (!unsharedClassInstance && _context.Events.DataRowScopes?.IsTrackerOwnedResult(item) != true)) return;
+                            if (ReferenceEquals(item, value) || (!unsharedClassInstance && _context.Events.DataRowScopes?.IsTrackerOwnedResult(item) != true)
+                                || ObjectGraphDiscoverer.IsSimpleValue(item.GetType())) return;
                             lock (injections)
                             {
                                 // A non-disposable parent can still materialize disposable
@@ -277,7 +278,8 @@ internal sealed class StaticPropertyHandler
                                     graph.CaptureHiddenRoot(obj);
                                     owner.CaptureOwnershipFor(obj, [], retainPartialGraphOnError: true, captured: graph);
                                 }
-                                if (ReferenceEquals(obj, value)) continue;
+                                // An interned string or other scalar cannot keep a session's scopes alive.
+                                if (ReferenceEquals(obj, value) || ObjectGraphDiscoverer.IsSimpleValue(obj.GetType())) continue;
                                 if (discoveryLeases?.Remove(obj) != true) _tracker.TrackStaticLeaseObject(obj);
                                 _trackedObjects.Add(obj);
                             }

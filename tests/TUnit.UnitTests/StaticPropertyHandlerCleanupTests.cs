@@ -2781,6 +2781,13 @@ public class StaticPropertyHandlerCleanupTests
             await callback.Task.WaitAsync(TimeSpan.FromMinutes(1));
             await InitializeWithoutAmbientTestAsync(other, metadata).WaitAsync(TimeSpan.FromMinutes(1));
             await Assert.That(calls).IsEqualTo(2);
+            if (nested)
+            {
+                await Assert.That(((PendingParent)first).Label).IsEqualTo("shared label");
+                await Assert.That(ReferenceEquals(((PendingParent)first).Label, ((PendingParent)second).Label)).IsTrue();
+                await Assert.That(((PendingParent)first).Token).IsEqualTo(typeof(PendingParent));
+                await Assert.That(ReferenceEquals(((PendingParent)first).Token, ((PendingParent)second).Token)).IsTrue();
+            }
             await Assert.That(resource.DisposeCount).IsEqualTo(0);
             await Assert.That(scopeReleased.Task.IsCompleted).IsFalse();
 
@@ -2890,6 +2897,12 @@ public class StaticPropertyHandlerCleanupTests
     {
         public IAsyncInitializer Child => child;
         public IAsyncInitializer? Shared { get; init; }
+        [MethodDataSource(nameof(LabelSource))]
+        public string? Label { get; set; }
+        public static string LabelSource() => "shared label";
+        [MethodDataSource(nameof(TokenSource))]
+        public Type? Token { get; set; }
+        public static Type TokenSource() => typeof(PendingParent);
         public Task InitializeAsync() => Task.CompletedTask;
     }
 
