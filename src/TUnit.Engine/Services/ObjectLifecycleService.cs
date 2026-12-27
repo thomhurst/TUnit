@@ -289,7 +289,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
                 {
                     // Convert if needed — cached values may be unconverted when pre-resolved during registration
                     cachedValue = CastHelper.CastIfNeeded(property.PropertyType, cachedValue);
-                    var setter = PropertySetterFactory.CreateSetter(property);
+                    var setter = injection.TrackedSetter ?? PropertySetterFactory.CreateSetter(property);
                     setter(instance, cachedValue);
                 }
             }

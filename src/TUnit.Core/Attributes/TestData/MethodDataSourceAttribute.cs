@@ -209,7 +209,7 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
             ?? (item1 as PropertyMetadata)?.ClassMetadata.Type
             ?? TestClassTypeHelper.GetTestClassType(dataGeneratorMetadata);
 
-        // If we have a test class instance and no explicit class was provided,
+        // If we have a test class instance and no explicit class,
         // use the instance's actual type (which will be the constructed generic type)
         // Skip PlaceholderInstance as it's used during discovery when the actual instance isn't created yet
         if (ClassProvidingDataSource == null
@@ -217,6 +217,14 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
             && dataGeneratorMetadata.TestClassInstance is not PlaceholderInstance)
         {
             targetType = dataGeneratorMetadata.TestClassInstance.GetType();
+        }
+        // A test-class property can be resolved before the fixture exists.
+        // Use the concrete test type only for an injection it actually inherits.
+        else if (ClassProvidingDataSource == null && item1 is PropertyMetadata &&
+                 dataGeneratorMetadata.TestInformation?.Class.Type is { IsAbstract: false } fixtureType &&
+                 targetType?.IsAssignableFrom(fixtureType) == true)
+        {
+            targetType = fixtureType;
         }
 
         // If the target type is abstract or interface, we can't create an instance of it.
@@ -237,13 +245,49 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
             throw new InvalidOperationException($"Could not determine target type for method '{MethodNameProvidingDataSource}'. This may occur during static property initialization without a test context.");
         }
 
-        // Try to find a method first.
-        var methodInfo = ResolveDataSourceMethod(targetType)
-            ?? targetType.GetMethod(MethodNameProvidingDataSource, BindingFlags);
+        MemberInfo? provider;
+        if (ClassProvidingDataSource == null && item1 is PropertyMetadata property
+            && property.ClassMetadata.Type is { ContainsGenericParameters: false } declaration
+            && declaration != targetType && (declaration.IsAbstract || declaration.IsAssignableFrom(targetType)))
+        {
+            // Inherited properties use the fixture's provider, including abstract bases (#7551).
+            // Only a new setter slot hides a concrete injection. An override keeps the original slot.
+            // FlattenHierarchy also omits private providers on the declaring type.
+            var hidden = !declaration.IsAbstract && targetType.GetMember(property.Name, MemberTypes.Property, BindingFlags)
+                .Any(member => member is PropertyInfo { SetMethod: { } setter } candidate && candidate.GetIndexParameters().Length == 0
+                    && setter.GetBaseDefinition().DeclaringType!.IsSubclassOf(declaration));
+            provider = hidden
+                ? ResolveInheritedProvider(declaration) ?? ResolveInheritedProvider(targetType)
+                : ResolveInheritedProvider(targetType) ?? ResolveInheritedProvider(declaration);
+
+            // Registration can select an inherited instance provider before the test
+            // exists. Keep its original receiver, as the fixture can require arguments.
+            if (!declaration.IsAbstract && dataGeneratorMetadata.TestClassInstance is null or PlaceholderInstance)
+            {
+                if (provider?.DeclaringType?.IsAssignableFrom(declaration) == true)
+                    targetType = declaration;
+                else if (dataGeneratorMetadata.InstanceFactory == null &&
+                         provider is MethodInfo { IsStatic: false } or PropertyInfo { GetMethod.IsStatic: false } or FieldInfo { IsStatic: false } &&
+                         targetType.GetConstructor(Type.EmptyTypes) == null && ResolveInheritedProvider(declaration) is { } original)
+                {
+                    // A hidden instance member cannot run before a fixture with constructor
+                    // arguments exists. Preserve the provider used by the base property.
+                    provider = original;
+                    targetType = declaration;
+                }
+            }
+        }
+        else
+        {
+            provider = ResolveDataSourceMethod(targetType)
+                ?? targetType.GetMethod(MethodNameProvidingDataSource, BindingFlags)
+                ?? (MemberInfo?)targetType.GetProperty(MethodNameProvidingDataSource, BindingFlags)
+                ?? targetType.GetField(MethodNameProvidingDataSource, BindingFlags);
+        }
 
         object? methodResult;
 
-        if (methodInfo != null)
+        if (provider is MethodInfo methodInfo)
         {
             // Determine if it's an instance method
             object? instance = null;
@@ -256,11 +300,7 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         }
         else
         {
-            // Try to find a property or field
-            var propertyInfo = targetType.GetProperty(MethodNameProvidingDataSource, BindingFlags);
-            var fieldInfo = targetType.GetField(MethodNameProvidingDataSource, BindingFlags);
-
-            if (propertyInfo != null)
+            if (provider is PropertyInfo propertyInfo)
             {
                 // Determine if it's an instance property
                 object? instance = null;
@@ -271,7 +311,7 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
 
                 methodResult = propertyInfo.GetValue(instance);
             }
-            else if (fieldInfo != null)
+            else if (provider is FieldInfo fieldInfo)
             {
                 // Determine if it's an instance field
                 object? instance = null;
@@ -345,7 +385,7 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         {
             // Property injection consumes a value, not the invoker's flattened argument boxes.
             if (dataGeneratorMetadata.MembersToGenerate is [PropertyMetadata property]
-                && TupleHelper.IsTupleType(property.Type))
+                && TupleHelper.IsTupleType(Nullable.GetUnderlyingType(property.Type) ?? property.Type))
             {
                 item = DataSourceHelpers.InvokeIfFunc(item);
                 if (DataSourceHelpers.IsTuple(item))
@@ -547,6 +587,21 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         }
 
         return null;
+    }
+
+    // An overload with incompatible arguments cannot hide a property or field.
+    // A name-only GetProperty is ambiguous when a derived property changes type.
+    private MemberInfo? ResolveInheritedProvider([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
+    {
+        if (ResolveDataSourceMethod(type) is { } method) return method;
+
+        MemberInfo? nearest = null;
+        foreach (var member in type.GetMember(MethodNameProvidingDataSource, MemberTypes.Property | MemberTypes.Field, BindingFlags))
+        {
+            if (member is PropertyInfo property && (property.GetMethod == null || property.GetIndexParameters().Length != 0)) continue;
+            if (nearest == null || nearest.DeclaringType!.IsAssignableFrom(member.DeclaringType)) nearest = member;
+        }
+        return nearest;
     }
 
     /// <summary>

@@ -138,6 +138,12 @@ public sealed class ClassDataSourceAttribute : UntypedDataSourceGeneratorAttribu
                 }).ToArray();
             }
 
+            // Activating Nullable<T> yields null. For an inferred or explicit
+            // property source, construct the value the property can hold.
+            if (dataGeneratorMetadata.MembersToGenerate is [PropertyMetadata] && _types is [var type] &&
+                Nullable.GetUnderlyingType(type) is { } underlying)
+                _types = [underlying];
+
             var items = new object?[_types.Length];
 
             for (var i = 0; i < _types.Length; i++)

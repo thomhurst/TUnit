@@ -151,6 +151,185 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    public async Task Static_Fixture_Uses_The_Private_Provider_On_The_Declaring_Type()
+    {
+        var fixture = new InheritedProvider();
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "InheritedProvider",
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            });
+            await Assert.That(fixture.Value).IsEqualTo(42);
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+    }
+
+    public class PrivateProvider
+    {
+        [MethodDataSource(nameof(Create))]
+        public int Value { get; set; }
+        private static int Create => 42;
+    }
+
+    public sealed class InheritedProvider : PrivateProvider;
+
+    [Test]
+    public async Task Hidden_Injection_Uses_The_Provider_On_The_Annotated_Declaration()
+    {
+        var fixture = new ProviderHider();
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "ProviderHider",
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            });
+            await Assert.That(((ProviderBase)fixture).Value).IsEqualTo("base");
+            await Assert.That(fixture.Value).IsNull();
+            await Assert.That(fixture.ReceiverValue).IsEqualTo(nameof(ProviderHider));
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+    }
+
+    public class ProviderBase
+    {
+        [MethodDataSource(nameof(Rows))]
+        public string? Value { get; set; }
+        public static string Rows() => "base";
+
+        [InstanceMethodDataSource(nameof(InstanceRows))]
+        public string? ReceiverValue { get; set; }
+        public string InstanceRows() => GetType().Name;
+    }
+
+    public sealed class ProviderHider : ProviderBase
+    {
+        public new string? Value { get; set; }
+        public new static string Rows() => "derived";
+    }
+
+    [Test]
+    public async Task Abstract_Base_Can_Use_A_Provider_Declared_Only_On_The_Concrete_Fixture()
+    {
+        var fixture = new ConcreteProvider();
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "ConcreteProvider",
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            });
+            await Assert.That(fixture.Value).IsEqualTo(49);
+            await Assert.That(fixture.FromBase).IsEqualTo(50);
+            await Assert.That(fixture.FromField).IsEqualTo(51);
+            await Assert.That(fixture.FromVisible).IsEqualTo(52);
+            await Assert.That(fixture.FromHidden).IsEqualTo(53);
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+    }
+
+    public abstract class AbstractProvider
+    {
+        [MethodDataSource("Rows")]
+        public int Value { get; set; }
+
+        [MethodDataSource(nameof(PrivateValue))]
+        public int FromBase { get; set; }
+        private static int PrivateValue => 50;
+
+        [MethodDataSource(nameof(PrivateField))]
+        public int FromField { get; set; }
+        private const int PrivateField = 51;
+
+        [MethodDataSource(nameof(VisibleValue))]
+        public int FromVisible { get; set; }
+        public static int VisibleValue => 52;
+
+        [MethodDataSource(nameof(HiddenValue))]
+        public int FromHidden { get; set; }
+        public static int HiddenValue => -1;
+    }
+
+    public sealed class ConcreteProvider : AbstractProvider
+    {
+        public static int Rows() => 49;
+        public static int PrivateValue(int ignored) => 0;
+        public new static int VisibleValue(int ignored) => 0;
+        public new static int[] HiddenValue => [53];
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Static_Write_Only_Injection_Requires_A_Getter_Before_Acquiring_The_Resource(bool nested)
+    {
+        object root = nested ? new WriteOnlyParent() : new WriteOnlyFixture();
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = root.GetType(), PropertyName = "WriteOnly",
+                PropertyType = root.GetType(), InitializerAsync = () => Task.FromResult<object?>(root)
+            })).Throws<InvalidOperationException>();
+            await Assert.That(failure!.ToString()).Contains("WriteOnlyFixture.Resource' requires a getter");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+    }
+
+    public sealed class WriteOnlyParent
+    {
+        [ClassDataSource<WriteOnlyFixture>]
+        public WriteOnlyFixture? Branch { get => null; set { } }
+    }
+
+    public sealed class WriteOnlyFixture
+    {
+        [ClassDataSource<WriteOnlyResource>]
+        public WriteOnlyResource Resource { set => throw new InvalidOperationException("Unexpected assignment"); }
+    }
+
+    public sealed class WriteOnlyResource : IDisposable
+    {
+        public WriteOnlyResource() => throw new InvalidOperationException("Unexpected acquisition");
+        public void Dispose() { }
+    }
+
+    [Test]
+    public async Task Static_Discovery_Does_Not_Lose_An_Injected_Base_Getter_Hidden_By_A_Generic()
+    {
+        var fixture = new ClosedInjectedGetter();
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        await Assert.That(graph[1].Count).IsEqualTo(1);
+    }
+
+    public class GenericInjectedGetter<T> : InjectedGetterBase, IAsyncInitializer
+    {
+        public new object? Child { get; set; }
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class ClosedInjectedGetter : GenericInjectedGetter<int>;
+
+    [Test]
     [NotInParallel]
     [Arguments(false, false)]
     [Arguments(true, false)]

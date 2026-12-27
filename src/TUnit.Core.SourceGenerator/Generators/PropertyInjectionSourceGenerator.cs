@@ -172,7 +172,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             return null;
 
         // Extract all data as primitives
-        var propertyModel = ExtractPropertyModel(propertySymbol, dataSourceAttribute);
+        var propertyModel = ExtractPropertyModel(semanticModel.Compilation, containingType, propertySymbol, dataSourceAttribute);
+        if (propertyModel == null) return null;
 
         return new PropertyWithClass(
             ClassFullyQualifiedName: containingType.GloballyQualified(),
@@ -180,8 +181,43 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             Property: propertyModel);
     }
 
-    private static PropertyDataSourceModel ExtractPropertyModel(IPropertySymbol property, AttributeData attribute, INamedTypeSymbol? containingTypeOverride = null)
+    private static PropertyDataSourceModel? ExtractPropertyModel(Compilation compilation, INamedTypeSymbol target, IPropertySymbol property, AttributeData attribute)
     {
+        var containingType = property.ContainingType;
+        var readable = property;
+        while (readable.GetMethod == null && readable.OverriddenProperty is { } overridden)
+            readable = overridden;
+
+        var getter = readable.GetMethod;
+        var setter = property.SetMethod!;
+        if (getter == null)
+        {
+            // Only a nearer writable property hides an inherited write-only declaration.
+            for (var owner = target; owner != null && !SymbolEqualityComparer.Default.Equals(owner, containingType); owner = owner.BaseType)
+                if (owner.GetMembers(property.Name).OfType<IPropertySymbol>().Any(p => !p.IsIndexer && p.SetMethod != null)) return null;
+        }
+        if (property.GetMethod == null && readable.IsObsoleteError()) return null;
+        // A virtual init must dispatch to the override. Its getter can read a
+        // different backing field from the one on the annotated declaration.
+        var virtualInit = setter.IsInitOnly && (setter.IsVirtual || setter.IsAbstract || setter.IsOverride);
+        var useBackingField = setter.IsInitOnly && !virtualInit;
+        if (property.IsObsoleteError() || getter?.IsObsoleteError() == true || (!useBackingField && setter.IsObsoleteError()))
+            return null;
+
+        // Check the actual accessors even when generating the closed base's own model.
+        string? reflectedGetterOwner = null;
+        if (virtualInit || (getter != null && (!compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) || OverridesObsoleteAccessor(getter))) ||
+            (!setter.IsInitOnly && (!compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly) || OverridesObsoleteAccessor(setter))))
+        {
+            if (!compilation.IsSymbolAccessibleWithin(containingType, compilation.Assembly) ||
+                !CanReferenceType(compilation, containingType) || !compilation.IsSymbolAccessibleWithin(property.Type, compilation.Assembly))
+                return null;
+            var depth = 0;
+            for (var owner = target; owner != null && !SymbolEqualityComparer.Default.Equals(owner, readable.ContainingType); owner = owner.BaseType)
+                depth++;
+            reflectedGetterOwner = DeclaringTypeExpression(compilation, target, readable.ContainingType, depth);
+        }
+
         var propertyType = property.Type;
         var isNullableValueType = propertyType is INamedTypeSymbol
         {
@@ -211,9 +247,6 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             })
             .ToArray();
 
-        // Use the override if provided (for closed generic types), otherwise use the declaring type
-        var containingType = containingTypeOverride ?? property.ContainingType;
-
         // For generic types, extract the open generic type definition and type parameters
         string? openGenericType = null;
         string? typeParameters = null;
@@ -229,8 +262,6 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             typeConstraints = GetTypeParameterConstraints(originalDefinition.TypeParameters);
         }
 
-        static bool IsObsolete(AttributeData attribute) => attribute.AttributeClass?.ToDisplayString() == "System.ObsoleteAttribute";
-
         return new PropertyDataSourceModel
         {
             PropertyName = property.Name,
@@ -242,13 +273,11 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             GenericTypeParameters = typeParameters,
             GenericTypeArguments = typeArguments,
             GenericTypeConstraints = typeConstraints,
-            IsInitOnly = property.SetMethod?.IsInitOnly == true,
+            IsInitOnly = useBackingField,
             IsContainingTypeGeneric = containingType.IsGenericType,
             IsContainingTypeValueType = containingType.IsValueType,
-            UseConcreteReceiver = property.GetMethod?.DeclaredAccessibility != Accessibility.Public ||
-                                  property.SetMethod?.DeclaredAccessibility != Accessibility.Public ||
-                                  property.GetAttributes().Any(IsObsolete) || property.GetMethod.GetAttributes().Any(IsObsolete) ||
-                                  property.SetMethod.GetAttributes().Any(IsObsolete),
+            ReflectedGetterOwner = reflectedGetterOwner,
+            IsWriteOnly = getter == null,
             IsStatic = property.IsStatic,
             PropertyTypeAsTypeParameter = propertyTypeAsTypeParameter,
             IsValueType = propertyType.IsValueType,
@@ -546,7 +575,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
             foreach (var member in currentType.GetMembers())
             {
-                if (member is not IPropertySymbol property)
+                if (member is not IPropertySymbol { IsIndexer: false } property)
                     continue;
 
                 // Check for IDataSourceAttribute on property
@@ -557,8 +586,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                         if (attr.AttributeClass != null &&
                             attr.AttributeClass.AllInterfaces.Contains(dataSourceInterface, SymbolEqualityComparer.Default))
                         {
-                            // Pass currentType as the containing type override for closed generic types
-                            dataSourceProperties.Add(ExtractPropertyModel(property, attr, currentType));
+                            if (ExtractPropertyModel(compilationContext.Compilation, concreteType, property, attr) is { } model)
+                                dataSourceProperties.Add(model);
                             break;
                         }
                     }
@@ -666,10 +695,28 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
     private sealed class InjectionCompilationContext(Compilation compilation)
     {
         private readonly ConcurrentDictionary<IAssemblySymbol, bool> _canDeclareDataSourceProperties = new(SymbolEqualityComparer.Default);
+        private readonly Lazy<SemanticModel> _generatedFile = new(() =>
+        {
+            // Binding in a consumer file would pick up its file-local types. Metadata lookup alone
+            // misses cases where a consumer type shadows a namespace in a generated C# name.
+            var tree = CSharpSyntaxTree.Create(SyntaxFactory.CompilationUnit(), (CSharpParseOptions?)compilation.SyntaxTrees.FirstOrDefault()?.Options);
+            return compilation.AddSyntaxTrees(tree).GetSemanticModel(tree);
+        });
+
+        public bool BindsInGeneratedFile(INamedTypeSymbol type)
+        {
+            var name = SyntaxFactory.ParseTypeName(type.GloballyQualified());
+            var bound = _generatedFile.Value.GetSpeculativeTypeInfo(0, name, SpeculativeBindingOption.BindAsTypeOrNamespace);
+            // Type arguments were checked separately. Source symbols belong to the original compilation.
+            return bound.Type is INamedTypeSymbol { TypeKind: not TypeKind.Error } resolved &&
+                   SymbolEqualityComparer.Default.Equals((resolved.TupleUnderlyingType ?? resolved).OriginalDefinition, (type.TupleUnderlyingType ?? type).OriginalDefinition);
+        }
 
         public INamedTypeSymbol? DataSourceInterface { get; } = compilation.GetTypeByMetadataName("TUnit.Core.IDataSourceAttribute");
 
         public INamedTypeSymbol? AsyncInitializerInterface { get; } = compilation.GetTypeByMetadataName("TUnit.Core.Interfaces.IAsyncInitializer");
+
+        public Compilation Compilation => compilation;
 
         // Keyed including nullability because the models contain nullable-annotated display strings.
         public ConcurrentDictionary<INamedTypeSymbol, ConcreteGenericTypeModel?> ConcreteGenericModels { get; } = new(SymbolEqualityComparer.IncludeNullability);
@@ -784,6 +831,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         }
 
         sb.AppendLine("    }");
+        GenerateInjectionFactories(sb, model.Properties);
         sb.AppendLine("}");
 
         // Generate generic accessor classes for init-only properties on generic types
@@ -824,6 +872,20 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         context.AddSource(fileName, sb.ToString());
     }
 
+    private static void GenerateInjectionFactories(StringBuilder sb, EquatableArray<PropertyDataSourceModel> properties)
+    {
+        var getter = false;
+        var setter = false;
+        foreach (var property in properties)
+        {
+            if (property.ReflectedGetterOwner == null) continue;
+            getter |= !property.IsWriteOnly;
+            setter |= !property.IsInitOnly;
+        }
+        if (getter) GenerateAccessorFactory(sb, "CreateGetter", setter: false);
+        if (setter) GenerateAccessorFactory(sb, "CreateSetter", setter: true);
+    }
+
     private static void GeneratePropertyMetadata(StringBuilder sb, PropertyDataSourceModel prop, string classTypeName, string safeClassName)
     {
         var ctorArgsStr = string.Join(", ", prop.ConstructorArgs);
@@ -855,14 +917,28 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         sb.AppendLine("                return dataSource;");
         sb.AppendLine("            },");
 
-        // GetProperty delegate — direct strongly-typed read so the engine hot path
-        // doesn't fall back to Type.GetProperty reflection. Static instance-typed cast
-        // mirrors SetProperty and stays AOT-friendly.
-        if (prop.IsStatic)
+        if (prop.ReflectedGetterOwner != null)
+        {
+            // The annotated setter and the readable declaration can be on different types.
+            if (!prop.IsWriteOnly)
+            {
+                var getter = DeclaredProperty(prop.ReflectedGetterOwner, prop.PropertyName, prop.PropertyTypeForTypeof, prop.IsStatic);
+                sb.AppendLine($"            GetProperty = CreateGetter({getter}!),");
+            }
+            if (!prop.IsInitOnly)
+            {
+                var setter = DeclaredProperty($"typeof({prop.ContainingTypeFullyQualified})", prop.PropertyName, prop.PropertyTypeForTypeof, prop.IsStatic);
+                sb.AppendLine($"            SetProperty = CreateSetter({setter}!)");
+                sb.AppendLine("        };");
+                sb.AppendLine();
+                return;
+            }
+        }
+        else if (!prop.IsWriteOnly && prop.IsStatic)
         {
             sb.AppendLine($"            GetProperty = static _ => {prop.ContainingTypeFullyQualified}.{prop.PropertyName},");
         }
-        else
+        else if (!prop.IsWriteOnly)
         {
             sb.AppendLine($"            GetProperty = static instance => (({classTypeName})instance).{prop.PropertyName},");
         }
@@ -1021,13 +1097,13 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
         foreach (var prop in model.DataSourceProperties)
         {
-            // Prefer the annotated declaration over a hider, but preserve public
-            // forwarders when generated code cannot directly access both members.
-            var receiver = prop.UseConcreteReceiver ? model.ConcreteTypeFullyQualified : prop.ContainingTypeFullyQualified;
-            GeneratePropertyMetadata(sb, prop, receiver, model.SafeTypeName);
+            // The closed type can hide the injected property. Bind both accessors
+            // to the same declaration identified by the metadata.
+            GeneratePropertyMetadata(sb, prop, prop.ContainingTypeFullyQualified, model.SafeTypeName);
         }
 
         sb.AppendLine("    }");
+        GenerateInjectionFactories(sb, model.DataSourceProperties);
         sb.AppendLine("}");
 
         // Generate generic accessor classes for init-only properties on generic types
@@ -1112,6 +1188,64 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
     #region Helper Methods
 
+    // C# diagnoses calls through a valid override when its original virtual
+    // accessor is obsolete with error. Bind the actual declaration instead.
+    private static bool OverridesObsoleteAccessor(IMethodSymbol accessor)
+    {
+        for (var current = accessor.OverriddenMethod; current != null; current = current.OverriddenMethod)
+            if (current.IsObsoleteError() || current.AssociatedSymbol?.IsObsoleteError() == true) return true;
+        return false;
+    }
+
+    // An alias-only base can declare a getter or setter without a name we can emit.
+    private static string DeclaringTypeExpression(Compilation compilation, INamedTypeSymbol target, INamedTypeSymbol owner, int depth)
+        => depth == 0 || (compilation.IsSymbolAccessibleWithin(owner, compilation.Assembly) && CanReferenceType(compilation, owner))
+            ? $"typeof({owner.GloballyQualified()})"
+            : $"typeof({target.GloballyQualified()})" + string.Concat(Enumerable.Repeat(".BaseType!", depth));
+
+    private static bool CanReferenceType(Compilation compilation, ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol array)
+            return CanReferenceType(compilation, array.ElementType);
+        if (type is not INamedTypeSymbol named)
+            return type.TypeKind == TypeKind.Dynamic;
+        if (named.IsFileLocal || named.IsObsoleteError() || named.TypeKind == TypeKind.Error)
+            return false;
+        if (named.ContainingType is { } containing && !CanReferenceType(compilation, containing))
+            return false;
+        foreach (var argument in named.TypeArguments)
+        {
+            if (!CanReferenceType(compilation, argument))
+                return false;
+        }
+
+        if (SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, compilation.Assembly))
+            return true;
+        return GetCompilationContext(compilation).BindsInGeneratedFile(named);
+    }
+
+    private static string DeclaredProperty(string owner, string name, string? type, bool isStatic = false)
+        => $"{owner}.GetProperty(\"{name}\", global::System.Reflection.BindingFlags.DeclaredOnly | " +
+           $"global::System.Reflection.BindingFlags.{(isStatic ? "Static" : "Instance")} | global::System.Reflection.BindingFlags.Public | " +
+           $"global::System.Reflection.BindingFlags.NonPublic, null, {(type == null ? "null" : $"typeof({type})")}, global::System.Type.EmptyTypes, null)";
+
+    // Bind reflection once. Both registries expose delegates directly, so their
+    // callers should see the same exception as a direct property access.
+    private static void GenerateAccessorFactory(StringBuilder sb, string name, bool setter)
+    {
+        var result = setter ? "Action<object, object>" : "Func<object, object>";
+        sb.AppendLine($"    private static global::System.{result} {name}(global::System.Reflection.PropertyInfo property)");
+        sb.AppendLine(setter ? "        => (obj, value) =>" : "        => obj =>");
+        sb.AppendLine("        {");
+        sb.AppendLine(setter ? "            try { property.SetValue(obj, value); }" : "            try { return property?.GetValue(obj); }");
+        sb.AppendLine("            catch (global::System.Reflection.TargetInvocationException ex) when (ex.InnerException != null)");
+        sb.AppendLine("            {");
+        sb.AppendLine("                global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();");
+        sb.AppendLine("                throw;");
+        sb.AppendLine("            }");
+        sb.AppendLine("        };");
+    }
+
     private static void WriteFileHeader(StringBuilder sb)
     {
         WriteGeneratedFileHeader(sb);
@@ -1133,8 +1267,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
     private static bool IsPubliclyAccessible(INamedTypeSymbol typeSymbol)
     {
-        if (typeSymbol.DeclaredAccessibility != Accessibility.Public &&
-            typeSymbol.DeclaredAccessibility != Accessibility.Internal)
+        if (typeSymbol.IsFileLocal || typeSymbol.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal))
         {
             return false;
         }
@@ -1142,8 +1275,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         var containingType = typeSymbol.ContainingType;
         while (containingType != null)
         {
-            if (containingType.DeclaredAccessibility != Accessibility.Public &&
-                containingType.DeclaredAccessibility != Accessibility.Internal)
+            if (containingType.IsFileLocal || containingType.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal))
             {
                 return false;
             }
@@ -1264,9 +1396,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             }
         }
 
-        if (typeSymbol is INamedTypeSymbol { IsGenericType: true, ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } namedType)
+        // Nullable<T> is a distinct CLR type. Exact accessor lookup must retain it.
+        if (typeSymbol is INamedTypeSymbol { IsGenericType: true, ConstructedFrom.SpecialType: SpecialType.System_Nullable_T })
         {
-            return namedType.TypeArguments[0].GloballyQualified();
+            return typeSymbol.GloballyQualified();
         }
 
         var displayString = typeSymbol.GloballyQualified();

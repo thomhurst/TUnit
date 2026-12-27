@@ -17,7 +17,11 @@ Supported attributes for properties in AOT mode:
 
 For dependency injection with service providers, inherit from `DependencyInjectionDataSourceAttribute<TScope>` to create custom attributes. See [Dependency Injection](./dependency-injection.md) documentation for details.
 
-The AOT system generates strongly-typed property setters at compile time, eliminating reflection overhead and ensuring Native AOT compatibility.
+For instance properties with nullable value types, `Create(scope, type)` receives the declared property type in both modes. For example, an `int?` property requests `typeof(int?)`. If your container registers only the underlying value type, resolve `Nullable.GetUnderlyingType(type) ?? type` in your custom source. Pass `type` through unchanged if the container has distinct registrations for both types.
+
+The generator emits direct property access where possible. Virtual `init` setters use reflection so injection reaches the override even when it has its own backing field.
+
+When a fixture type has no generated registration, TUnit needs reflection metadata to recognize overrides of inherited getters and setters. Trimming that metadata can cause an inherited delegate to call an override marked `[Obsolete("Retired", true)]`, even on a public fixture. Preserve the fixture's public properties, for example with `[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(MyFixture))]` on a reachable factory method.
 
 ## Async Property Initialization
 

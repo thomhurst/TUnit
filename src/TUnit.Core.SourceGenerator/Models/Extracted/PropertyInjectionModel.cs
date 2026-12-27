@@ -109,7 +109,10 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
 
     /// <summary>Whether the declaring type requires mutation through its original box.</summary>
     public bool IsContainingTypeValueType { get; init; }
-    public bool UseConcreteReceiver { get; init; }
+
+    /// <summary>The readable declaration when generated code cannot call both accessors directly.</summary>
+    public string? ReflectedGetterOwner { get; init; }
+    public bool IsWriteOnly { get; init; }
 
     /// <summary>
     /// Whether the property is static
@@ -164,7 +167,8 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
             && IsInitOnly == other.IsInitOnly
             && IsContainingTypeGeneric == other.IsContainingTypeGeneric
             && IsContainingTypeValueType == other.IsContainingTypeValueType
-            && UseConcreteReceiver == other.UseConcreteReceiver
+            && ReflectedGetterOwner == other.ReflectedGetterOwner
+            && IsWriteOnly == other.IsWriteOnly
             && IsStatic == other.IsStatic
             && PropertyTypeAsTypeParameter == other.PropertyTypeAsTypeParameter
             && IsValueType == other.IsValueType
@@ -190,7 +194,8 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
             hash = (hash * 397) ^ IsInitOnly.GetHashCode();
             hash = (hash * 397) ^ IsContainingTypeGeneric.GetHashCode();
             hash = (hash * 397) ^ IsContainingTypeValueType.GetHashCode();
-            hash = (hash * 397) ^ UseConcreteReceiver.GetHashCode();
+            hash = (hash * 397) ^ (ReflectedGetterOwner?.GetHashCode() ?? 0);
+            hash = (hash * 397) ^ IsWriteOnly.GetHashCode();
             hash = (hash * 397) ^ IsStatic.GetHashCode();
             hash = (hash * 397) ^ (PropertyTypeAsTypeParameter?.GetHashCode() ?? 0);
             hash = (hash * 397) ^ IsValueType.GetHashCode();

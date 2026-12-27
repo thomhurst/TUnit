@@ -264,7 +264,7 @@ internal sealed class PropertyInjector
         var getter = metadata.GetOrCreateGetter();
         // A hand-written source can supply a setter for an unannotated property.
         // Preserve that contract without acquiring unreadable attribute-owned dependencies.
-        if (getter == null && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName)
+        if (getter == null && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName, metadata.PropertyType)
             .IsDefined(typeof(IDataSourceAttribute), inherit: false)) throw MissingGetter(instance, metadata.PropertyName);
         if (!metadata.PropertyType.IsValueType && getter?.Invoke(instance) is not null)
         {
@@ -344,7 +344,7 @@ internal sealed class PropertyInjector
         }
 
         var testContext = TestContext.Current;
-        var propertySetter = PropertySetterFactory.CreateSetter(property);
+        var propertySetter = injection.TrackedSetter ?? PropertySetterFactory.CreateSetter(property);
 
         var resolvedValue = await ResolvePropertyDataAsync(
             PropertyInitializationContext.ForReflection(
@@ -521,7 +521,7 @@ internal sealed class PropertyInjector
             return;
         }
 
-        var propertySetter = PropertySetterFactory.CreateSetter(property);
+        var propertySetter = injection.TrackedSetter ?? PropertySetterFactory.CreateSetter(property);
 
         var resolvedValue = await ResolvePropertyDataAsync(
             PropertyInitializationContext.ForReflectionCaching(injection, propertySetter, objectBag, methodMetadata, events, testContext),
@@ -620,7 +620,8 @@ internal sealed class PropertyInjector
                 context.TestContext,
                 context.Instance,
                 context.Events,
-                context.ObjectBag);
+                context.ObjectBag,
+                context.ReadableProperty);
         }
 
         throw new InvalidOperationException("Cannot create data generator metadata: no property information available");
@@ -641,7 +642,7 @@ internal sealed class PropertyInjector
         }
 
         // Cache the PropertyInfo lookup to avoid repeated reflection
-        var propertyInfo = PropertyHelper.GetPropertyInfo(metadata.ContainingType, context.PropertyName);
+        var propertyInfo = PropertyHelper.GetPropertyInfo(metadata.ContainingType, context.PropertyName, metadata.PropertyType);
 
         var propertyMetadata = new PropertyMetadata
         {
@@ -660,7 +661,9 @@ internal sealed class PropertyInjector
             dataSource,
             _testSessionId,
             context.TestContext,
-            context.TestContext?.Metadata.TestDetails.ClassInstance,
+            dataSource is MethodDataSourceAttribute { ClassProvidingDataSource: null } && context.Instance is not PlaceholderInstance
+                ? context.Instance
+                : context.TestContext?.Metadata.TestDetails.ClassInstance,
             context.Events,
             context.ObjectBag);
     }

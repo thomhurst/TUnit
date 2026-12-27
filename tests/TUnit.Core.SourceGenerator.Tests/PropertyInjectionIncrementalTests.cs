@@ -89,6 +89,87 @@ public class PropertyInjectionIncrementalTests
         string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
 
     [Test]
+    public async Task Reflected_Injection_Delegates_Propagate_The_Original_Accessor_Error()
+    {
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core;
+            public class Dependency { }
+            public class Subject
+            {
+                public readonly System.InvalidOperationException Error = new();
+                [ClassDataSource<Dependency>]
+                protected Dependency Value { get => throw Error; set => throw Error; }
+            }
+            """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        using var stream = new System.IO.MemoryStream();
+        var result = output.Emit(stream);
+        await Assert.That(result.Success).IsTrue().Because(string.Join("\n", result.Diagnostics));
+
+        var assembly = System.Reflection.Assembly.Load(stream.ToArray());
+        var subject = Activator.CreateInstance(assembly.GetType("Subject")!)!;
+        var error = subject.GetType().GetField("Error")!.GetValue(subject);
+        var sourceType = assembly.GetTypes().Single(t => typeof(Interfaces.SourceGenerator.IPropertySource).IsAssignableFrom(t));
+        var source = (Interfaces.SourceGenerator.IPropertySource)Activator.CreateInstance(sourceType)!;
+        var metadata = source.GetPropertyMetadata().Single();
+        var read = await Assert.That(() => metadata.GetProperty!(subject)).ThrowsException();
+        var write = await Assert.That(() => metadata.SetProperty(subject, null)).ThrowsException();
+        await Assert.That(ReferenceEquals(read, error)).IsTrue();
+        await Assert.That(ReferenceEquals(write, error)).IsTrue();
+    }
+
+    [Test]
+    public async Task ClosedGenericInjectionBindsTheActualBaseAccessors()
+    {
+        var source = """
+            using TUnit.Core;
+            public class Dependency { }
+            public class Root<T>
+            {
+                public virtual Dependency Inherited { get; set; }
+            }
+            public class Base<T> : Root<T>
+            {
+                [ClassDataSource<Dependency>] public override Dependency Inherited { set => base.Inherited = value; }
+                [ClassDataSource<Dependency>] public Dependency Protected { get; protected set; }
+                [ClassDataSource<Dependency>] public Dependency ProtectedRead { protected get; set; }
+                [ClassDataSource<Dependency>] public Dependency WriteOnly { set { } }
+                [ClassDataSource<Dependency>] public Dependency Old { [System.Obsolete("old", true)] get; set; }
+                [ClassDataSource<Dependency>] public Dependency Visible { get; set; }
+            }
+            public class Derived<T> : Base<T>
+            {
+                public new Dependency Protected { get; set; }
+                public new Dependency ProtectedRead { get; set; }
+                public new Dependency WriteOnly { get; set; }
+                public new Dependency Old { get; set; }
+                public new object Visible { get; set; }
+            }
+            public class Leaf : Derived<int> { }
+            public class Fixture
+            {
+                [ClassDataSource<Derived<int>>] public Derived<int> Value { get; set; }
+            }
+            """;
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText(source));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = driver.GetRunResult().GeneratedTrees.Single(tree => tree.FilePath.EndsWith("Derived_int__Generic_PropertyInjection.g.cs", StringComparison.Ordinal)).ToString();
+        await Assert.That(generated).Contains("((global::Base<int>)instance).Visible");
+        await Assert.That(generated).Contains("var typedInstance = (global::Base<int>)instance;");
+        await Assert.That(generated).Contains("typedInstance.Visible =");
+        await Assert.That(generated).Contains("typedInstance.Inherited =");
+        await Assert.That(generated).Contains("typeof(global::Base<int>).GetProperty(\"Protected\", global::System.Reflection.BindingFlags.DeclaredOnly");
+        await Assert.That(generated).Contains("typeof(global::Base<int>).GetProperty(\"ProtectedRead\", global::System.Reflection.BindingFlags.DeclaredOnly");
+        await Assert.That(generated).DoesNotContain("typedInstance.Protected");
+        await Assert.That(generated).DoesNotContain("WriteOnly");
+        await Assert.That(generated).DoesNotContain("Old");
+    }
+
+    [Test]
     public async Task AddingAndRemovingAttributeUpdatesReusedDriver()
     {
         var plainSource = Source.Replace("[ClassDataSource<Fixture>]", "");

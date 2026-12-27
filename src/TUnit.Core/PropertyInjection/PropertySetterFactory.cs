@@ -46,19 +46,12 @@ internal static class PropertySetterFactory
     [RequiresUnreferencedCode("Backing field access for init-only properties requires reflection")]
     private static Action<object, object?> CreateSetterCore(PropertyInfo property)
     {
-        if (property.CanWrite && property.SetMethod != null)
+        // Keep live setters intact. An error-obsolete init can only participate
+        // through its backing field, just as in the generated plan.
+        if (property.SetMethod is { } setter &&
+            (setter.GetCustomAttribute<ObsoleteAttribute>()?.IsError != true || !IsNonVirtualInit(setter)))
         {
-#if NETSTANDARD2_0
             return (instance, value) => property.SetValue(instance, value);
-#else
-            var setMethod = property.SetMethod;
-            var isInitOnly = IsInitOnlyMethod(setMethod);
-
-            if (!isInitOnly)
-            {
-                return (instance, value) => property.SetValue(instance, value);
-            }
-#endif
         }
 
         // Check if the declaring type is an open generic type definition
@@ -186,14 +179,11 @@ internal static class PropertySetterFactory
         return type.GetField(name, bindingFlags);
     }
 
-    /// <summary>
-    /// Checks if a method is init-only.
-    /// </summary>
-    [RequiresUnreferencedCode("Checking for init-only setters requires reflection")]
-    private static bool IsInitOnlyMethod(MethodInfo setMethod)
+    internal static bool IsNonVirtualInit(MethodInfo setter)
     {
-        var methodType = setMethod.GetType();
-        var isInitOnlyProperty = methodType.GetProperty("IsInitOnly");
-        return isInitOnlyProperty != null && (bool)isInitOnlyProperty.GetValue(setMethod)!;
+        // Implicit interface implementations can be final virtual methods with
+        // their own slot. A sealed override still dispatches through the base slot.
+        if (setter.IsVirtual && (!setter.IsFinal || setter.GetBaseDefinition().DeclaringType != setter.DeclaringType)) return false;
+        return setter.ReturnParameter.GetRequiredCustomModifiers().Any(t => t.FullName == "System.Runtime.CompilerServices.IsExternalInit");
     }
 }

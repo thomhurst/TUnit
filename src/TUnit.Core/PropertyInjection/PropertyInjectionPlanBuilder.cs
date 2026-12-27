@@ -45,10 +45,18 @@ internal static class PropertyInjectionPlanBuilder
                 foreach (var metadata in propertySource.GetPropertyMetadata())
                 {
                     // Skip if we've already processed a property with this name (overridden in derived class)
-                    if (processedProperties.Add(metadata.PropertyName))
+                    if (processedProperties.Contains(metadata.PropertyName)) continue;
+                    var selected = metadata;
+                    if (metadata.ContainingType != type)
                     {
-                        allProperties.Add(metadata);
+                        var declared = metadata.ContainingType.GetProperty(metadata.PropertyName, DeclaredProperties, null, metadata.PropertyType, Type.EmptyTypes, null);
+                        if (metadata.GetProperty == null && declared is { CanRead: false } && IsHiddenWriteOnly(type, metadata)) continue;
+                        var excluded = ExcludedOverrides(type, declared);
+                        if (excluded.Setter) continue;
+                        if (excluded.Getter) selected = metadata.TrackAssignment();
                     }
+                    processedProperties.Add(metadata.PropertyName);
+                    allProperties.Add(selected);
                 }
             }
         });
@@ -64,6 +72,50 @@ internal static class PropertyInjectionPlanBuilder
         };
     }
 
+    private const BindingFlags DeclaredProperties = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+    // Calling a base accessor still dispatches to the nearest override. A new
+    // property with the same name does not override either virtual slot.
+    private static (bool Getter, bool Setter) ExcludedOverrides(Type type, PropertyInfo? property)
+    {
+        if (property == null || type == property.DeclaringType) return default;
+        var accessor = property.GetMethod is { IsVirtual: true } getter ? getter : property.SetMethod;
+        if (accessor is not { IsVirtual: true }) return default;
+        var origin = accessor.GetBaseDefinition().DeclaringType;
+        bool? excludeGetter = null;
+        bool? excludeSetter = null;
+        for (var current = type; current != null && current != property.DeclaringType; current = current.BaseType)
+        {
+            var candidate = DeclaredOverride(current, property);
+            if (candidate == null) continue;
+            if (candidate.GetMethod is { } get && get.GetBaseDefinition().DeclaringType == origin)
+                excludeGetter ??= candidate.IsObsoleteError() || get.IsObsoleteError();
+            if (candidate.SetMethod is { } set && set.GetBaseDefinition().DeclaringType == origin)
+                excludeSetter ??= candidate.IsObsoleteError() || IsExcludedSetter(set);
+            if (excludeGetter.HasValue && excludeSetter.HasValue) break;
+        }
+        return (excludeGetter == true, excludeSetter == true);
+
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Inspect retained overrides only. The registered base declaration supplies the accessors.")]
+        static PropertyInfo? DeclaredOverride(Type owner, PropertyInfo source)
+            => owner.GetProperty(source.Name, DeclaredProperties, null, source.PropertyType, Type.EmptyTypes, null);
+    }
+
+    private static bool IsObsoleteError(this MemberInfo member) => member.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true;
+
+    private static bool IsExcludedSetter(MethodInfo setter) => setter.IsObsoleteError() && !PropertySetterFactory.IsNonVirtualInit(setter);
+
+    private static bool IsHiddenWriteOnly(Type type, PropertyInjectionMetadata metadata)
+    {
+        for (var current = type; current != null && current != metadata.ContainingType; current = current.BaseType)
+            if (DeclaresProperty(current, metadata.PropertyName)) return true;
+        return false;
+
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Only retained derived declarations can hide a write-only setter from an independently registered base.")]
+        static bool DeclaresProperty(Type owner, string name)
+            => owner.GetProperties(DeclaredProperties).Any(property => property.CanWrite && property.Name == name && property.GetIndexParameters().Length == 0);
+    }
+
     /// <summary>
     /// Creates an injection plan for reflection mode.
     /// </summary>
@@ -72,28 +124,64 @@ internal static class PropertyInjectionPlanBuilder
     {
         var propertyDataSourcePairs = new List<ReflectedInjection>();
         var processedProperties = new HashSet<string>();
+        var declaredNames = new HashSet<string>();
 
         // Walk up the inheritance chain to find all properties with data source attributes
         WalkInheritanceChain(type, currentType =>
         {
             var properties = currentType.GetProperties(
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
-                .Where(p => p.CanWrite || p.SetMethod?.IsPublic == false);  // Include init-only properties
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
 
             foreach (var property in properties)
             {
-                // Skip if we've already processed a property with this name (overridden in derived class)
-                if (!processedProperties.Add(property.Name))
+                // Only an annotated declaration can replace an inherited injection.
+                if (!property.CanWrite || processedProperties.Contains(property.Name) || property.GetIndexParameters().Length != 0)
                 {
                     continue;
                 }
+                var hidden = !declaredNames.Add(property.Name);
 
-                // Check for data source attributes, including inherited attributes
-                foreach (var attr in property.GetCustomAttributes(inherit: true))
+                // Check visibility before constructing data sources on excluded declarations.
+                // A setter override can still inherit a readable base getter.
+                var readable = property.CanRead ? property : null;
+                if (readable == null && property.SetMethod!.GetBaseDefinition().DeclaringType is { } origin && origin != currentType)
+                {
+                    // The slot identifies the override chain, but the nearest getter
+                    // determines accessibility and obsolescence.
+                    for (var owner = currentType.BaseType; owner != null; owner = owner.BaseType)
+                    {
+                        var candidate = owner.GetProperty(property.Name, BindingFlags.Public | BindingFlags.NonPublic |
+                            BindingFlags.Instance | BindingFlags.DeclaredOnly, null, property.PropertyType, Type.EmptyTypes, null);
+                        if (candidate?.GetMethod?.GetBaseDefinition().DeclaringType == origin)
+                        {
+                            readable = candidate;
+                            break;
+                        }
+                        if (owner == origin) break;
+                    }
+                }
+                if (readable == null && hidden) continue;
+                if (!property.CanRead && readable?.IsObsoleteError() == true) continue;
+                if (property.IsObsoleteError() || readable?.GetMethod?.IsObsoleteError() == true || IsExcludedSetter(property.SetMethod!)) continue;
+                var excluded = ExcludedOverrides(type, property);
+                if (excluded.Setter) continue;
+                if (excluded.Getter) readable = null;
+
+                // Looking past a hider for an inherited data source must not
+                // construct unrelated attributes on the hidden declaration.
+                var attributes = hidden ? property.GetCustomAttributes(typeof(IDataSourceAttribute), inherit: true) : property.GetCustomAttributes(inherit: true);
+                foreach (var attr in attributes)
                 {
                     if (attr is IDataSourceAttribute dataSourceAttr)
                     {
-                        propertyDataSourcePairs.Add(new(property, property.CanRead ? property : null, CreateFactory(property, dataSourceAttr)));
+                        processedProperties.Add(property.Name);
+                        var injection = new ReflectedInjection(property, readable, CreateFactory(property, dataSourceAttr));
+                        if (excluded.Getter)
+                        {
+                            var slot = new PropertyAssignment(PropertySetterFactory.CreateSetter(property));
+                            injection = injection with { Getter = slot.Get, TrackedSetter = slot.Set };
+                        }
+                        propertyDataSourcePairs.Add(injection);
                         break; // Only one data source per property
                     }
                 }
@@ -151,6 +239,7 @@ internal static class PropertyInjectionPlanBuilder
 internal readonly record struct ReflectedInjection(PropertyInfo Property, PropertyInfo? Readable, Func<IDataSourceAttribute> CreateDataSource)
 {
     internal Func<object, object?>? Getter { get; init; } = Readable == null ? null : Readable.GetValue;
+    internal Action<object, object?>? TrackedSetter { get; init; }
 }
 
 /// <summary>

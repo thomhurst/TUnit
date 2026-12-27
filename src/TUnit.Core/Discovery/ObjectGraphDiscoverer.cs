@@ -704,7 +704,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 var excluded = ObsoleteOverrides(properties);
                 var reflected = Array.FindAll(properties, p =>
                     typeof(IAsyncInitializer).IsAssignableFrom(p.PropertyType) && !WasInjected(t, p.DeclaringType, p.Name, p.PropertyType)
-                    && excluded?.Contains(p.GetMethod!) != true);
+                    && excluded?.Contains(p.GetMethod!) != true
+                    && !(IsObsoleteGetter(p) && p.IsDefined(typeof(IDataSourceAttribute), inherit: false)));
                 return new InitializerPlan(null, reflected);
             }
             merged.RemoveAll(p => WasInjected(t, p.DeclaringType, p.PropertyName, p.PropertyType));
