@@ -195,6 +195,28 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    public async Task Setter_Override_Does_Not_Borrow_A_Getter_From_An_Obsolete_Property()
+    {
+        var fixture = new SetterOverRetiredProperty();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Assigned).IsFalse();
+    }
+
+    public class RetiredProperty
+    {
+        [Obsolete("Retired", true)]
+        public virtual int Number { get => throw new InvalidOperationException("Retired getter was invoked"); set { } }
+    }
+
+    public sealed class SetterOverRetiredProperty : RetiredProperty
+    {
+        public bool Assigned;
+        [Arguments(42)]
+        public override int Number { set => Assigned = true; }
+    }
+
+    [Test]
     public async Task Obsolete_Override_Keeps_The_Inherited_Setter_Without_Reading_The_Getter()
     {
         var fixture = new RemovedGetter();

@@ -162,6 +162,7 @@ internal static class PropertyInjectionPlanBuilder
                     }
                 }
                 if (readable == null && hidden) continue;
+                if (!property.CanRead && readable?.IsObsoleteError() == true) continue;
                 if (property.IsObsoleteError() || readable?.GetMethod?.IsObsoleteError() == true || IsExcludedSetter(property.SetMethod!)) continue;
                 var excluded = ExcludedOverrides(type, property);
                 if (excluded.Setter) continue;

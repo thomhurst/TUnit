@@ -205,6 +205,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             for (var owner = target; owner != null && !SymbolEqualityComparer.Default.Equals(owner, containingType); owner = owner.BaseType)
                 if (owner.GetMembers(property.Name).OfType<IPropertySymbol>().Any(p => p.SetMethod != null)) return null;
         }
+        if (property.GetMethod == null && readable.IsObsoleteError()) return null;
         if (property.IsObsoleteError() || getter?.IsObsoleteError() == true || (!setter.IsInitOnly && setter.IsObsoleteError()))
             return null;
 
