@@ -5336,12 +5336,15 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // Preserve providers on both sides of that conversion.
             if (!DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "ClassDataSourceAttribute"))
             {
-                useTarget |= DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass);
+                if (!DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass)) continue;
+                useTarget = true;
                 if (DataSourceAttributeHelper.IsMethodSource(attribute.AttributeClass) && DataSourceAttributeHelper.CanReadMethodSourceArguments(attribute)
                     && (receiver ?? target as INamedTypeSymbol ?? target.ContainingType) is { } fixtureType
                     && GetMethodDataSourceProvider(fixtureType, attribute) is { } source
                     && ResolveMethodDataSourceMember(source.Provider, source.Name, attribute, compilationContext.Compilation) is { } member)
                     Add(GetDeclaredMethodDataSourceRow(member, compilationContext.MethodDataSourceRowTypes, compilationContext.Compilation)?.Type);
+                else
+                    Add(DataSourceAttributeHelper.GetTypedDataSourceType(attribute.AttributeClass));
                 continue;
             }
             foreach (var argument in attribute.AttributeClass!.TypeArguments) Add(argument);

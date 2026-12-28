@@ -7,6 +7,68 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task TypedCustomSourcesKeepProvidersForDeclaredRows()
+    {
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Sync : Base { private new static int Rows() => 2; }
+            public class Async : Base { private new static int Rows() => 3; }
+            public class Inherited : Base { private new static int Rows() => 4; }
+            public class RuntimeOnly : Base { private new static int Rows() => 5; }
+            public class SyncRowsAttribute : DataSourceGeneratorAttribute<Sync>
+            {
+                protected override IEnumerable<Func<Sync>> GenerateDataSources(DataGeneratorMetadata metadata)
+                    => [() => new Sync()];
+            }
+            public class AsyncRowsAttribute : AsyncDataSourceGeneratorAttribute<Async>
+            {
+                protected override async IAsyncEnumerable<Func<Task<Async>>> GenerateDataSourcesAsync(DataGeneratorMetadata metadata)
+                {
+                    await Task.CompletedTask;
+                    yield return () => Task.FromResult(new Async());
+                }
+            }
+            public abstract class Source<T> : DataSourceGeneratorAttribute<T> where T : new()
+            {
+                protected override IEnumerable<Func<T>> GenerateDataSources(DataGeneratorMetadata metadata)
+                    => [() => new T()];
+            }
+            public class InheritedRowsAttribute : Source<Inherited> { }
+            public class UnknownRowsAttribute : DataSourceGeneratorAttribute<Base>
+            {
+                protected override IEnumerable<Func<Base>> GenerateDataSources(DataGeneratorMetadata metadata)
+                    => [() => new RuntimeOnly()];
+            }
+            public class Tests
+            {
+                [SyncRows] public Base First { get; set; }
+                [AsyncRows] public Base Second { get; set; }
+                [InheritedRows] public Base Third { get; set; }
+                [UnknownRows] public Base Control { get; set; }
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        foreach (var type in new[] { "Sync", "Async", "Inherited" })
+            await Assert.That(generated).Contains($"DynamicDependency(\"Rows\", \"{type}\", \"Consumer\")");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"RuntimeOnly\"");
+    }
+
+    [Test]
     public async Task MethodSourcesKeepProvidersForStaticallyKnownRowsAndDeclaredTargets()
     {
         const string source = """
