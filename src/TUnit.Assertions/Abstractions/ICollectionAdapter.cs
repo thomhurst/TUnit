@@ -17,6 +17,10 @@ public interface IItemSequence<out TItem>
 /// Trait: knows its count without full enumeration.
 /// Enables optimized Count() assertions.
 /// </summary>
+/// <remarks>
+/// An adapter may still count by reading, so <c>HasCount</c>, <c>HasAtLeast</c> and the like do not use it. They use the
+/// length of an <see cref="IIndexable{TItem}"/>, or the count of the sequence itself when it knows that without reading.
+/// </remarks>
 public interface ICountable
 {
     /// <summary>
