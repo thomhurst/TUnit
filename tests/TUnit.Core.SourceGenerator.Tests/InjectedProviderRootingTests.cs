@@ -7,6 +7,65 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task ClosedFixtureSourcesKeepProvidersWhenArgumentTypesStayUnchanged()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class MethodRow : Base { private new static int Rows() => 2; }
+            public class ClassRow : Base { private new static int Rows() => 3; }
+            public class ParameterRow : Base { private new static int Rows() => 4; }
+            public class ConstructorRow : Base { private new static int Rows() => 5; }
+            public class InheritedRow : Base { private new static int Rows() => 6; }
+            public class Unused : Base { private new static int Rows() => 7; }
+            [GenerateGenericTest(typeof(MethodRow), typeof(ParameterRow), typeof(Unused))]
+            public class Tests<T, U, V> where T : Base, new() where U : Base, new() where V : Base, new()
+            {
+                public static T Make() => new();
+                public static U Parameter() => new();
+                public static V Other() => new();
+                [Test, MethodDataSource(nameof(Make))] public void Check(Base value) { }
+                [Test] public void CheckParameter([MethodDataSource(nameof(Parameter))] Base value) { }
+            }
+            [GenerateGenericTest(typeof(ClassRow)), MethodDataSource(nameof(Make))]
+            public class ClassTests<T> where T : Base, new()
+            {
+                public static T Make() => new();
+                public ClassTests(Base value) { }
+                [Test] public void Check() { }
+            }
+            [GenerateGenericTest(typeof(ConstructorRow))]
+            public class ConstructorTests<T> where T : Base, new()
+            {
+                public static T Make() => new();
+                public ConstructorTests([MethodDataSource(nameof(Make))] Base value) { }
+                [Test] public void Check() { }
+            }
+            public abstract class Parent
+            {
+                public static Base Make() => new();
+                [Test, MethodDataSource(nameof(Make))] public void Check(Base value) { }
+            }
+            [InheritsTests]
+            public class Concrete : Parent { public new static InheritedRow Make() => new(); }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        foreach (var type in new[] { "MethodRow", "ParameterRow", "ClassRow", "ConstructorRow", "InheritedRow" })
+            await Assert.That(generated).Contains($"DynamicDependency(\"Rows\", \"{type}\", \"Consumer\")");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"Unused\"");
+    }
+
+    [Test]
     public async Task TypedCustomSourcesKeepProvidersForDeclaredRows()
     {
         const string source = """

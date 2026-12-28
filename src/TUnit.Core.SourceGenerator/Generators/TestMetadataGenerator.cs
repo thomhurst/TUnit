@@ -5422,26 +5422,36 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
     }
 
-    private static IEnumerable<ISymbol> ClosedInjectionTargets(INamedTypeSymbol fixture)
+    private static IEnumerable<ISymbol> ClosedInjectionTargets(INamedTypeSymbol fixture, bool testFixture)
     {
+        var inheritedTests = testFixture && fixture.GetAttributes().Any(a => DataSourceAttributeHelper.IsBuiltIn(a.AttributeClass, "InheritsTestsAttribute"))
+            ? CollectInheritedTestMethods(fixture) : null;
         for (var type = fixture; type is { SpecialType: SpecialType.None }; type = type.BaseType)
         {
             var closedGeneric = type.IsGenericType && !type.IsUnboundGenericType && !CodeGenerationHelpers.ContainsTypeParameter(type);
-            if (!closedGeneric && SymbolEqualityComparer.Default.Equals(type, fixture)) continue;
+            var declaredHere = SymbolEqualityComparer.Default.Equals(type, fixture);
+            if (!closedGeneric && declaredHere) continue;
             foreach (var member in type.GetMembers())
             {
-                // The property type can stay unchanged while a closed or derived
+                // The target type can stay unchanged while a closed or derived
                 // receiver supplies a more specific row from its source member.
                 if (member is IPropertySymbol { IsIndexer: false, SetMethod: not null } property &&
-                    (closedGeneric && CodeGenerationHelpers.ContainsTypeParameter(property.OriginalDefinition.Type) ||
-                     property.GetAttributes().Any(a => DataSourceAttributeHelper.IsMethodSource(a.AttributeClass))))
+                    (closedGeneric && CodeGenerationHelpers.ContainsTypeParameter(property.OriginalDefinition.Type) || HasMethodSource(property)))
                     yield return property;
-                if (!closedGeneric || member is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.Constructor } method ||
-                    !method.OriginalDefinition.Parameters.Any(p => CodeGenerationHelpers.ContainsTypeParameter(p.Type))) continue;
-                yield return method.MethodKind == MethodKind.Constructor ? type : method;
-                foreach (var parameter in method.Parameters) yield return parameter;
+                if (member is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.Constructor, Parameters.Length: > 0 } method) continue;
+                var substituted = closedGeneric && method.OriginalDefinition.Parameters.Any(p => CodeGenerationHelpers.ContainsTypeParameter(p.Type));
+                if (!substituted && !(declaredHere
+                    ? testFixture && (method.MethodKind == MethodKind.Constructor || method.GetAttributes().Any(a => a.IsTestAttribute()))
+                    : inheritedTests?.Contains(method, SymbolEqualityComparer.Default) == true)) continue;
+                ISymbol target = method.MethodKind == MethodKind.Constructor ? type : method;
+                if (substituted || HasMethodSource(target)) yield return target;
+                foreach (var parameter in method.Parameters)
+                    if (substituted || HasMethodSource(parameter)) yield return parameter;
             }
         }
+
+        static bool HasMethodSource(ISymbol target)
+            => target.GetAttributes().Any(a => DataSourceAttributeHelper.IsMethodSource(a.AttributeClass));
     }
 
     private sealed class ProviderVisit(INamedTypeSymbol type, int depth)
@@ -5472,10 +5482,11 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 RecordBlocker(path, ancestor);
                 continue;
             }
+            var testFixture = injectionTarget == null && SymbolEqualityComparer.Default.Equals(current, fixture);
             if (!visits.TryGetValue(current, out var previous))
             {
                 visits.Add(current, previous = []);
-                foreach (var dependency in ProviderDependencies(current, injectionTarget == null && SymbolEqualityComparer.Default.Equals(current, fixture)))
+                foreach (var dependency in ProviderDependencies(current, testFixture))
                     yield return dependency;
             }
             // Converging paths can share a completed expansion unless an ancestor
@@ -5491,7 +5502,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             previous.Add(visit);
 
             var next = path.Push(visit);
-            foreach (var target in ClosedInjectionTargets(current))
+            foreach (var target in ClosedInjectionTargets(current, testFixture))
                 foreach (var child in GetInjectedTypes(target, compilationContext, receiver: current))
                     pending.Push((child, next, target is IPropertySymbol ? maxTupleDepth : 0));
 
