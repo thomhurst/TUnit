@@ -189,6 +189,60 @@ public class InjectedProviderRootingTests
     }
 
     [Test]
+    [Timeout(60_000)]
+    public async Task ConvergingInjectionsReuseCompletedLayersButRetryARestrictedCycle(CancellationToken cancellationToken)
+    {
+        // Every layer reaches the same child twice. At the bottom A -> B -> C -> B
+        // must not prevent the direct route to C from reaching A<Fixture<int>>.
+        var layers = string.Concat(Enumerable.Repeat("Layer<", 14)) + "Root<int>" + new string('>', 14);
+        var source = $$"""
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Fixture<T> : Base { private new static int Rows() => 2; }
+            public class Layer<T>
+            {
+                [ClassDataSource] public Left<T> Left { get; set; }
+                [ClassDataSource] public Right<T> Right { get; set; }
+            }
+            public class Left<T> { [ClassDataSource] public T Value { get; set; } }
+            public class Right<T> { [ClassDataSource] public T Value { get; set; } }
+            public class Root<T>
+            {
+                [ClassDataSource] public C<T> Direct { get; set; }
+                [ClassDataSource] public A<T> Restricted { get; set; }
+            }
+            public class A<T>
+            {
+                [ClassDataSource] public B<T> Next { get; set; }
+                [ClassDataSource] public T Value { get; set; }
+            }
+            public class B<T>
+            {
+                [ClassDataSource] public A<Fixture<T>> Child { get; set; }
+                [ClassDataSource] public C<T> Next { get; set; }
+            }
+            public class C<T> { [ClassDataSource] public B<T> Back { get; set; } }
+            public class Tests
+            {
+                [ClassDataSource] public {{layers}} First { get; set; }
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator());
+        var result = await Task.Run(() => driver.RunGenerators(compilation, cancellationToken).GetRunResult(), cancellationToken);
+
+        await Assert.That(result.Diagnostics.Where(d => d.Id == "CS8785")).IsEmpty();
+        var generated = string.Join("\n", result.GeneratedTrees.Select(tree => tree.ToString()));
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Fixture`1\", \"Consumer\")");
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task LessRestrictedInjectionPathsKeepTheirProvidersInEitherOrder(bool directFirst)

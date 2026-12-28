@@ -5444,36 +5444,53 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
     }
 
+    private sealed class ProviderVisit(INamedTypeSymbol type, int depth)
+    {
+        public INamedTypeSymbol Type { get; } = type;
+        public int Depth { get; } = depth;
+        public HashSet<ProviderVisit>? Blockers;
+    }
+
     private static IEnumerable<string> InheritedProviderDependencies(INamedTypeSymbol fixture, ISymbol? injectionTarget, CompilationContext compilationContext)
     {
         if (!fixture.IsGenericType && fixture.BaseType?.SpecialType != SpecialType.None) yield break;
 
         const int maxTupleDepth = 50;
-        var visits = new Dictionary<INamedTypeSymbol, List<(ImmutableStack<INamedTypeSymbol> Path, int Depth)>>(SymbolEqualityComparer.Default);
+        var visits = new Dictionary<INamedTypeSymbol, List<ProviderVisit>>(SymbolEqualityComparer.Default);
         Dictionary<ITypeSymbol, int>? nestingDepths = null;
-        var pending = new Stack<(INamedTypeSymbol Type, ImmutableStack<INamedTypeSymbol> Path, int Depth)>();
-        pending.Push((fixture, ImmutableStack<INamedTypeSymbol>.Empty, injectionTarget is null or IPropertySymbol ? maxTupleDepth : 0));
+        var pending = new Stack<(INamedTypeSymbol Type, ImmutableStack<ProviderVisit> Path, int Depth)>();
+        pending.Push((fixture, ImmutableStack<ProviderVisit>.Empty, injectionTarget is null or IPropertySymbol ? maxTupleDepth : 0));
         while (pending.Count > 0)
         {
             var (current, path, depth) = pending.Pop();
 
             // Holder<Holder<T>> can shrink to Holder<T>. Stop the reverse expansion
             // only on this path, so a separate branch can still visit the closed type.
-            var ancestor = path.FirstOrDefault(t => SymbolEqualityComparer.Default.Equals(t.OriginalDefinition, current.OriginalDefinition));
-            if (ancestor != null && Nesting(current) > Nesting(ancestor)) continue;
+            var ancestor = path.FirstOrDefault(v => SymbolEqualityComparer.Default.Equals(v.Type.OriginalDefinition, current.OriginalDefinition));
+            if (ancestor != null && Nesting(current) > Nesting(ancestor.Type))
+            {
+                RecordBlocker(path, ancestor);
+                continue;
+            }
             if (!visits.TryGetValue(current, out var previous))
             {
                 visits.Add(current, previous = []);
                 foreach (var dependency in ProviderDependencies(current, injectionTarget == null && SymbolEqualityComparer.Default.Equals(current, fixture)))
                     yield return dependency;
             }
-            // Only reuse a traversal that had at least as much tuple depth left
-            // and no extra ancestors that could have pruned a generic child.
-            else if (previous.Any(visit => visit.Depth <= depth && visit.Path.All(t => path.Contains(t, SymbolEqualityComparer.Default))))
+            // Converging paths can share a completed expansion unless an ancestor
+            // cut off a branch. A back-edge to a still active visit is itself a cut.
+            else if (previous.FirstOrDefault(v => v.Depth <= depth && (v.Blockers == null || v.Blockers.All(path.Contains))) is { } reused)
+            {
+                if (path.Contains(reused)) RecordBlocker(path, reused);
+                else if (reused.Blockers != null)
+                    foreach (var blocker in reused.Blockers) RecordBlocker(path, blocker);
                 continue;
-            previous.Add((path, depth));
+            }
+            var visit = new ProviderVisit(current, depth);
+            previous.Add(visit);
 
-            var next = path.Push(current);
+            var next = path.Push(visit);
             foreach (var target in ClosedInjectionTargets(current))
                 foreach (var child in GetInjectedTypes(target, compilationContext, receiver: current))
                     pending.Push((child, next, target is IPropertySymbol ? maxTupleDepth : 0));
@@ -5485,6 +5502,17 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             if (GetTupleElementTypes(tuple, remainingTupleBases: 50) is not { } elements) continue;
             foreach (var element in elements)
                 if (element is INamedTypeSymbol named) pending.Push((named, next, depth + 1));
+        }
+
+        // Only descendants of this exact visit depend on its restriction. The
+        // blocker and its own parents can still reuse the whole subtree.
+        static void RecordBlocker(ImmutableStack<ProviderVisit> path, ProviderVisit blocker)
+        {
+            foreach (var visit in path)
+            {
+                if (ReferenceEquals(visit, blocker)) break;
+                (visit.Blockers ??= []).Add(blocker);
+            }
         }
 
         int Nesting(ITypeSymbol symbol)
