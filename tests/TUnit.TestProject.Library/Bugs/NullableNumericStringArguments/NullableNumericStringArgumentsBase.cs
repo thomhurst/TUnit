@@ -43,5 +43,49 @@ public abstract class NullableNumericStringArgumentsBase
             throw new InvalidOperationException($"Expected empty guid but got {value}");
         }
     }
+
+    // TUnit0001 rejects these rows in user code. With it suppressed they must still bind as in
+    // reflection mode.
+#pragma warning disable TUnit0001
+    [Test]
+    [Arguments("Friday")]
+    public void EnumFromString(DayOfWeek value)
+    {
+        if (value != DayOfWeek.Friday)
+        {
+            throw new InvalidOperationException($"Expected Friday but got {value}");
+        }
+    }
+
+    [Test]
+    [Arguments("Friday")]
+    public void NullableEnumFromString(DayOfWeek? value)
+    {
+        if (value != DayOfWeek.Friday)
+        {
+            throw new InvalidOperationException($"Expected Friday but got {value}");
+        }
+    }
+
+    [Test]
+    [Arguments(0, new string[] { "42" })]
+    public void NullableIntArrayFromStrings(int marker, int?[] values)
+    {
+        if (marker != 0 || !values.SequenceEqual([42]))
+        {
+            throw new InvalidOperationException($"Expected 0 and [42] but got {marker} and [{string.Join(", ", values)}]");
+        }
+    }
+
+    [Test]
+    [Arguments(new object[] { new string[] { "00000000-0000-0000-0000-000000000000" } })]
+    public void NullableGuidArrayFromStringsWithOptional(System.Guid?[] values, int other = 99)
+    {
+        if (!values.SequenceEqual([System.Guid.Empty]) || other != 99)
+        {
+            throw new InvalidOperationException($"Expected [empty guid] and 99 but got [{string.Join(", ", values)}] and {other}");
+        }
+    }
+#pragma warning restore TUnit0001
 }
 #endif

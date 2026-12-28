@@ -120,11 +120,11 @@ public class TypedConstantFormatter(Compilation? compilation = null) : ITypedCon
 
         // Inherited string rows for any non-string target stay literals, like
         // same-project and reflection rows, so the shared runtime conversion
-        // handles them. Array elements keep the existing Parse / helper path.
-        if (!forArrayElement
-            && value is string stringArgument
+        // handles them. So do array elements of a value type (see FormatArrayForCode).
+        if (value is string stringArgument
             && targetType is not null
-            && targetType.SpecialType != SpecialType.System_String)
+            && targetType.SpecialType != SpecialType.System_String
+            && (!forArrayElement || targetType.IsValueType))
         {
             return SymbolDisplay.FormatLiteral(stringArgument, quote: true);
         }
@@ -177,13 +177,6 @@ public class TypedConstantFormatter(Compilation? compilation = null) : ITypedCon
                     case SpecialType.System_Decimal:
                         return $"{((decimal)charValue).ToString(CultureInfo.InvariantCulture)}m";
                 }
-            }
-
-            // A string row for a numeric parameter stays a string, like same-project and reflection rows,
-            // so the runtime conversion handles it.
-            if (value is string numericText && KeepsStringsForRuntimeConversion(targetType))
-            {
-                return SymbolDisplay.FormatLiteral(numericText, quote: true);
             }
 
             // Handle numeric type conversions
@@ -243,16 +236,10 @@ public class TypedConstantFormatter(Compilation? compilation = null) : ITypedCon
                     return $"{value.ToInvariantString()}m";
             }
 
+            // Only array elements of a parsable reference type get here
             if (value is string strForParsing && targetType.SpecialType != SpecialType.System_String && targetType.IsParsableFromString())
             {
-                // For nullable value types, use the underlying type for Parse
-                var parseType = targetType;
-                if (targetType is INamedTypeSymbol { IsGenericType: true, ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } nullableType)
-                {
-                    parseType = nullableType.TypeArguments[0];
-                }
-
-                var fullyQualifiedName = parseType.GloballyQualified();
+                var fullyQualifiedName = targetType.GloballyQualified();
                 var escapedValue = SymbolDisplay.FormatLiteral(strForParsing, quote: true);
                 return $"{fullyQualifiedName}.Parse({escapedValue}, global::System.Globalization.CultureInfo.InvariantCulture)";
             }
@@ -316,10 +303,10 @@ public class TypedConstantFormatter(Compilation? compilation = null) : ITypedCon
     {
         // For arrays, determine the element type from the target type if available
         ITypeSymbol? elementType = null;
-        // String elements for a numeric element type stay strings, so they can't go in an array of that type.
+        // String elements for a value type stay strings, so neither they nor an array holding them
+        // can go in an array of the target type.
         if (targetType is IArrayTypeSymbol arrayTargetType
-            && !(KeepsStringsForRuntimeConversion(arrayTargetType.ElementType)
-                 && constant.Values.Any(v => v is { Kind: TypedConstantKind.Primitive, Value: string })))
+            && !(GetInnermostElementType(arrayTargetType).IsValueType && ContainsString(constant)))
         {
             elementType = arrayTargetType.ElementType;
         }
@@ -328,22 +315,25 @@ public class TypedConstantFormatter(Compilation? compilation = null) : ITypedCon
             elementType = (constant.Type as IArrayTypeSymbol)?.ElementType;
         }
 
-        // Array elements still use Parse / the decimal helper so the generated
-        // typed array compiles and stays AOT-safe. Inherited scalar strings are
-        // handled above; arrays are a follow-up.
         var elements = constant.Values.Select(v => FormatForCode(v, elementType, forArrayElement: true));
         var elementTypeString = elementType?.GloballyQualified() ?? "object";
         return $"new {elementTypeString}[] {{ {string.Join(", ", elements)} }}";
     }
 
-    // char is here too: its IParsable Parse(string, IFormatProvider) is an explicit interface member,
-    // so the Parse fallback would not compile. Unwrap Nullable<T> so nullable parameters stay strings too.
-    private static bool KeepsStringsForRuntimeConversion(ITypeSymbol type)
-        => (type.GetNullableUnderlyingType() ?? type).SpecialType is SpecialType.System_Char
-            or SpecialType.System_Byte
-            or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32
-            or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single
-            or SpecialType.System_Double or SpecialType.System_Decimal;
+    private static ITypeSymbol GetInnermostElementType(ITypeSymbol type)
+    {
+        while (type is IArrayTypeSymbol array)
+        {
+            type = array.ElementType;
+        }
+
+        return type;
+    }
+
+    private static bool ContainsString(TypedConstant constant)
+        => constant.Kind == TypedConstantKind.Array
+            ? !constant.IsNull && constant.Values.Any(ContainsString)
+            : constant is { Kind: TypedConstantKind.Primitive, Value: string };
 
     private static string FormatPrimitive(object? value)
     {

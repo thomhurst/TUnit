@@ -164,6 +164,25 @@ public class CrossCompilationAttributeTests
             }
 
             [Test]
+            [Arguments("Friday")]
+            public void InheritedEnumFromString(System.DayOfWeek value)
+            {
+            }
+
+            [Test]
+            [Arguments(1, new object[] { null, new string[] { "43" } })]
+            [Arguments(2, new object[] { null, new int[] { 44 } })]
+            public void InheritedJaggedArray(int marker, int[][] values)
+            {
+            }
+
+            [Test]
+            [Arguments(3, new object[] { (string[])null, new string[] { "45" } })]
+            public void InheritedNullableJaggedArray(int marker, int?[][] values)
+            {
+            }
+
+            [Test]
             [Arguments(null)]
             [Arguments("1.5")]
             [Arguments("1e2")]
@@ -372,10 +391,15 @@ public class CrossCompilationAttributeTests
         await Assert.That(generated).DoesNotContain("ArgumentsAttribute(global::System.DateTime.Parse");
         await Assert.That(generated).DoesNotContain("ArgumentsAttribute(global::System.TimeSpan.Parse");
 
-        // Numeric array elements stay strings in their source array type; other parsable element types
-        // still use Parse inside a typed array.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"Friday\")");
+
+        // String elements for a value type stay strings too, so the array keeps its source element type
+        // at every level.
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(0, new string[] { \"42\" })");
-        await Assert.That(generated).Contains("new global::System.Guid?[] { global::System.Guid.Parse(\"00000000-0000-0000-0000-000000000000\"");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(0, new string[] { \"00000000-0000-0000-0000-000000000000\" })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(1, new object[] { null, new string[] { \"43\" } })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(2, new int[][] { null, new int[] { 44 } })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(3, new object[] { null, new string[] { \"45\" } })");
 
         await Assert.That(generated).DoesNotContain("(int)abc");
         // A lone array row value is one argument, as in reflection mode. Without the object cast a
