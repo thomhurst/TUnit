@@ -55,7 +55,7 @@
     "brace-expansion": "5.1.6",
     "qs": "6.17.2",
     "dompurify": "3.5.2",
-    "node-forge": "1.4.6",
+    "node-forge": "1.5.0",
     "picomatch": "4.0.7",
     "svgo": "4.1.0",
     "yaml": "2.9.1"

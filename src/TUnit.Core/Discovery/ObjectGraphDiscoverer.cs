@@ -1167,28 +1167,91 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         => FlattenedInitializerPropertiesCache.GetOrAdd(type, static t =>
         {
             List<InitializerPropertyInfo>? merged = null;
+            List<InitializerPropertyInfo>? genericCandidates = null;
+            List<InitializerPropertyInfo>? fallbacks = null;
             HashSet<string>? seen = null;
+            Dictionary<(string Name, Type Type), (Type Owner, PropertyInfo? Getter)>? replacements = null;
+            Type? gapStart = null;
 
             for (var currentType = t; currentType != null && currentType != typeof(object); currentType = currentType.BaseType)
             {
-                var registered = InitializerPropertyRegistry.GetProperties(currentType);
-                if (registered == null)
+                var (registered, hidden) = InitializerPropertyRegistry.GetRegistration(currentType);
+                if (registered == null && hidden == null)
                 {
+                    gapStart ??= currentType;
                     continue;
                 }
 
-                merged ??= new List<InitializerPropertyInfo>(registered.Length);
-                seen ??= new HashSet<string>(StringComparer.Ordinal);
-
-                foreach (var p in registered)
+                // Manual registrations can leave an unregistered middle class as well as a leaf.
+                if (gapStart != null)
                 {
-                    if (seen.Add(p.PropertyName))
+                    AddUnregisteredProperties(t, gapStart, currentType, ref replacements);
+                    gapStart = null;
+                }
+
+                // A private property can hide a getter in this same registration. Descendants
+                // still need that delegate if its declaring base has no metadata.
+                if (hidden is { Length: > 0 })
+                {
+                    foreach (var signature in hidden)
                     {
-                        merged.Add(p);
+                        if (signature.DeclaredOnly && currentType != t)
+                            continue;
+
+                        var key = (signature.Name, signature.PropertyType);
+                        replacements ??= new();
+                        // A consumer can copy a protected getter from a reference assembly
+                        // that omits a nearer internal declaration in the implementation.
+                        var owner = signature.Replacement?.DeclaringType ?? currentType;
+                        if (!replacements.TryGetValue(key, out var previous) || owner.IsSubclassOf(previous.Owner))
+                        {
+                            // A public property is inherited even when its private getter is not.
+                            // The declaring-type lookup still includes that accessor.
+                            var replacement = signature.Replacement;
+                            // A retired override identifies the owner of the exclusion only.
+                            if (replacement != null && (!replacement.CanRead || (replacement.GetMethod is { IsPrivate: true } && owner != t)
+                                || IsObsoleteGetter(replacement) || owner.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true))
+                                replacement = null;
+                            replacements[key] = (owner, replacement);
+                        }
                     }
                 }
+
+                if (registered != null)
+                {
+                    merged ??= new List<InitializerPropertyInfo>(registered.Length);
+                    seen ??= new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var p in registered)
+                    {
+                        if (p.IsFallback && hidden != null && currentType.IsGenericType)
+                            (genericCandidates ??= new()).Add(p);
+                        else if (p.IsFallback && hidden != null)
+                            (fallbacks ??= new()).Add(p);
+                        else
+                            AddIfVisible(p, generated: hidden != null, registeredOwner: currentType);
+                    }
+                }
+
+                // A readable override can restore a signature even if the registration that
+                // excluded it was the only one with knowledge of the plain base property.
+                if (hidden is { Length: > 0 } && replacements != null)
+                {
+                    foreach (var signature in hidden)
+                    {
+                        if (signature.DeclaredOnly && currentType != t)
+                            continue;
+                        if (replacements.TryGetValue((signature.Name, signature.PropertyType), out var replacement) && replacement.Getter != null)
+                            (fallbacks ??= new()).Add(CreateReplacement(replacement.Getter, true));
+                    }
+                }
+
+                // Legacy registrations have no exclusion metadata. Check this level too
+                // before accepting an ancestor delegate, after honoring its own selections.
+                if (hidden == null)
+                    gapStart = currentType;
             }
 
+            // Exclusions alone must not disable reflection when no ancestor has metadata.
             if (merged == null || seen == null)
             {
                 // Skip unrelated getters, which can have side effects such as starting a test host.
@@ -1199,8 +1262,96 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     && excluded?.Contains(p.GetMethod!) != true);
                 return new InitializerPlan(null, reflected);
             }
+
+            // A plain base has no registration to end the last gap. Its implementation can
+            // still hide a copied getter with an internal member absent from the reference.
+            if (gapStart != null && (fallbacks != null || genericCandidates != null))
+                AddUnregisteredProperties(t, gapStart, null, ref replacements);
+
+            // A library can register exclusions for internal members omitted from its reference
+            // assembly. Check copied getters only after collecting the entire hierarchy.
+            if (genericCandidates != null)
+            {
+                // Closed generics already selected inherited getters before generated bases.
+                seen.Clear();
+                foreach (var selected in merged)
+                    seen.Add(selected.PropertyName);
+                foreach (var candidate in genericCandidates)
+                    AddIfVisible(candidate, generated: candidate.IsFallback);
+            }
+
+            if (fallbacks != null)
+            {
+                foreach (var getter in fallbacks)
+                    AddIfVisible(getter, generated: true);
+            }
+
             merged.RemoveAll(p => WasInjected(t, p.DeclaringType, p.PropertyName, p.PropertyType));
             return new InitializerPlan(merged.ToArray(), null);
+
+            bool PreferGenericCopy(InitializerPropertyInfo property, Type owner)
+            {
+                if (genericCandidates == null) return false;
+                // A reference assembly can omit a nearer internal declaration even when the
+                // signature is identical. Compare only the first copy that could win replay.
+                foreach (var copy in genericCandidates)
+                {
+                    if (!copy.IsFallback || copy.PropertyName != property.PropertyName) continue;
+                    if (TryGetReplacement(copy, out var getter) && getter == null) continue;
+                    var declaringType = getter?.DeclaringType ?? copy.DeclaringType;
+                    return declaringType?.IsSubclassOf(owner) ?? (copy.PropertyType == property.PropertyType);
+                }
+                return false;
+            }
+
+            bool TryGetReplacement(InitializerPropertyInfo candidate, out PropertyInfo? getter)
+            {
+                getter = null;
+                if (replacements == null || !replacements.TryGetValue((candidate.PropertyName, candidate.PropertyType), out var replacement)
+                    || (candidate.DeclaringType != null && !candidate.DeclaringType.IsAssignableFrom(replacement.Owner)))
+                    return false;
+                getter = replacement.Getter;
+                return true;
+            }
+
+            void AddIfVisible(InitializerPropertyInfo candidate, bool generated, Type? registeredOwner = null)
+            {
+                // Only generated registrations identify CLR-bound getters. A two-argument
+                // registration can select a different object even if the property is hidden.
+                // A deferred copy can restore a public getter above an older hider.
+                if (generated && TryGetReplacement(candidate, out var getter))
+                {
+                    if (getter == null)
+                        return;
+                    candidate = CreateReplacement(getter, candidate.IsFallback);
+                }
+
+                if (!seen.Add(candidate.PropertyName)) return;
+                // A two-argument registration supplies an explicit delegate even
+                // when it copied the declaring type from generated metadata.
+                if (!generated && candidate.DeclaringType != null)
+                {
+                    candidate = new InitializerPropertyInfo
+                    {
+                        PropertyName = candidate.PropertyName, PropertyType = candidate.PropertyType,
+                        GetValue = candidate.GetValue, IsFallback = candidate.IsFallback
+                    };
+                }
+                if (generated && registeredOwner != null && PreferGenericCopy(candidate, candidate.DeclaringType ?? registeredOwner))
+                    genericCandidates!.Add(candidate);
+                else
+                    merged.Add(candidate);
+            }
+
+            static InitializerPropertyInfo CreateReplacement(PropertyInfo property, bool isFallback)
+                => new()
+                {
+                    DeclaringType = property.DeclaringType,
+                    PropertyName = property.Name,
+                    PropertyType = property.PropertyType,
+                    IsFallback = isFallback,
+                    GetValue = obj => ReadReflectedGetter(property, obj)
+                };
         });
 
     internal static object? ReadReflectedGetter(PropertyInfo property, object instance)
@@ -1238,6 +1389,57 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
     private static bool IsObsoleteGetter(PropertyInfo property)
         => property.GetMethod is { } getter && (property.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true || getter.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true);
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Best-effort fallback for unregistered types. Only retained declarations can replace or exclude an ancestor.")]
+    private static PropertyInfo[] GetUnregisteredProperties(Type type)
+        => type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+    private static void AddUnregisteredProperties(Type type, Type gapStart, Type? registeredBase, ref Dictionary<(string Name, Type Type), (Type Owner, PropertyInfo? Getter)>? replacements)
+    {
+        var properties = GetUnregisteredProperties(type);
+        var excluded = ObsoleteOverrides(properties);
+        foreach (var property in properties)
+        {
+            var obsolete = property.GetMethod is { } getter && excluded?.Contains(getter) == true;
+            var owner = obsolete ? property.GetMethod!.DeclaringType : property.DeclaringType;
+            if (owner == null || !owner.IsAssignableFrom(gapStart) || property.GetIndexParameters().Length != 0)
+                continue;
+            // Keep the emitted delegate for public getters on plain bases.
+            if (registeredBase == null ? property.GetMethod is { IsPublic: true } : owner.IsAssignableFrom(registeredBase))
+                continue;
+            // Ignore obsolete hiders, but suppress delegates that would call an obsolete override.
+            if (!obsolete && IsObsoleteGetter(property))
+            {
+                // GetProperties hides same-signature declarations. Look behind an ignored
+                // hider for an override that the inherited delegate would still invoke.
+                for (var parent = owner.BaseType; parent != null && parent != registeredBase; parent = parent.BaseType)
+                {
+                    var inherited = GetUnregisteredProperties(parent);
+                    var candidate = FindSignature(inherited, property);
+                    if (candidate?.GetMethod is not { } method) break;
+                    if (ObsoleteOverrides(inherited)?.Contains(method) != true)
+                    {
+                        if (!IsObsoleteGetter(candidate)) break;
+                        continue;
+                    }
+                    owner = parent;
+                    obsolete = true;
+                    break;
+                }
+                if (!obsolete) continue;
+            }
+
+            // Only signatures in a registration are considered. A new property name on
+            // an unregistered type does not add a dependency to a generated plan.
+            var key = (property.Name, property.PropertyType);
+            replacements ??= new();
+            if (!replacements.TryGetValue(key, out var previous) || owner.IsSubclassOf(previous.Owner))
+                replacements[key] = (owner, property.CanRead && !obsolete ? property : null);
+        }
+
+        static PropertyInfo? FindSignature(PropertyInfo[] properties, PropertyInfo property)
+            => Array.Find(properties, p => p.Name == property.Name && p.PropertyType == property.PropertyType && p.GetIndexParameters().Length == 0);
+    }
 
     /// <summary>
     /// Traverses the pre-flattened source-generated IAsyncInitializer properties.
