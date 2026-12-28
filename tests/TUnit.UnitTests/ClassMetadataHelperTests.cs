@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Reflection.Emit;
 using TUnit.Core.PropertyInjection;
 
 namespace TUnit.UnitTests;
@@ -60,6 +61,33 @@ public class ClassMetadataHelperTests
         await Assert.That(metadata.Getter(null)).IsEqualTo(value);
         await Assert.That(ReferenceEquals(metadata.ClassMetadata, declaringClass)).IsTrue();
         await Assert.That(ReferenceEquals(metadata.ContainingTypeMetadata, declaringClass)).IsTrue();
+    }
+
+    [Test]
+    public async Task PropertyMetadataDescribesTheDeclaringTypeWhenAnotherAssemblySharesItsFullName()
+    {
+        var first = DefineTypeWithSharedName("First", typeof(int)).GetProperty("Value")!;
+        var second = DefineTypeWithSharedName("Second", typeof(string)).GetProperty("Value")!;
+
+        foreach (var property in new[] { first, second })
+        {
+            var metadata = ClassMetadataHelper.GetPropertyMetadata(property);
+            await Assert.That(metadata.ReflectionInfo).IsEqualTo(property);
+            await Assert.That(metadata.Type).IsEqualTo(property.PropertyType);
+            await Assert.That(metadata.ContainingTypeMetadata.Type).IsEqualTo(property.DeclaringType!);
+        }
+    }
+
+    private static Type DefineTypeWithSharedName(string assemblyName, Type propertyType)
+    {
+        var assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(assemblyName), AssemblyBuilderAccess.Run);
+        var type = assembly.DefineDynamicModule(assemblyName).DefineType("SharedName.Fixtures", TypeAttributes.Public);
+        var getter = type.DefineMethod("get_Value", MethodAttributes.Public | MethodAttributes.Static, propertyType, null);
+        var il = getter.GetILGenerator();
+        il.Emit(OpCodes.Newobj, typeof(NotSupportedException).GetConstructor(Type.EmptyTypes)!);
+        il.Emit(OpCodes.Throw);
+        type.DefineProperty("Value", PropertyAttributes.None, propertyType, null).SetGetMethod(getter);
+        return type.CreateType()!;
     }
 
     public class OmittedProperties

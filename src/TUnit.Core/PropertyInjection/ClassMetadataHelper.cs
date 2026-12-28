@@ -23,40 +23,55 @@ internal static class ClassMetadataHelper
             DynamicallyAccessedMemberTypes.PublicProperties)]
         Type type)
     {
-        return ClassMetadata.GetOrAdd(type.FullName ?? type.Name, () =>
+        return ClassMetadata.GetOrAdd(type.FullName ?? type.Name, () => CreateClassMetadata(type));
+    }
+
+    [RequiresUnreferencedCode("Metadata creation requires reflection")]
+    private static ClassMetadata CreateClassMetadata(
+        [DynamicallyAccessedMembers(
+            DynamicallyAccessedMemberTypes.PublicConstructors |
+            DynamicallyAccessedMemberTypes.NonPublicConstructors |
+            DynamicallyAccessedMemberTypes.PublicProperties)]
+        Type type)
+    {
+        var constructor = GetParameterConstructor(type.GetConstructors(BindingFlags.Public | BindingFlags.Instance));
+
+        var constructorParameters = constructor?.GetParameters().Select((p, i) => new ParameterMetadata(p.ParameterType)
         {
-            var constructor = GetParameterConstructor(type.GetConstructors(BindingFlags.Public | BindingFlags.Instance));
+            Name = p.Name ?? $"param{i}",
+            TypeInfo = new ConcreteType(p.ParameterType),
+            ReflectionInfo = p
+        }).ToArray() ?? [];
 
-            var constructorParameters = constructor?.GetParameters().Select((p, i) => new ParameterMetadata(p.ParameterType)
-            {
-                Name = p.Name ?? $"param{i}",
-                TypeInfo = new ConcreteType(p.ParameterType),
-                ReflectionInfo = p
-            }).ToArray() ?? [];
-
-            return WithProperties(new ClassMetadata
-            {
-                Type = type,
-                TypeInfo = new ConcreteType(type),
-                Name = type.Name,
-                Namespace = type.Namespace ?? string.Empty,
-                Assembly = AssemblyMetadata.GetOrAdd(
-                    type.Assembly.GetName().Name ?? type.Assembly.GetName().FullName ?? "Unknown", 
-                    () => new AssemblyMetadata
-                    {
-                        Name = type.Assembly.GetName().Name ?? type.Assembly.GetName().FullName ?? "Unknown"
-                    }),
-                Properties = [],
-                Parameters = constructorParameters,
-                Parent = type.DeclaringType != null ? GetOrCreateClassMetadata(type.DeclaringType) : null
-            });
+        return WithProperties(new ClassMetadata
+        {
+            Type = type,
+            TypeInfo = new ConcreteType(type),
+            Name = type.Name,
+            Namespace = type.Namespace ?? string.Empty,
+            Assembly = AssemblyMetadata.GetOrAdd(
+                type.Assembly.GetName().Name ?? type.Assembly.GetName().FullName ?? "Unknown", 
+                () => new AssemblyMetadata
+                {
+                    Name = type.Assembly.GetName().Name ?? type.Assembly.GetName().FullName ?? "Unknown"
+                }),
+            Properties = [],
+            Parameters = constructorParameters,
+            Parent = type.DeclaringType != null ? GetOrCreateClassMetadata(type.DeclaringType) : null
         });
     }
 
     [RequiresUnreferencedCode("Property metadata creation requires reflection")]
     public static PropertyMetadata GetPropertyMetadata(PropertyInfo property)
     {
-        var metadata = GetOrCreateClassMetadata(property.DeclaringType!);
+        var declaringType = property.DeclaringType!;
+        var metadata = GetOrCreateClassMetadata(declaringType);
+        if (metadata.Type != declaringType)
+        {
+            // The cache is keyed by full name, which a class in another assembly can share.
+            metadata = CreateClassMetadata(declaringType);
+        }
+
         // The class property list intentionally excludes non-public members and EqualityContract.
         return metadata.Properties.FirstOrDefault(p => p.Name == property.Name) ?? new PropertyMetadata
         {
