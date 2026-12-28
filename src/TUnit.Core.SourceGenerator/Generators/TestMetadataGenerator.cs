@@ -605,7 +605,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
 
             // Invoke switch for this concrete type
-            PreserveMethodArgumentProviders(writer, invocationType, testMethod.MethodSymbol, entries);
+            PreserveMethodArgumentProviders(writer, invocationType, testMethod.MethodSymbol, entries, testMethod.CompilationContext);
             writer.AppendLine($"private static global::System.Threading.Tasks.ValueTask __Invoke_{groupIndex.ToString(CultureInfo.InvariantCulture)}({invocationType.GloballyQualified()} instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)");
             writer.AppendLine("{");
             writer.Indent();
@@ -5299,8 +5299,9 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             .SelectMany((data, token) =>
             {
                 var ((node, _), compilation) = data;
-                var model = getGenerationState(compilation).GetSemanticModel(node.SyntaxTree);
-                return GetInjectedProviders(model?.GetDeclaredSymbol(node, token));
+                var state = getGenerationState(compilation);
+                var model = state.GetSemanticModel(node.SyntaxTree);
+                return GetInjectedProviders(model?.GetDeclaredSymbol(node, token), state.CompilationContext);
             })
             .Collect();
 
@@ -5320,21 +5321,27 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         });
     }
 
-    private static ImmutableArray<string> GetInjectedProviders(ISymbol? target, AttributeData? inheritedSource = null)
-        => GetInjectedTypes(target, inheritedSource).SelectMany(type => InheritedProviderDependencies(type, target)).ToImmutableArray();
+    private static ImmutableArray<string> GetInjectedProviders(ISymbol? target, CompilationContext compilationContext, AttributeData? inheritedSource = null)
+        => GetInjectedTypes(target, compilationContext, inheritedSource).SelectMany(type => InheritedProviderDependencies(type, target, compilationContext)).ToImmutableArray();
 
-    private static ImmutableArray<INamedTypeSymbol> GetInjectedTypes(ISymbol? target, AttributeData? inheritedSource = null)
+    private static ImmutableArray<INamedTypeSymbol> GetInjectedTypes(ISymbol? target, CompilationContext compilationContext,
+        AttributeData? inheritedSource = null, INamedTypeSymbol? receiver = null)
     {
         if (target == null) return ImmutableArray<INamedTypeSymbol>.Empty;
         ImmutableArray<INamedTypeSymbol>.Builder? types = null;
         var useTarget = false;
         foreach (var attribute in inheritedSource == null ? target.GetAttributes() : ImmutableArray.Create(inheritedSource))
         {
-            // A class source can supply a subtype or convert to the declared fixture.
+            // A source can supply a subtype or convert to the declared fixture.
             // Preserve providers on both sides of that conversion.
             if (!DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "ClassDataSourceAttribute"))
             {
                 useTarget |= DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass);
+                if (DataSourceAttributeHelper.IsMethodSource(attribute.AttributeClass) && DataSourceAttributeHelper.CanReadMethodSourceArguments(attribute)
+                    && (receiver ?? target as INamedTypeSymbol ?? target.ContainingType) is { } fixtureType
+                    && GetMethodDataSourceProvider(fixtureType, attribute) is { } source
+                    && ResolveMethodDataSourceMember(source.Provider, source.Name, attribute, compilationContext.Compilation) is { } member)
+                    Add(GetDeclaredMethodDataSourceRow(member, compilationContext.MethodDataSourceRowTypes, compilationContext.Compilation)?.Type);
                 continue;
             }
             foreach (var argument in attribute.AttributeClass!.TypeArguments) Add(argument);
@@ -5370,7 +5377,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
     private static void PreserveInheritedPropertyProviders(CodeWriter writer, INamedTypeSymbol fixture, CompilationContext compilationContext)
     {
-        var dependencies = InheritedProviderDependencies(fixture, injectionTarget: null);
+        var dependencies = InheritedProviderDependencies(fixture, injectionTarget: null, compilationContext);
         // The syntax pass sees the source on the base declaration, but its rows
         // bind to the concrete test class's constructor.
         if (fixture.BaseType is { SpecialType: SpecialType.None } parent)
@@ -5379,14 +5386,15 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             {
                 if (!DataSourceAttributeHelper.IsDataSourceAttribute(source.AttributeClass)) continue;
                 var constructor = GetClassSourceConstructor(fixture, source, fixture.OriginalDefinition, compilationContext);
-                if (constructor != null) dependencies = dependencies.Concat(GetInjectedProviders(constructor, source));
+                if (constructor != null) dependencies = dependencies.Concat(GetInjectedProviders(constructor, compilationContext, source));
             }
         }
         foreach (var dependency in dependencies.Distinct(StringComparer.Ordinal))
             writer.AppendLine(dependency);
     }
 
-    private static void PreserveMethodArgumentProviders(CodeWriter writer, INamedTypeSymbol invocationType, IMethodSymbol method, List<ConcreteInstantiation> entries)
+    private static void PreserveMethodArgumentProviders(CodeWriter writer, INamedTypeSymbol invocationType, IMethodSymbol method,
+        List<ConcreteInstantiation> entries, CompilationContext compilationContext)
     {
         if (!method.IsGenericMethod) return;
         var declaration = invocationType.GetMembers(method.Name).OfType<IMethodSymbol>()
@@ -5400,12 +5408,12 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         {
             if (entry.MethodTypeArgs.Length != declaration.Arity || entry.MethodConstraintViolations != null || entry.HasNoClassRow) continue;
             var closed = declaration.Construct(entry.MethodTypeArgs);
-            var targets = GetInjectedTypes(closed);
+            var targets = GetInjectedTypes(closed, compilationContext);
             foreach (var parameter in closed.Parameters)
             {
                 if (parameter.Type is not INamedTypeSymbol type || SymbolEqualityComparer.Default.Equals(type, declaration.Parameters[parameter.Ordinal].Type)) continue;
-                if (!targets.Contains(type, SymbolEqualityComparer.Default) && !GetInjectedTypes(parameter).Contains(type, SymbolEqualityComparer.Default)) continue;
-                foreach (var dependency in InheritedProviderDependencies(type, parameter))
+                if (!targets.Contains(type, SymbolEqualityComparer.Default) && !GetInjectedTypes(parameter, compilationContext).Contains(type, SymbolEqualityComparer.Default)) continue;
+                foreach (var dependency in InheritedProviderDependencies(type, parameter, compilationContext))
                     if (written.Add(dependency)) writer.AppendLine(dependency);
             }
         }
@@ -5415,13 +5423,17 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     {
         for (var type = fixture; type is { SpecialType: SpecialType.None }; type = type.BaseType)
         {
-            if (!type.IsGenericType || type.IsUnboundGenericType || CodeGenerationHelpers.ContainsTypeParameter(type)) continue;
+            var closedGeneric = type.IsGenericType && !type.IsUnboundGenericType && !CodeGenerationHelpers.ContainsTypeParameter(type);
+            if (!closedGeneric && SymbolEqualityComparer.Default.Equals(type, fixture)) continue;
             foreach (var member in type.GetMembers())
             {
+                // The property type can stay unchanged while a closed or derived
+                // receiver supplies a more specific row from its source member.
                 if (member is IPropertySymbol { IsIndexer: false, SetMethod: not null } property &&
-                    CodeGenerationHelpers.ContainsTypeParameter(property.OriginalDefinition.Type))
+                    (closedGeneric && CodeGenerationHelpers.ContainsTypeParameter(property.OriginalDefinition.Type) ||
+                     property.GetAttributes().Any(a => DataSourceAttributeHelper.IsMethodSource(a.AttributeClass))))
                     yield return property;
-                if (member is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.Constructor } method ||
+                if (!closedGeneric || member is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.Constructor } method ||
                     !method.OriginalDefinition.Parameters.Any(p => CodeGenerationHelpers.ContainsTypeParameter(p.Type))) continue;
                 yield return method.MethodKind == MethodKind.Constructor ? type : method;
                 foreach (var parameter in method.Parameters) yield return parameter;
@@ -5429,7 +5441,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
     }
 
-    private static IEnumerable<string> InheritedProviderDependencies(INamedTypeSymbol fixture, ISymbol? injectionTarget)
+    private static IEnumerable<string> InheritedProviderDependencies(INamedTypeSymbol fixture, ISymbol? injectionTarget, CompilationContext compilationContext)
     {
         if (!fixture.IsGenericType && fixture.BaseType?.SpecialType != SpecialType.None) yield break;
 
@@ -5460,7 +5472,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
             var next = path.Push(current);
             foreach (var target in ClosedInjectionTargets(current))
-                foreach (var child in GetInjectedTypes(target))
+                foreach (var child in GetInjectedTypes(target, compilationContext, receiver: current))
                     pending.Push((child, next, target is IPropertySymbol ? maxTupleDepth : 0));
 
             // TupleArguments.Expand also injects the elements of class and method arguments.
@@ -8311,7 +8323,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         // An instance source reads the closed class's instance, as in reflection mode it never infers the class.
         if (!DataSourceAttributeHelper.CanReadMethodSourceArguments(mdsAttr)
             || DataSourceAttributeHelper.IsOrInheritsBuiltIn(mdsAttr.AttributeClass, "InstanceMethodDataSourceAttribute")
-            || GetMethodDataSourceProvider(testMethod, mdsAttr) is not var (providerType, methodName))
+            || GetMethodDataSourceProvider(testMethod.TypeSymbol, mdsAttr) is not var (providerType, methodName))
         {
             return null;
         }
@@ -8387,7 +8399,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// The type a [MethodDataSource] reads its member from and the member's name: the test class, a
     /// <c>typeof(Provider)</c> argument, or the type argument of <c>[MethodDataSource&lt;Provider&gt;]</c>.
     /// </summary>
-    private static (ITypeSymbol Provider, string Name)? GetMethodDataSourceProvider(TestMethodMetadata testMethod, AttributeData mdsAttr)
+    private static (ITypeSymbol Provider, string Name)? GetMethodDataSourceProvider(INamedTypeSymbol typeSymbol, AttributeData mdsAttr)
     {
         if (mdsAttr.ConstructorArguments is [{ Value: INamedTypeSymbol typeArgument }, { Value: string typedMethodName }])
         {
@@ -8398,7 +8410,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         {
             return (mdsAttr.AttributeClass is { IsGenericType: true, TypeArguments: [INamedTypeSymbol genericProvider] }
                 ? genericProvider
-                : testMethod.TypeSymbol, methodName);
+                : typeSymbol, methodName);
         }
 
         return null;

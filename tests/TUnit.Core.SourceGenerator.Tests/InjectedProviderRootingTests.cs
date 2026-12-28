@@ -7,6 +7,64 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task MethodSourcesKeepProvidersForStaticallyKnownRowsAndDeclaredTargets()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Direct : Base { private new static int Rows() => 2; }
+            public class External : Base { private new static int Rows() => 3; }
+            public class Generic : Base { private new static int Rows() => 4; }
+            public class Closed : Base { private new static int Rows() => 5; }
+            public class RuntimeOnly : Base { private new static int Rows() => 6; }
+            public class Hidden : Base { private new static int Rows() => 7; }
+            public class Sources
+            {
+                public static System.Threading.Tasks.Task<External[]> Values() =>
+                    System.Threading.Tasks.Task.FromResult(new[] { new External() });
+                public static Generic Value => new();
+            }
+            public class Holder<T> where T : Base, new()
+            {
+                public static T Make() => new();
+                [MethodDataSource(nameof(Make))] public Base Child { get; set; }
+            }
+            public class Parent
+            {
+                public static Base Make() => new();
+                [MethodDataSource(nameof(Make))] public Base Child { get; set; }
+            }
+            public class Receiver : Parent { public new static Hidden Make() => new(); }
+            public class Tests
+            {
+                public static Direct Make() => new();
+                public static Base Unknown() => new RuntimeOnly();
+                [MethodDataSource(nameof(Make))] public Base First { get; set; }
+                [MethodDataSource(typeof(Sources), nameof(Sources.Values))] public Base Second { get; set; }
+                [MethodDataSource<Sources>(nameof(Sources.Value))] public Base Third { get; set; }
+                [ClassDataSource] public Holder<Closed> Holder { get; set; }
+                [ClassDataSource] public Receiver Receiver { get; set; }
+                [MethodDataSource(nameof(Unknown))] public Base Control { get; set; }
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        foreach (var type in new[] { "Direct", "External", "Generic", "Closed", "Hidden" })
+            await Assert.That(generated).Contains($"DynamicDependency(\"Rows\", \"{type}\", \"Consumer\")");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"RuntimeOnly\"");
+    }
+
+    [Test]
     [Timeout(60_000)]
     public async Task GrowingTupleArgumentsStopWithoutPruningEqualDepthElements(CancellationToken cancellationToken)
     {
