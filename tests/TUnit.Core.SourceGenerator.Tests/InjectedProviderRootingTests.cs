@@ -7,6 +7,56 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task TupleArgumentsKeepProvidersForNestedAndSubstitutedElements()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Direct : Base { private new static int Rows() => 2; }
+            public class Nested : Base { private new static int Rows() => 3; }
+            public class Constructor : Base { private new static int Rows() => 4; }
+            public class Method : Base { private new static int Rows() => 5; }
+            public class Fixture : Base { private new static int Rows() => 6; }
+            public class Unused : Base { private new static int Rows() => 7; }
+            [MethodDataSource(nameof(Arguments))]
+            public class Tests
+            {
+                public static (Constructor, int) Arguments() => (new(), 0);
+                public Tests((Constructor, int) value) { }
+                public static (Direct, int) Pair() => (new(), 0);
+                [Test, MethodDataSource(nameof(Pair))]
+                public void Check((Direct, int) value) { }
+                public static System.Tuple<int, (Nested, int)?> Mixed() => new(0, (new(), 0));
+                [Test, MethodDataSource(nameof(Mixed))]
+                public void Reference(System.Tuple<int, (Nested, int)?> value) { }
+                public static (Method, int) GenericPair() => (new(), 0);
+                [Test, GenerateGenericTest(typeof(Method)), MethodDataSource(nameof(GenericPair))]
+                public void Generic<T>((T, int) value) { }
+                [ClassDataSource] public (Unused, int) Property { get; set; }
+            }
+            [GenerateGenericTest(typeof(Fixture))]
+            public class GenericTests<T>
+            {
+                [Test] public void Verify([ClassDataSource] (T, int) value) { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        foreach (var type in new[] { "Direct", "Nested", "Constructor", "Method", "Fixture" })
+            await Assert.That(generated).Contains($"DynamicDependency(\"Rows\", \"{type}\", \"Consumer\")");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"Unused\"");
+    }
+
+    [Test]
     public async Task GenericMethodArgumentsKeepProvidersForExplicitAndInferredEntries()
     {
         const string source = """

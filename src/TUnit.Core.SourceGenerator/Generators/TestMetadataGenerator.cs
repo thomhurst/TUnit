@@ -5311,7 +5311,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     }
 
     private static ImmutableArray<string> GetInjectedProviders(ISymbol? target)
-        => GetInjectedTypes(target).SelectMany(static type => InheritedProviderDependencies(type, testFixture: false)).ToImmutableArray();
+        => GetInjectedTypes(target).SelectMany(type => InheritedProviderDependencies(type, target)).ToImmutableArray();
 
     private static ImmutableArray<INamedTypeSymbol> GetInjectedTypes(ISymbol? target)
     {
@@ -5359,7 +5359,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
     private static void PreserveInheritedPropertyProviders(CodeWriter writer, INamedTypeSymbol fixture)
     {
-        foreach (var dependency in InheritedProviderDependencies(fixture, testFixture: true).Distinct(StringComparer.Ordinal))
+        foreach (var dependency in InheritedProviderDependencies(fixture, injectionTarget: null).Distinct(StringComparer.Ordinal))
             writer.AppendLine(dependency);
     }
 
@@ -5382,7 +5382,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             {
                 if (parameter.Type is not INamedTypeSymbol type || SymbolEqualityComparer.Default.Equals(type, declaration.Parameters[parameter.Ordinal].Type)) continue;
                 if (!targets.Contains(type, SymbolEqualityComparer.Default) && !GetInjectedTypes(parameter).Contains(type, SymbolEqualityComparer.Default)) continue;
-                foreach (var dependency in InheritedProviderDependencies(type, testFixture: false))
+                foreach (var dependency in InheritedProviderDependencies(type, parameter))
                     if (written.Add(dependency)) writer.AppendLine(dependency);
             }
         }
@@ -5406,13 +5406,13 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
     }
 
-    private static IEnumerable<string> InheritedProviderDependencies(INamedTypeSymbol fixture, bool testFixture)
+    private static IEnumerable<string> InheritedProviderDependencies(INamedTypeSymbol fixture, ISymbol? injectionTarget)
     {
         if (!fixture.IsGenericType && fixture.BaseType?.SpecialType != SpecialType.None) yield break;
 
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         var pending = new Stack<(INamedTypeSymbol Type, ImmutableStack<INamedTypeSymbol> Path)>();
-        pending.Push((fixture, ImmutableStack<INamedTypeSymbol>.Empty));
+        Add(fixture, injectionTarget, ImmutableStack<INamedTypeSymbol>.Empty);
         while (pending.Count > 0)
         {
             var (current, path) = pending.Pop();
@@ -5423,13 +5423,26 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             var ancestor = path.FirstOrDefault(t => SymbolEqualityComparer.Default.Equals(t.OriginalDefinition, current.OriginalDefinition));
             if (ancestor != null && Nesting(current) > Nesting(ancestor)) continue;
             seen.Add(current);
-            foreach (var dependency in ProviderDependencies(current, testFixture && SymbolEqualityComparer.Default.Equals(current, fixture)))
+            foreach (var dependency in ProviderDependencies(current, injectionTarget == null && SymbolEqualityComparer.Default.Equals(current, fixture)))
                 yield return dependency;
 
             var next = path.Push(current);
             foreach (var target in ClosedInjectionTargets(current))
                 foreach (var child in GetInjectedTypes(target))
-                    pending.Push((child, next));
+                    Add(child, target, next);
+        }
+
+        void Add(INamedTypeSymbol type, ISymbol? target, ImmutableStack<INamedTypeSymbol> path, int depth = 0)
+        {
+            pending.Push((type, path));
+
+            // TupleArguments.Expand also injects the elements of class and method arguments.
+            // A non-null nullable tuple boxes as its underlying value tuple.
+            if (target is null or IPropertySymbol || depth >= 50) return;
+            var tuple = type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ? type.TypeArguments[0] : type;
+            if (GetTupleElementTypes(tuple) is not { } elements) return;
+            foreach (var element in elements)
+                if (element is INamedTypeSymbol named) Add(named, target, path, depth + 1);
         }
 
         static int Nesting(ITypeSymbol symbol)
