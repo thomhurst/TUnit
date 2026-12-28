@@ -1713,6 +1713,7 @@ public class ImpactReachabilityTests
     [Arguments("a changed static initializer", "static readonly int Count = 1;", "static readonly int Count = 2;", true)]
     [Arguments("a changed method", "public void Handle() => App.Other();", "public void Handle() { }", false)]
     [Arguments("a comment in the constructor", "Factory() { }", "Factory() { /* none */ }", false)]
+    [Arguments("a changed constant", "const int Count = 1;", "const int Count = 2;", false)]
     public async Task An_Edit_Of_How_A_Type_Is_Created_Is_Recorded(string scenario, string before, string after, bool initialized)
     {
         const string code = "namespace Lib; sealed class Factory { public static readonly Factory Instance = new Factory(); MEMBER }";
@@ -1919,6 +1920,109 @@ public class ImpactReachabilityTests
             """.Replace("BRANCHES", string.Join("\n", types.Select(type => $"            if (type == typeof(global::Lib.{type.Type})) return new global::Lib.{type.Formatter}Formatter();")))
             .Replace("REGISTRATIONS", string.Join("\n", types.Select(type =>
                 $"            MessagePack.SourceGeneratedFormatterFactory.Instance.Register<global::Lib.{type.Type}>(GeneratedMessagePackFormatterFactory.Instance);")));
+    }
+
+    [Test]
+    [Arguments("Check", false)]
+    [Arguments("Writes", true)]
+    [Arguments("WritesUnused", true)]
+    public async Task An_Added_Message_Type_That_Changes_The_Bucket_Count_Only_Keeps_Tests_That_Ask_The_Factory(string test, bool hit)
+    {
+        // MessagePack 4.1.1 spreads the branches of the factory over bucket methods. One more message type can add a bucket, which
+        // changes the constant and moves other types to another bucket (#8214). Only code that asks the factory for a type runs that.
+        const string path = "obj/MessagePack.SourceGenerator/MessagePack.SourceGenerator.Generators.MessagePackGenerator/GeneratedMessagePackFormatterFactory.g.cs";
+        const string library = "namespace Lib { public sealed class Summary { } public sealed class SummaryFormatter { } public sealed class Other { } public sealed class OtherFormatter { } }";
+        var current = library.Replace("public sealed class OtherFormatter { }", "public sealed class OtherFormatter { } public sealed class Unused { } public sealed class UnusedFormatter { }");
+        var source = new SourceImpact { Reach = new() };
+        source.Read("Lib.cs", library, current, true);
+        var options = CSharpParseOptions.Default.WithPreprocessorSymbols("NET9_0_OR_GREATER");
+        var old = CSharpSyntaxTree.ParseText(Generated(["Other", "Summary"]), options, path);
+        // Summary moves to the new bucket.
+        var tree = CSharpSyntaxTree.ParseText(Generated(["Other", "Unused"], ["Summary"]), options, path);
+        var compilation = CSharpCompilation.Create("Fixture",
+            [
+                CSharpSyntaxTree.ParseText(Usings + App + current, options, "Lib.cs"),
+                CSharpSyntaxTree.ParseText(Usings + "class Tests { [Test] public void Check() { } [Test] public void Writes() => MessagePack.MessagePackSerializer.Serialize(new Lib.Summary()); }", options, "Tests.cs"),
+                CSharpSyntaxTree.ParseText(Usings + "class UnusedTests { [Test] public void WritesUnused() => MessagePack.MessagePackSerializer.Serialize(new Lib.Unused()); }", options, "UnusedTests.cs"),
+                tree
+            ], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = new HashSet<string> { path };
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true, generated: generated);
+        foreach (var (file, part) in index.Files)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], null, file == path ? path : null, compilation);
+        }
+
+        source.ResolveRebinds(new Dictionary<string, HashSet<string>>
+        {
+            [path] = old.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.SimpleNameSyntax>().Select(name => name.Identifier.ValueText).ToHashSet(StringComparer.Ordinal)
+        });
+        source.RecordDropped(old.GetRoot(), tree.GetRoot());
+        source.RecordInitialization(old.GetRoot(), tree.GetRoot());
+        source.CompareGenerated(path, old, tree);
+        WorkspaceAnalysis.ResolveChanges(source, compilation, generated, default);
+        var reached = source.Reach.Follow(test == "WritesUnused" ? "UnusedTests" : "Tests", test, ["Fixture"], source.Changed, source.Touched);
+        await Assert.That(reached.Hit is not null).IsEqualTo(hit).Because($"{test}: {reached.Hit}");
+        if (!hit)
+        {
+            await Assert.That(reached.Unknown).IsNull().Because(test);
+        }
+
+        static string Generated(params string[][] buckets) => """
+            // <auto-generated/>
+            #nullable enable annotations
+            namespace MessagePack.Generated
+            {
+                internal sealed class GeneratedMessagePackFormatterFactory : MessagePack.MessagePackFormatterFactory
+                {
+                    public static readonly GeneratedMessagePackFormatterFactory Instance = new GeneratedMessagePackFormatterFactory();
+                    GeneratedMessagePackFormatterFactory() { }
+                    public override object? CreateFormatter(global::System.Type type)
+                    {
+                        var bucket = (int)(MessagePackTypeHash(type) % (uint)MessagePackBucketCount);
+                        var formatter = MessagePackCreateFormatterInBucket(bucket, type);
+                        if (formatter != null) return formatter;
+                        for (int i = 0; i < MessagePackBucketCount; i++)
+                        {
+                            if (i == bucket) continue;
+                            formatter = MessagePackCreateFormatterInBucket(i, type);
+                            if (formatter != null) return formatter;
+                        }
+                        return null;
+                    }
+                    const int MessagePackBucketCount = COUNT;
+                    static object? MessagePackCreateFormatterInBucket(int bucket, global::System.Type type)
+                    {
+                        switch (bucket)
+                        {
+            CASES
+                        }
+                        return null;
+                    }
+            BUCKETS
+                    static uint MessagePackTypeHash(global::System.Type type) => (uint)type.Name.Length;
+                }
+                internal static class GeneratedMessagePackRegistration
+                {
+                    [global::System.Runtime.CompilerServices.ModuleInitializer]
+                    internal static void Register()
+                    {
+            REGISTRATIONS
+                    }
+                }
+            }
+            """.Replace("COUNT", buckets.Length.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Replace("CASES", string.Join("\n", buckets.Select((_, i) => $"                case {i}: return MessagePackBucket{i}(type);")))
+            .Replace("BUCKETS", string.Join("\n", buckets.Select((types, i) => $$"""
+                        static object? MessagePackBucket{{i}}(global::System.Type type)
+                        {
+                {{string.Join("\n", types.Select(type => $"            if (type == typeof(global::Lib.{type})) return new global::Lib.{type}Formatter();"))}}
+                            return null;
+                        }
+                """)))
+            .Replace("REGISTRATIONS", string.Join("\n", buckets.SelectMany(types => types).Order(StringComparer.Ordinal).Select(type =>
+                $"            MessagePack.SourceGeneratedFormatterFactory.Instance.Register<global::Lib.{type}>(GeneratedMessagePackFormatterFactory.Instance);")));
     }
 
     [Test]

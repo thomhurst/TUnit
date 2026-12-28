@@ -408,6 +408,28 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("argument with the name written in full", "", "", "Base<Order>(() => new Order())", "Base<Order>(() => new Lib.Clocks.Clock())", "Creates")]
+    [Arguments("argument through an added import", "", "using Lib.Clocks;", "Base<Order>(() => new Order())", "Base<Order>(() => new Clock())", "Creates")]
+    [Arguments("unchanged argument through an alias", "using Tool = Lib.Order;", "using Tool = Lib.Clocks.Clock;", "Base<Order>(() => new Tool())", "Base<Order>(() => new Tool())", "Creates")]
+    [Arguments("argument of a configuration", "using Tool = Lib.Order;", "using Tool = Lib.Clocks.Clock;", "ConfigurationBase<Order>(() => new Tool())", "ConfigurationBase<Order>(() => new Tool())", "Builds,Creates")]
+    [Arguments("type argument of the base", "using Tool = Lib.Order;", "using Tool = Lib.Clocks.Clock;", "Base<Tool>(() => new Order())", "Base<Tool>(() => new Order())", "all")]
+    public async Task An_Import_Removes_No_Base_When_It_Only_Changes_The_Base_Call(string scenario, string before, string after, string old, string text, string expected)
+    {
+        static string Code(string imports, string type) => imports + " namespace Lib { public sealed class Fixture() : " + type + " { } }";
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib { public class Order { } public abstract class Base<T>(System.Func<object> create) { public object Create() => create(); } " +
+                "public abstract class ConfigurationBase<T>(System.Func<object> create) : Base<T>(create), Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } } " +
+                "namespace Lib.Clocks { public class Clock { } }",
+            ["Code.cs"] = Code(before, old),
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Creates() => new Lib.Fixture().Create(); [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Order).Assembly); }",
+            ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
+        };
+        await Assert.That(Select(files, new(files) { ["Code.cs"] = Code(after, text) })).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
     [Arguments("delegate parameter", "public delegate void Target([Marker] int value);")]
     [Arguments("delegate return value", "[return: Marker] public delegate int Target();")]
     [Arguments("delegate type parameter", "public delegate void Target<[Marker] T>();")]

@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 using TUnit.Assertions.Abstractions;
 using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
@@ -13,16 +15,19 @@ public static class CollectionChecks
 {
     /// <summary>
     /// Checks if the collection is empty.
+    /// The first item of a lazy sequence decides; when it exists, the sequence is read on to count up to 1000 items for
+    /// the message.
     /// </summary>
     public static AssertionResult CheckIsEmpty<TItem>(ICollectionAdapter<TItem> adapter)
     {
-        if (adapter.IsEmpty)
+        var counted = CountUpTo(adapter, limit: 1, failsAtLimit: true);
+        if (counted.Count == 0)
         {
             return AssertionResult.Passed;
         }
 
-        var preview = GetPreview(adapter, maxItems: 10);
-        return AssertionResult.Failed($"collection contains items: [{preview}]");
+        var (list, readError) = ListItems(adapter, counted);
+        return AssertionResult.Failed($"collection contains items{list}", readError);
     }
 
     /// <summary>
@@ -149,58 +154,65 @@ public static class CollectionChecks
 
     /// <summary>
     /// Checks if the collection has the expected count.
+    /// A lazy sequence is read up to one item past the expected count; when that item exists, the sequence is read on to
+    /// count up to 1000 items for the message.
     /// </summary>
     public static AssertionResult CheckCount<TItem>(ICollectionAdapter<TItem> adapter, int expected)
     {
-        var actual = adapter.Count;
-        if (actual == expected)
+        var counted = CountUpTo(adapter, OnePast(expected), failsAtLimit: true);
+        if (counted.IsTotal && counted.Count == expected)
         {
             return AssertionResult.Passed;
         }
 
-        return AssertionResult.Failed($"received {actual}");
+        return Failed("received", adapter, counted);
     }
 
     /// <summary>
     /// Checks if the collection has at least the specified minimum number of items.
+    /// A lazy sequence is read up to the minimum.
     /// </summary>
     public static AssertionResult CheckHasAtLeast<TItem>(ICollectionAdapter<TItem> adapter, int minCount)
     {
-        var actual = adapter.Count;
-        if (actual >= minCount)
+        var counted = CountUpTo(adapter, minCount, failsAtLimit: false);
+        if (counted.Count >= minCount)
         {
             return AssertionResult.Passed;
         }
 
-        return AssertionResult.Failed($"found {actual}");
+        return Failed("found", adapter, counted);
     }
 
     /// <summary>
     /// Checks if the collection has at most the specified maximum number of items.
+    /// A lazy sequence is read up to one item past the maximum; when that item exists, the sequence is read on to count
+    /// up to 1000 items for the message.
     /// </summary>
     public static AssertionResult CheckHasAtMost<TItem>(ICollectionAdapter<TItem> adapter, int maxCount)
     {
-        var actual = adapter.Count;
-        if (actual <= maxCount)
+        var counted = CountUpTo(adapter, OnePast(maxCount), failsAtLimit: true);
+        if (counted.IsTotal && counted.Count <= maxCount)
         {
             return AssertionResult.Passed;
         }
 
-        return AssertionResult.Failed($"found {actual}");
+        return Failed("found", adapter, counted);
     }
 
     /// <summary>
     /// Checks if the collection count is between the specified minimum and maximum (inclusive).
+    /// A lazy sequence is read up to one item past the maximum; when that item exists, the sequence is read on to count
+    /// up to 1000 items for the message.
     /// </summary>
     public static AssertionResult CheckHasCountBetween<TItem>(ICollectionAdapter<TItem> adapter, int min, int max)
     {
-        var actual = adapter.Count;
-        if (actual >= min && actual <= max)
+        var counted = CountUpTo(adapter, OnePast(max), failsAtLimit: true);
+        if (counted.IsTotal && counted.Count >= min && counted.Count <= max)
         {
             return AssertionResult.Passed;
         }
 
-        return AssertionResult.Failed($"found {actual}");
+        return Failed("found", adapter, counted);
     }
 
     /// <summary>
@@ -211,36 +223,27 @@ public static class CollectionChecks
 
     /// <summary>
     /// Checks if the collection has exactly one item.
-    /// Returns the single item via out parameter, captured during the single enumeration
-    /// pass to avoid re-enumerating non-replayable sequences.
+    /// Returns the single item via out parameter, captured in the only enumeration pass.
+    /// The second item of a lazy sequence decides; when it exists, the sequence is read on to count up to 1000 items for
+    /// the message.
     /// </summary>
     public static AssertionResult CheckHasSingleItem<TItem>(ICollectionAdapter<TItem> adapter, out TItem? singleItem)
     {
         singleItem = default;
-        var count = 0;
-
-        // Single enumeration pass: capture the first item, then keep counting so the
-        // failure message can report the true total without re-enumerating.
-        foreach (var item in adapter.AsEnumerable())
+        var counted = CountUpTo(adapter, limit: 2, failsAtLimit: true, needsFirstItem: true);
+        if (counted is { Count: 1, FirstItems: null })
         {
-            if (count == 0)
-            {
-                singleItem = item;
-            }
-            else if (count == 1)
-            {
-                singleItem = default;
-            }
-
-            count++;
+            // A collection that knows its count: only its item is still to be read.
+            counted = ReadUpTo(UnreadItems(adapter, counted), limit: 1, failsAtLimit: false, needsFirstItem: true) with { IsTotal = true };
         }
 
-        if (count == 1)
+        if (counted is not { IsTotal: true, Count: 1, FirstItems: [var item] })
         {
-            return AssertionResult.Passed;
+            return Failed("received", adapter, counted, " item(s)");
         }
 
-        return AssertionResult.Failed($"received {count} item(s)");
+        singleItem = item;
+        return AssertionResult.Passed;
     }
 
     /// <summary>
@@ -405,24 +408,276 @@ public static class CollectionChecks
     }
 
     /// <summary>
-    /// Gets a preview string of the first few items in the collection.
-    /// Format matches the original: "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, and 5 more..."
+    /// The number of items a failure message shows.
     /// </summary>
-    private static string GetPreview<TItem>(ICollectionAdapter<TItem> adapter, int maxItems)
+    private const int PreviewItems = 10;
+
+    /// <summary>
+    /// The most items of a lazy sequence that a failing assertion counts for its message: a sequence that ends within it
+    /// gets its exact number, a longer one "more than 1000", so that an endless sequence still ends. An assertion with a
+    /// higher limit (<c>HasAtMost(2000)</c>) reads as far as that limit.
+    /// </summary>
+    private const int CountedForMessage = 1000;
+
+    /// <summary>
+    /// Gets the count of a collection that knows it without reading its items: an in-memory collection,
+    /// and on .NET a query with a cheap count. The adapter's own <see cref="ICountable.Count"/> is not used, as it may
+    /// read the sequence; an adapter with an index knows its length. The sequence is taken from the adapter once, as an
+    /// adapter may open a new one each time, and not at all from an adapter with an index, as that may copy its items.
+    /// </summary>
+    private static bool TryGetCount<TItem>(ICollectionAdapter<TItem> adapter, out int count, [NotNullWhen(false)] out IEnumerable<TItem>? source)
     {
-        var totalCount = adapter.Count;
-        var items = adapter.AsEnumerable().Take(maxItems).ToList();
-
-        var preview = MessageValue.FormatItems(items);
-
-        if (totalCount > maxItems)
+        if (adapter is IIndexable<TItem> indexable)
         {
-            var remainingCount = totalCount - maxItems;
-            preview += $", and {remainingCount} more...";
+            count = indexable.Length;
+            source = null;
+            return true;
         }
 
-        return preview;
+        source = adapter.AsEnumerable();
+        switch (source)
+        {
+            case ICollection<TItem> collection:
+                count = collection.Count;
+                return true;
+            case IReadOnlyCollection<TItem> readOnlyCollection:
+                count = readOnlyCollection.Count;
+                return true;
+            case ICollection nonGenericCollection:
+                count = nonGenericCollection.Count;
+                return true;
+        }
+
+#if NET8_0_OR_GREATER
+        try
+        {
+            return source.TryGetNonEnumeratedCount(out count);
+        }
+        catch (OverflowException)
+        {
+            // Two long ranges concatenated: more items than an int can count, so the sequence is read.
+            count = 0;
+            return false;
+        }
+#else
+        count = 0;
+        return false;
+#endif
     }
+
+    /// <summary>
+    /// The read limit one item past <paramref name="count"/>, at least one item: that item decides that there are more.
+    /// </summary>
+    private static long OnePast(int count) => Math.Max(count + 1L, 1L);
+
+    /// <summary>
+    /// Counts the items of a collection: with its own count when it knows it, otherwise with
+    /// <see cref="ReadUpTo{TItem}"/>.
+    /// </summary>
+    private static CountedItems<TItem> CountUpTo<TItem>(
+        ICollectionAdapter<TItem> adapter, long limit, bool failsAtLimit, bool needsFirstItem = false)
+        => TryGetCount(adapter, out var count, out var source)
+            ? new CountedItems<TItem>(count, IsTotal: true, source)
+            : ReadUpTo(source, limit, failsAtLimit, needsFirstItem);
+
+    /// <summary>
+    /// The items of a collection that knows its count, of which none is read yet.
+    /// </summary>
+    private static IEnumerable<TItem> UnreadItems<TItem>(ICollectionAdapter<TItem> adapter, CountedItems<TItem> counted)
+    {
+        return counted.Source ?? ByIndex((IIndexable<TItem>) adapter);
+
+        static IEnumerable<TItem> ByIndex(IIndexable<TItem> items)
+        {
+            for (var index = 0; index < items.Length; index++)
+            {
+                yield return items[index];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Counts the items of a sequence in one pass, up to <paramref name="limit"/> items. When reaching the limit fails the
+    /// assertion, it reads on to count the items for the message, up to <see cref="CountedForMessage"/> and one more that
+    /// shows that the sequence goes on. From the limit on, the assertion has failed already, so an exception of the sequence
+    /// is for the message. Before it, and in an assertion that passes at the limit, the count is not known: it throws.
+    /// </summary>
+    private static CountedItems<TItem> ReadUpTo<TItem>(IEnumerable<TItem> source, long limit, bool failsAtLimit, bool needsFirstItem = false)
+    {
+        if (limit <= 0)
+        {
+            return new CountedItems<TItem>(0, IsTotal: false);
+        }
+
+        var readLimit = failsAtLimit ? Math.Max(limit, CountedForMessage + 1) : limit;
+        var (counted, thrown) = Read(source, limit, readLimit, needsFirstItem);
+
+        if (thrown is not null && (!failsAtLimit || counted.Count < limit))
+        {
+            ExceptionDispatchInfo.Capture(thrown).Throw();
+        }
+
+        return counted;
+    }
+
+    /// <summary>
+    /// Reads a sequence up to <paramref name="readLimit"/> items and disposes its enumerator. The first items are kept for
+    /// the message; the others are only counted, without reading <c>Current</c>. A count does not need <c>Current</c>, so
+    /// when it throws, the list ends there and the count goes on to <paramref name="limit"/>. Past the limit, items are only
+    /// read for the message, so that ends as well. An exception of the sequence itself is returned, not thrown.
+    /// </summary>
+    /// <param name="source">The sequence.</param>
+    /// <param name="limit">The number of items that decides the assertion.</param>
+    /// <param name="readLimit">The number of items to read at most.</param>
+    /// <param name="needsFirstItem">Whether the assertion returns the first item: then its <c>Current</c> is part of the sequence.</param>
+    private static (CountedItems<TItem> Counted, Exception? Thrown) Read<TItem>(
+        IEnumerable<TItem> source, long limit, long readLimit, bool needsFirstItem = false)
+    {
+        IEnumerator<TItem>? enumerator = null;
+        List<TItem>? firstItems = null;
+        Exception? itemError = null;
+        Exception? thrown = null;
+        var read = 0L;
+        var isTotal = false;
+
+        try
+        {
+            enumerator = source.GetEnumerator();
+            while (read < readLimit && (itemError is null || read < limit))
+            {
+                if (!enumerator.MoveNext())
+                {
+                    isTotal = true;
+                    break;
+                }
+
+                if (read < PreviewItems && itemError is null)
+                {
+                    firstItems ??= new List<TItem>((int) Math.Min(limit, PreviewItems));
+                    itemError = AddCurrent(enumerator, firstItems);
+                    if (itemError is not null && needsFirstItem && read == 0)
+                    {
+                        thrown = itemError;
+                        break;
+                    }
+                }
+
+                read++;
+            }
+        }
+        catch (Exception exception)
+        {
+            thrown = exception;
+            isTotal = true;
+        }
+
+        try
+        {
+            // A using would replace an exception of the read, also a cancellation, by one of the disposal.
+            enumerator?.Dispose();
+        }
+        catch (Exception exception)
+        {
+            thrown = CancellationOrFirst(thrown, exception);
+        }
+
+        return (new CountedItems<TItem>(read, isTotal, source, firstItems, CancellationOrFirst(itemError, thrown)), thrown);
+    }
+
+    /// <summary>
+    /// Adds the current item to the items for the message, or returns the exception: counting does not need the item.
+    /// </summary>
+    private static Exception? AddCurrent<TItem>(IEnumerator<TItem> enumerator, List<TItem> items)
+    {
+        try
+        {
+            items.Add(enumerator.Current);
+            return null;
+        }
+        catch (Exception exception)
+        {
+            return exception;
+        }
+    }
+
+    /// <summary>
+    /// Of two exceptions, the one that counts: a cancellation, otherwise the first.
+    /// </summary>
+    private static Exception? CancellationOrFirst(Exception? first, Exception? second)
+        => second is OperationCanceledException ? second : first ?? second;
+
+    /// <summary>
+    /// The failure of a count check: "found 0", "received 3 item(s): [a, b, c]", "found 15: [1, ..., 10, and 5 more...]",
+    /// or "found more than 1000: [1, ..., 10, ...]" when a lazy sequence was not read to its end.
+    /// </summary>
+    private static AssertionResult Failed<TItem>(string verb, ICollectionAdapter<TItem> adapter, CountedItems<TItem> counted, string unit = "")
+    {
+        var number = counted.IsTotal ? $"{counted.Count}" : $"more than {counted.Count - 1}";
+        var (list, readError) = ListItems(adapter, counted);
+        return AssertionResult.Failed($"{verb} {number}{unit}{list}", readError);
+    }
+
+    /// <summary>
+    /// The end of a failure message, ": [a, b, c]": up to ten items, and how many there are more. A sequence that threw
+    /// while it was read for the message ends the list there; the message names the exception, which is also returned. A
+    /// cancellation is thrown: a canceled test did not fail.
+    /// </summary>
+    private static (string List, Exception? ReadError) ListItems<TItem>(ICollectionAdapter<TItem> adapter, CountedItems<TItem> counted)
+    {
+        if (counted.Count == 0)
+        {
+            return ("", null);
+        }
+
+        var read = counted;
+        if (counted.FirstItems is null)
+        {
+            // Not more items than the count: another thread may have added some since.
+            var listed = Math.Min(counted.Count, PreviewItems);
+            read = Read(UnreadItems(adapter, counted), limit: 0, readLimit: listed).Counted with { Count = counted.Count, IsTotal = true };
+        }
+
+        if (read.ReadError is OperationCanceledException)
+        {
+            ExceptionDispatchInfo.Capture(read.ReadError).Throw();
+        }
+
+        var items = read.FirstItems ?? [];
+        var rest = read.ReadError is not null && items.Count < PreviewItems ? ""
+            : !read.IsTotal ? ", ..."
+            : read.Count > items.Count ? $", and {read.Count - items.Count} more..."
+            : "";
+        var list = items.Count == 0 ? "" : ListOrNothing(() => MessageValue.FormatItems(items) + rest);
+        var threw = read.ReadError is null ? "" : $", then the sequence threw {read.ReadError.GetType().Name}";
+        return (list + threw, read.ReadError);
+    }
+
+    /// <summary>
+    /// The list of items for a failure message, as ": [...]". The assertion fails also when an item throws in ToString():
+    /// only the list is left out. Formatting is not reading, so a cancellation thrown there is left out too.
+    /// </summary>
+    private static string ListOrNothing(Func<string> list)
+    {
+        try
+        {
+            return $": [{list()}]";
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+    }
+
+    /// <summary>
+    /// The number of items counted, and what was read of a sequence for a failure message.
+    /// </summary>
+    /// <param name="Count">The number of items counted.</param>
+    /// <param name="IsTotal">Whether <paramref name="Count"/> is the number of all items, not only of the items read.</param>
+    /// <param name="Source">The sequence taken from the adapter; null for an adapter with an index.</param>
+    /// <param name="FirstItems">The first items read, at most <see cref="PreviewItems"/>; null when no item was read.</param>
+    /// <param name="ReadError">The exception that counts of those thrown while reading, also by <c>Current</c>.</param>
+    private readonly record struct CountedItems<TItem>(
+        long Count, bool IsTotal, IEnumerable<TItem>? Source = null, List<TItem>? FirstItems = null, Exception? ReadError = null);
 
     // ========================================
     // Dictionary-specific checks

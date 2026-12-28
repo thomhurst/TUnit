@@ -88,6 +88,7 @@ internal sealed partial class ObjectGraphDiscoverer
         {
             foreach (var injection in plan.ReflectionProperties)
             {
+                // A null getter means that the value cannot be read or must not be.
                 if (!IsInert(injection.Property.PropertyType) && injection.Getter is { } getter)
                 {
                     properties.Add(new FixtureProperty(getter, injection.Readable?.GetMethod?.IsStatic == true));
@@ -98,9 +99,9 @@ internal sealed partial class ObjectGraphDiscoverer
         if (!ShouldSkipType(type))
         {
             var initializers = GetFlattenedInitializerProperties(type);
-            if (initializers.Generated is { } flattened)
+            if (initializers.Generated is { } generated)
             {
-                foreach (var property in flattened)
+                foreach (var property in generated)
                 {
                     properties.Add(new FixtureProperty(property.GetValue, false, property.PropertyName));
                 }
