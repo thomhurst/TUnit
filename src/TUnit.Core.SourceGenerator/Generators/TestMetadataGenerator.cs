@@ -5422,6 +5422,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         if (!fixture.IsGenericType && fixture.BaseType?.SpecialType != SpecialType.None) yield break;
 
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        Dictionary<ITypeSymbol, int>? nestingDepths = null;
         var pending = new Stack<(INamedTypeSymbol Type, ImmutableStack<INamedTypeSymbol> Path)>();
         Add(fixture, injectionTarget, ImmutableStack<INamedTypeSymbol>.Empty);
         while (pending.Count > 0)
@@ -5461,13 +5462,15 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 if (element is INamedTypeSymbol named) Add(named, target, path, depth + 1, expanded);
         }
 
-        static int Nesting(ITypeSymbol symbol)
+        int Nesting(ITypeSymbol symbol)
         {
-            if (symbol is IArrayTypeSymbol array) return 1 + Nesting(array.ElementType);
+            nestingDepths ??= new(SymbolEqualityComparer.Default);
+            if (nestingDepths.TryGetValue(symbol, out var cached)) return cached;
+            if (symbol is IArrayTypeSymbol array) return nestingDepths[symbol] = 1 + Nesting(array.ElementType);
             if (symbol is not INamedTypeSymbol { IsGenericType: true } named) return 0;
             var depth = named.ContainingType is { } outer ? Nesting(outer) : 0;
             foreach (var argument in named.TypeArguments) depth = Math.Max(depth, Nesting(argument));
-            return 1 + depth;
+            return nestingDepths[symbol] = 1 + depth;
         }
     }
 
