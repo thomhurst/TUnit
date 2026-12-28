@@ -473,6 +473,11 @@ public static class GenericClassRowPartition
 
     private static bool CanChangeType(object value, Type target)
     {
+        if (value is string text && target == typeof(decimal))
+        {
+            return DecimalParsingHelper.TryParseInvariant(text, out _);
+        }
+
         try
         {
             _ = Convert.ChangeType(value, target, System.Globalization.CultureInfo.InvariantCulture);

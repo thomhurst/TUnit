@@ -34,20 +34,13 @@ public sealed record PerClassTestMethodCode
     public required string TestSourceName { get; init; }
     public required string InstanceFactoryBodyCode { get; init; }
     public required string ReflectionFieldAccessorsCode { get; init; }
-    public required string SharedFieldsCode { get; init; }
+    public required string ClassMetadataExpression { get; init; }
 
     /// <summary>Attribute factory body, deduplicated across the class by the grouping step.</summary>
     public required string AttributesCode { get; init; }
 
-    public required string MethodMetadataArgumentsCode { get; init; }
-
-    /// <summary>The invoke switch case body, without the <c>case N:</c> label (the index is assigned when grouping).</summary>
-    public required string InvokeBodyCode { get; init; }
-
-    public required string TestEntryDataFieldsCode { get; init; }
-    public string? TestDataSourcesCode { get; init; }
+    public required TestMethodSourceCode Method { get; init; }
     public string? ClassDataSourcesCode { get; init; }
-    public string? DependenciesCode { get; init; }
 }
 
 public sealed record GeneratedTestSource(string HintName, string SourceCode);

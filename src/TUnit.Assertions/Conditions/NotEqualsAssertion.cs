@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
 using TUnit.Assertions.Attributes;
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
 
 namespace TUnit.Assertions.Conditions;
@@ -83,7 +84,7 @@ public class NotEqualsAssertion<TValue> : Assertion<TValue>
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"received {value}"));
+        return Task.FromResult(AssertionResult.Failed($"received {MessageValue.Format(value)}"));
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Deep comparison requires reflection access to all public properties and fields of runtime types")]
@@ -97,7 +98,7 @@ public class NotEqualsAssertion<TValue> : Assertion<TValue>
 
         if (actual == null || expected == null)
         {
-            return (false, $"one value is null: actual={actual}, expected={expected}");
+            return (false, $"one value is null: actual={MessageValue.Format(actual)}, expected={MessageValue.Format(expected)}");
         }
 
         var type = actual.GetType();
@@ -123,7 +124,7 @@ public class NotEqualsAssertion<TValue> : Assertion<TValue>
 
             if (!Equals(actualValue, expectedValue))
             {
-                return (false, $"property {prop.Name} differs: {actualValue} vs {expectedValue}");
+                return (false, $"property {prop.Name} differs: {MessageValue.Format(actualValue)} vs {MessageValue.Format(expectedValue)}");
             }
         }
 
@@ -144,12 +145,12 @@ public class NotEqualsAssertion<TValue> : Assertion<TValue>
 
             if (!Equals(actualValue, expectedValue))
             {
-                return (false, $"field {field.Name} differs: {actualValue} vs {expectedValue}");
+                return (false, $"field {field.Name} differs: {MessageValue.Format(actualValue)} vs {MessageValue.Format(expectedValue)}");
             }
         }
 
         return (true, null);
     }
 
-    protected override string GetExpectation() => $"to not be equal to {_notExpected}";
+    protected override string GetExpectation() => $"to not be equal to {MessageValue.Format(_notExpected)}";
 }

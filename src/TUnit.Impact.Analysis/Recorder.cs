@@ -9,7 +9,9 @@ namespace TUnit.ImpactAnalysis;
 
 internal static class Recorder
 {
-    internal sealed record Recording(string Fingerprint, string? Baseline, Dictionary<string, string[]> Hits, bool Complete, string[] Instrumented, string? Inputs = null);
+    // Shared holds the methods that ran in a hook shared by several tests, or outside any test. Skipped tests have no evidence.
+    internal sealed record Recording(string Fingerprint, string? Baseline, Dictionary<string, string[]> Hits, bool Complete, string[] Instrumented,
+        string? Inputs = null, string[]? Shared = null, string[]? Skipped = null);
 
     internal static async Task RecordAsync(ProjectInfo test, ProjectInfo[] projects, TestIndex index, string? baseline, string? signingKey = null, bool incremental = false)
     {
@@ -94,6 +96,8 @@ internal static class Recorder
             throw new InvalidDataException($"No target output for {test.Path}.");
         }
 
+        var shared = new HashSet<string>(StringComparer.Ordinal);
+        var skipped = new HashSet<string>(StringComparer.Ordinal);
         HashSet<string>? observedIds = null;
         foreach (var output in test.Outputs)
         {
@@ -158,6 +162,8 @@ internal static class Recorder
                 // Child hosts may inherit the environment. Their test IDs have a different
                 // scope, so only trace-correlated remote evidence can cross that boundary.
                 complete &= result.Complete && directory.GetFiles("*.json").Length == 1;
+                shared.UnionWith(result.Shared.Select(methods.Name));
+                skipped.UnionWith(result.Skipped);
                 var hits = result.Hits;
                 foreach (var id in result.Methods.Keys)
                 {
@@ -184,7 +190,8 @@ internal static class Recorder
         }
 
         var recording = new Recording(TestIndex.Fingerprint(test), baseline,
-            observations.ToDictionary(p => p.Key, p => p.Value.ToArray()), complete, instrumented.ToArray(), inputs);
+            observations.ToDictionary(p => p.Key, p => p.Value.ToArray()), complete, instrumented.ToArray(), inputs,
+            shared.ToArray(), skipped.ToArray());
         await CacheFile.WriteAsync(outputFile, recording, TestIndex.Token);
         if (!complete)
         {

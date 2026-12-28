@@ -7,18 +7,6 @@ namespace TUnit.Generated;
 [global::System.CodeDom.Compiler.GeneratedCode("TUnit", "VERSION_SCRUBBED")]
 internal static class TUnit_TestProject_ArgsAsArrayTests__TestSource
 {
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.ArgsAsArrayTests", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.ArgsAsArrayTests),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ArgsAsArrayTests)),
-        Name = "ArgsAsArrayTests",
-        Namespace = "TUnit.TestProject",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
-        Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.ArgsAsArrayTests);
     private static global::TUnit.TestProject.ArgsAsArrayTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         return new global::TUnit.TestProject.ArgsAsArrayTests();
@@ -549,293 +537,221 @@ internal static class TUnit_TestProject_ArgsAsArrayTests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.ArgsAsArrayTests> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.ArgsAsArrayTests, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.ArgsAsArrayTests>[] Entries = __CreateEntries();
-    private static global::TUnit.Core.TestEntry<global::TUnit.TestProject.ArgsAsArrayTests>[] __CreateEntries()
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.ArgsAsArrayTests>[] Entries;
+    static TUnit_TestProject_ArgsAsArrayTests__TestSource()
     {
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.ArgsAsArrayTests>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.ArgsAsArrayTests", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.ArgsAsArrayTests),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ArgsAsArrayTests)),
+                Name = "ArgsAsArrayTests",
+                Namespace = "TUnit.TestProject",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
+                Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            filePath: "");
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.ArgsAsArrayTests>[13];
-        __FillEntries0(entries);
-        __FillEntries1(entries);
-        return entries;
+        __FillEntries0(in __builder, entries);
+        __FillEntries1(in __builder, entries);
+        Entries = entries;
     }
-    private static void __FillEntries0(global::TUnit.Core.TestEntry<global::TUnit.TestProject.ArgsAsArrayTests>[] entries)
+    private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.ArgsAsArrayTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.ArgsAsArrayTests>[] entries)
     {
-        entries[0] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[0] = __builder.Create(
             methodName: "Params",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.Params",
-            filePath: "",
             lineNumber: 7,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute("arg1", "arg2", "arg3"),
 },
+            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "Params", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "arguments", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 0,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[1] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[1] = __builder.Create(
             methodName: "ParamsEnumerable",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.ParamsEnumerable",
-            filePath: "",
             lineNumber: 17,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute("arg1", "arg2", "arg3"),
 },
+            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "ParamsEnumerable", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Collections.Generic.IEnumerable<string>), "arguments", new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.IEnumerable<string>)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 1,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[2] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[2] = __builder.Create(
             methodName: "Following_Non_Params",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.Following_Non_Params",
-            filePath: "",
             lineNumber: 27,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(1, "arg1", "arg2", "arg3"),
 },
+            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "Following_Non_Params", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i", new global::TUnit.Core.ConcreteType(typeof(int)), false),
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Collections.Generic.IEnumerable<string>), "arguments", new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.IEnumerable<string>)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 2,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[3] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[3] = __builder.Create(
             methodName: "NonParamsStringArray",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.NonParamsStringArray",
-            filePath: "",
             lineNumber: 40,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(new object[]{"Chloe"}),
     new global::TUnit.Core.ArgumentsAttribute(new object[]{"Skipper","Lucy"}),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "names", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 3,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[4] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[4] = __builder.Create(
             methodName: "NonParamsStringArray_SingleValue",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.NonParamsStringArray_SingleValue",
-            filePath: "",
             lineNumber: 49,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute("Chloe"),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray_SingleValue", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "names", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 4,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[5] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[5] = __builder.Create(
             methodName: "NonParamsStringArray_MultipleValues",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.NonParamsStringArray_MultipleValues",
-            filePath: "",
             lineNumber: 56,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(new object[]{"Skipper","Lucy"}),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray_MultipleValues", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "names", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 5,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[6] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[6] = __builder.Create(
             methodName: "NonParamsIntArray",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.NonParamsIntArray",
-            filePath: "",
             lineNumber: 63,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(1, 2, 3),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsIntArray", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "numbers", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 6,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[7] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[7] = __builder.Create(
             methodName: "GenericStringArray",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.GenericStringArray",
-            filePath: "",
             lineNumber: 71,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute<string[]>(new string[]{"Skipper","Lucy"}),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "GenericStringArray", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "names", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 7,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[8] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[8] = __builder.Create(
             methodName: "NonParamsStringArray_BeyondStaticCaseCap",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.NonParamsStringArray_BeyondStaticCaseCap",
-            filePath: "",
             lineNumber: 80,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute("a", "b", "c", "d", "e", "f", "g", "h"),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray_BeyondStaticCaseCap", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "names", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 8,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[9] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[9] = __builder.Create(
             methodName: "TrailingArray_ObjectArrayFromMatrix",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.TrailingArray_ObjectArrayFromMatrix",
-            filePath: "",
             lineNumber: 90,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.MatrixDataSourceAttribute(),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "TrailingArray_ObjectArrayFromMatrix", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.ConfigKind[]), "configs", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ConfigKind[])), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 9,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
     }
-    private static void __FillEntries1(global::TUnit.Core.TestEntry<global::TUnit.TestProject.ArgsAsArrayTests>[] entries)
+    private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.ArgsAsArrayTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.ArgsAsArrayTests>[] entries)
     {
-        entries[10] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[10] = __builder.Create(
             methodName: "TrailingParamsArray_ObjectArrayFromMatrix",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.TrailingParamsArray_ObjectArrayFromMatrix",
-            filePath: "",
             lineNumber: 103,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.MatrixDataSourceAttribute(),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "TrailingParamsArray_ObjectArrayFromMatrix", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.ConfigKind[]), "configs", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ConfigKind[])), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 10,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[11] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[11] = __builder.Create(
             methodName: "TrailingArray_NonZeroLowerBoundArrayFromMatrix",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.TrailingArray_NonZeroLowerBoundArrayFromMatrix",
-            filePath: "",
             lineNumber: 113,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.MatrixDataSourceAttribute(),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "TrailingArray_NonZeroLowerBoundArrayFromMatrix", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.ConfigKind[]), "configs", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ConfigKind[])), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 11,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[12] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ArgsAsArrayTests>(
+        entries[12] = __builder.Create(
             methodName: "ParamsObjectArray_ArrayArgumentStaysSingleElement",
             fullyQualifiedName: "TUnit.TestProject.ArgsAsArrayTests.ParamsObjectArray_ArrayArgumentStaysSingleElement",
-            filePath: "",
             lineNumber: 124,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(new int[] { 1, 2 }),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "ParamsObjectArray_ArrayArgumentStaysSingleElement", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object[]), "values", new global::TUnit.Core.ConcreteType(typeof(object[])), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 12,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
     }
 }

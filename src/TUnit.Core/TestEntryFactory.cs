@@ -18,6 +18,10 @@ namespace TUnit.Core;
 #endif
 public static class TestEntryFactory
 {
+    public static readonly Type VoidReturnType = typeof(void);
+    public static readonly Type TaskReturnType = typeof(Task);
+    public static readonly Type ValueTaskReturnType = typeof(ValueTask);
+
     public static TestEntry<T> Create<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors
             | DynamicallyAccessedMemberTypes.PublicProperties
@@ -44,12 +48,14 @@ public static class TestEntryFactory
         IDataSourceAttribute[]? testDataSources = null,
         IDataSourceAttribute[]? classDataSources = null,
         InjectableProperty[]? injectableProperties = null,
-        string? methodTypeArgumentsIdentity = null) where T : class
+        string? methodTypeArgumentsIdentity = null,
+        int inheritanceDepth = 0) where T : class
     {
         return new TestEntry<T>
         {
             MethodName = methodName,
             MethodTypeArgumentsIdentity = methodTypeArgumentsIdentity,
+            InheritanceDepth = inheritanceDepth,
             FullyQualifiedName = fullyQualifiedName,
             FilePath = filePath,
             LineNumber = lineNumber,

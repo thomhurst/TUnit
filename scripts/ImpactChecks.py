@@ -166,11 +166,11 @@ def benchmark_leaf(temp, size=70):
         if not extra:
             expected = ["Impact selected 2 of 2"]
         else:
-            expected = [f"3 of {size} projects in scope", "workspace loads 1", "Impact selected 1 of 2", ".Edited."]
+            expected = [f"3 of {size} projects in scope", "Impact selected 1 of 2", ".Edited."]
             if trial == "cold":
-                expected.append("cache hits 0, cache misses 3")
+                expected.extend(["workspace loads 1", "cache hits 0, cache misses 3"])
             else:
-                expected.append("cache hits 3, cache misses 0")
+                expected.extend(["workspace loads 0", "cache hits 3, cache misses 0"])
         if any(text not in result for text in expected) or (extra and ".Unchanged." in result):
             raise RuntimeError(f"Unexpected {trial} leaf selection: {result}")
         progress = [line for line in result.splitlines() if "Impact semantic analysis" in line]
@@ -844,8 +844,8 @@ public class SuiteTests
         raise RuntimeError("Expected a restore warning in the library")
     library.write_text(library.read_text().replace("=> 1;", "=> 2;"))
 
-    def suite():
-        plan = json.loads(impact(repo, "list", "--semantic", "--json"))
+    def suite(*options):
+        plan = json.loads(impact(repo, "list", "--semantic", *options, "--json"))
         return next(p for p in plan if p["project"] == "Suite/Suite.csproj")
 
     stale = suite()
@@ -858,6 +858,11 @@ public class SuiteTests
     if (reasons.keys() != {"Calls", "Asserts"} or reasons["Calls"] != "Call path to changed method"
             or "cannot follow every call in SuiteTests::Asserts" not in reasons["Asserts"]):
         raise RuntimeError(f"Unexpected selection despite a harmless restore warning: {tests}")
+    # Asserts awaits library code, which cannot run the change.
+    followed = suite("--reachable")["tests"]
+    if len(followed) != 1 or not any(".Calls." in test and "Price::Read" in reason for test, reason in followed.items()):
+        raise RuntimeError(f"Following tests kept more than the caller: {followed}")
+    impact(repo, "list", "--reachable", expected=5)
     # One project fails to compile, but only in the analysis workspace. The suite that
     # depends on it keeps all its tests. The other suite still narrows.
     for directory in ("Broken", "Other"):
@@ -878,7 +883,205 @@ public class SuiteTests
     if len(plan["Suite/Suite.csproj"]) != 2 or len(blocked) != 3 or not any(
             "could not be analyzed" in reason for reason in blocked.values()):
         raise RuntimeError(f"A broken project was not isolated: {plan}")
+    plan = {p["project"]: p["tests"] for p in json.loads(impact(repo, "list", "--semantic", "--reachable", "--json"))}
+    if len(plan["Suite/Suite.csproj"]) != 1 or len(plan["Other/Other.csproj"]) != 3:
+        raise RuntimeError(f"Following tests ignored a broken project: {plan}")
     print("Narrowed an application edit despite a restore warning and an unrelated broken project.", flush=True)
+
+
+def mixed_edits(temp):
+    # One change can edit application code, tests, files of another component and code outside method bodies.
+    repo = temp / "mixed-edits"
+    for directory in ("Library", "Suite", "web"):
+        (repo / directory).mkdir(parents=True)
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    (repo / "tunit.impact.json").write_text('{"components":{"web":{"files":["web/**"]}}}')
+    (repo / "web/app.ts").write_text("1")
+    (repo / "web/old.ts").write_text("1")
+    (repo / "Library/Library.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>')
+    code = repo / "Library/Code.cs"
+    # Not "Add": collection initializers call that name, so --semantic alone keeps the suite.
+    code.write_text("""
+namespace Library;
+public static class Adder { public static int Sum(int a, int b) => a + b; }
+public interface IGreeter { string Greet(); }
+public class Greeter : IGreeter { public string Greet() => "hello"; }
+""")
+    report = repo / "Library/Report.cs"
+    report.write_text("""
+namespace Library;
+public sealed class Report
+{
+    private readonly string _title = "report";
+    public string Title() => _title;
+}
+""")
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    (repo / "Suite/Suite.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0</TargetFrameworks>'
+        '<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>'
+        f'<ItemGroup><ProjectReference Include="../Library/Library.csproj"/></ItemGroup>{imports}</Project>')
+    tests = repo / "Suite/Tests.cs"
+    tests.write_text("""
+using Library;
+public class SuiteTests
+{
+    [Test] public async Task Adds() => await Assert.That(Adder.Sum(1, 2)).IsEqualTo(3);
+    [Test] public async Task Greets() { IGreeter greeter = new Greeter(); await Assert.That(greeter.Greet()).IsEqualTo("hello"); }
+    [Test] public async Task Title() => await Assert.That(new Report().Title()).IsNotNull();
+    [Test] public async Task Unrelated() => await Assert.That("a".Length).IsEqualTo(1);
+}
+""")
+    hook = repo / "Suite/Hooks.cs"
+    hook.write_text('public static class Hooks { [Before(TestSession)] public static void Setup() => Console.WriteLine("setup"); }')
+    commit(repo)
+    add = (code, "a + b", "b + a")
+    cases = [
+        ("a body", [add], {"Adds"}),
+        ("a body and its test", [add, (tests, "Sum(1, 2)", "Sum(2, 1)")], {"Adds"}),
+        ("a body and a new test", [add, (tests, "    [Test] public async Task Title", "    [Test] public void Added() { }\n    [Test] public async Task Title")],
+         {"Adds", "Added"}),
+        ("a body and a web file", [add, (repo / "web/app.ts", "1", "2")], {"Adds"}),
+        ("a body and an unused import", [add, (report, "namespace Library;", "using System.Text;\nnamespace Library;")], {"Adds"}),
+        ("a body and new members", [add, (report, "public string", "private int _count; public int Count() => _count; public string")], {"Adds", "Title"}),
+        ("an initializer", [(report, '"report"', '"summary"')], {"Title"}),
+    ]
+
+    def select(*options):
+        impact(repo, "index")
+        plan = json.loads(impact(repo, "list", "--semantic", *options, "--json"))
+        kept = next(p for p in plan if p["project"] == "Suite/Suite.csproj")["tests"]
+        return {name for name in ("Adds", "Added", "Greets", "Title", "Unrelated") if any(f".{name}." in test for test in kept)}
+
+    for name, edits, expected in cases:
+        for file, old, new in edits:
+            text = file.read_text()
+            if old not in text:
+                raise RuntimeError(f"Nothing to edit for {name}")
+            file.write_text(text.replace(old, new))
+        selected = select("--reachable")
+        if selected != expected:
+            raise RuntimeError(f"Editing {name} selected {selected}, expected {expected}")
+        run(repo, "git", "checkout", "-q", ".")
+
+    # A commit changes the generated version of every project, and can delete inputs that the merge base still has.
+    (repo / "Suite/OldTests.cs").write_text("public class OldTests { [Test] public void Old() { } }")
+    run(repo, "git", "add", ".")
+    run(repo, "git", "commit", "-qm", "old tests")
+    (repo / "Suite/OldTests.cs").unlink()
+    code.write_text(code.read_text().replace("a + b", "b + a"))
+    run(repo, "git", "commit", "-qam", "delete a test file")
+
+    def explain():
+        result = subprocess.run(["dotnet", str(HOST), "impact", "--action", "explain", "--semantic", "--reachable", "--verbose", "--base", base],
+                                cwd=repo, capture_output=True, text=True, check=True)
+        return result.stdout, result.stderr
+
+    base = run(repo, "git", "rev-parse", "HEAD~1").strip()
+    impact(repo, "index")
+    plan, log = explain()
+    if ".Adds." not in plan or ".Unrelated." in plan:
+        raise RuntimeError(f"A deleted test file left the index unusable: {plan}{log}")
+    run(repo, "git", "commit", "-q", "--allow-empty", "-m", "empty")
+    plan, log = explain()
+    if "cache misses 0," not in log or "cache hits 0," in log or ".Adds." not in plan or ".Unrelated." in plan:
+        raise RuntimeError(f"An empty commit discarded the call index: {log}")
+    run(repo, "git", "reset", "-q", "--hard", "HEAD~3")
+
+    (repo / "web/old.ts").unlink()
+    if selected := impact(repo, "list").splitlines():
+        raise RuntimeError(f"Deleting a file of an unrelated component selected {selected}")
+    run(repo, "git", "checkout", "-q", ".")
+
+    # A recording covers the calls of a shared hook, and a recorded test without application calls.
+    # It cannot cover a process that the hook starts.
+    everything = {"Adds", "Greets", "Title", "Unrelated"}
+    for setup, expected in [('Console.WriteLine("setup");', {"Adds"}),
+                            ('System.Diagnostics.Process.Start("dotnet", "--version")!.WaitForExit();', everything),
+                            ('typeof(Library.Adder).GetMethod("Sum")!.Invoke(null, [1, 1]);', everything)]:
+        hook.write_text("public static class Hooks { [Before(TestSession)] public static void Setup() { " + setup + " } }")
+        run(repo, "git", "commit", "-qam", "change the hook")
+        impact(repo, "record")
+        code.write_text(code.read_text().replace("a + b", "b + a"))
+        selected = select("--coverage")
+        if selected != expected:
+            raise RuntimeError(f"A recording selected {selected}, expected {expected}")
+        run(repo, "git", "checkout", "-q", ".")
+    print("Narrowed mixed edits, edits outside method bodies and recorded suites with a session hook.", flush=True)
+
+
+def messagepack_registrations(temp):
+    # MessagePack 4 generates a module initializer that only registers code, which must not keep every test.
+    repo = temp / "messagepack"
+    for directory in ("Lib", "Other", "Suite"):
+        (repo / directory).mkdir(parents=True)
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    (repo / "Lib/Lib.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings>'
+        '</PropertyGroup><ItemGroup><PackageReference Include="MessagePack"/></ItemGroup></Project>')
+    code = repo / "Lib/Lib.cs"
+    # The List<Guid> makes the initializer also call RegisterHarvested for a type of the library.
+    code.write_text("""using MessagePack;
+namespace Lib;
+public static class Adder { public static int Add(int a, int b) => a + b; }
+[MessagePackObject]
+public sealed class Summary
+{
+    [Key("total")] public int Total { get; set; }
+    [Key("ids")] public List<Guid> Ids { get; set; } = [];
+}
+public static class Wire { public static byte[] Write(Summary summary) => MessagePackSerializer.Serialize(summary); }
+[MessagePackObject]
+public sealed class Removable { [Key("v")] public int V { get; set; } }
+public sealed class Plain { public int X { get; set; } }
+""")
+    # A project that the suite does not load.
+    (repo / "Other/Other.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>')
+    other = repo / "Other/Other.cs"
+    other.write_text('namespace Other; public static class Greeter { public static string Greet() => "hi"; }')
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    (repo / "Suite/Suite.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0</TargetFrameworks>'
+        '<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>'
+        f'<ItemGroup><ProjectReference Include="../Lib/Lib.csproj"/></ItemGroup>{imports}</Project>')
+    (repo / "Suite/Tests.cs").write_text("""using Lib;
+public class AdderTests { [Test] public async Task Adds() => await Assert.That(Adder.Add(1, 2)).IsEqualTo(3); }
+public class WireTests { [Test] public async Task Writes() => await Assert.That(Wire.Write(new Summary { Total = 2 }).Length).IsGreaterThan(0); }
+""")
+    commit(repo)
+    message = '[MessagePackObject]\npublic sealed class Plain { [Key("x")] public int X'
+    cases = [
+        ("a renamed key", [(code, '"total"', '"count"')], {"Writes"}),
+        # The factory only gains a branch for the added type, and the initializer a registration: nothing uses either (#8168).
+        ("an added message type", [(code, "public static class Wire", '[MessagePackObject]\npublic sealed class Unused { [Key("x")] public int X { get; set; } }\npublic static class Wire')], set()),
+        ("a type that became a message type", [(code, "public sealed class Plain { public int X", message)], set()),
+        ("the same and a file of a project the suite does not load", [(code, "public sealed class Plain { public int X", message), (other, '"hi"', '"hello"')], set()),
+        # Removing or renaming an unrelated [MessagePackObject] type must not keep tests using other registered message types (#8190).
+        ("a removed message type", [(code, '[MessagePackObject]\npublic sealed class Removable { [Key("v")] public int V { get; set; } }\n', "")], set()),
+        ("a renamed message type", [(code, 'public sealed class Removable', 'public sealed class Renamed')], set()),
+    ]
+    for name, edits, expected in cases:
+        for file, old, new in edits:
+            text = file.read_text()
+            if old not in text:
+                raise RuntimeError(f"Nothing to edit for {name}")
+            file.write_text(text.replace(old, new))
+        impact(repo, "index", "--semantic", "--project", "Suite/Suite.csproj")
+        plan = json.loads(impact(repo, "list", "--semantic", "--reachable", "--project", "Suite/Suite.csproj", "--json"))
+        kept = next((p["tests"] for p in plan if p["project"] == "Suite/Suite.csproj"), [])
+        selected = {test for test in ("Adds", "Writes") if any(f".{test}." in item for item in kept)}
+        if selected != expected:
+            raise RuntimeError(f"Editing {name} selected {selected}, expected {expected or 'nothing'}: {plan}")
+        run(repo, "git", "checkout", "-q", ".")
+    print("Narrowed MessagePack registrations past harvested types, added types and projects outside the suite.", flush=True)
 
 
 def parallel_suites(temp):
@@ -1114,6 +1317,229 @@ def branches(temp):
 
 
 
+def warm_cache_and_export(temp, feed, version):
+    # End-to-end verification for #8193, #8194, #8195, #8196, #8197, #8198, #8199, #8200, #8201, #8202.
+    repo = temp / "warm-export"
+    for directory in ("Lib", "SuiteA", "SuiteB"):
+        (repo / directory).mkdir(parents=True)
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    (repo / "Lib/Lib.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>'
+        '<ItemGroup><AdditionalFiles Include="BannedSymbols.txt" /></ItemGroup></Project>')
+    (repo / "Lib/BannedSymbols.txt").write_text("M:System.Console.Beep\n")
+    (repo / "Lib/Messages.resx").write_text(
+        '<?xml version="1.0" encoding="utf-8"?><root>'
+        '<data name="Greeting"><value>Hello</value></data>'
+        '<data name="Farewell"><value>Bye</value></data></root>')
+    for i in range(1, 6):
+        (repo / f"Lib/Extra{i}.cs").write_text(f"namespace Lib; public static class Extra{i} {{ public static int V() => {i}; }}")
+    lib_cs = repo / "Lib/Lib.cs"
+    lib_cs.write_text("""using System.Resources;
+namespace Lib;
+public static class Adder { public static int Add(int a, int b) => a + b; }
+public static class Codes { public const string NotFound = "NOT_FOUND"; }
+public interface IClient { void A(string x); void B(int y); }
+public abstract class HubBase<T> where T : class { public T? Clients { get; set; } }
+public sealed class MyHub : HubBase<IClient> { public int Ping() => 1; }
+public static class Greeter
+{
+    private static readonly ResourceManager Resources = new("Lib.Messages", typeof(Greeter).Assembly);
+    public static string Greet() => Resources.GetString("Greeting")!;
+}
+""")
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    for name, body in [
+        ("SuiteA", """using Lib;
+public class SuiteATests
+{
+    [Test] public async Task Adds() => await Assert.That(Adder.Add(1, 2)).IsEqualTo(3);
+    [Test] public async Task Greets() => await Assert.That(Greeter.Greet()).IsEqualTo("Hello");
+    [Test] public async Task Pings() => await Assert.That(new MyHub().Ping()).IsEqualTo(1);
+    [Test] public async Task ReadsCode() => await Assert.That(Codes.NotFound).IsEqualTo("NOT_FOUND");
+}"""),
+        ("SuiteB", """using Lib;
+public class SuiteBTests
+{
+    [Test] public async Task Unrelated() => await Assert.That(1 + 1).IsEqualTo(2);
+}"""),
+    ]:
+        (repo / f"{name}/{name}.csproj").write_text(
+            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0</TargetFrameworks>'
+            f'<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
+            f'<RestoreAdditionalProjectSources>{escape(feed.as_posix())}</RestoreAdditionalProjectSources></PropertyGroup>'
+            f'<ItemGroup><PackageReference Include="TUnit.Impact" VersionOverride="{version}-beta"/>'
+            f'<ProjectReference Include="../Lib/Lib.csproj"/></ItemGroup>{imports}</Project>')
+        (repo / f"{name}/Tests.cs").write_text(body)
+    commit(repo)
+    run(repo, "dotnet", "build", "SuiteA/SuiteA.csproj", "-c", "Release")
+    run(repo, "dotnet", "build", "SuiteB/SuiteB.csproj", "-c", "Release")
+
+    def run_impact(cwd, *args, env=None):
+        merged = {**os.environ, **(env or {})}
+        result = subprocess.run(["dotnet", str(HOST), "impact", "--action", *args],
+                                cwd=cwd, capture_output=True, text=True, env=merged, check=True)
+        return result.stdout, result.stderr
+
+    # 1. Prime semantic call index on a clean tree (#8200) and export it.
+    cache_dir = temp / "prime-cache"
+    _, prime_log = run_impact(repo, "index", "--semantic", "--configuration", "Release", "--no-build", "--verbose",
+                              env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    if "cache misses 3" not in prime_log:
+        raise RuntimeError(f"Expected priming to index all 3 projects: {prime_log}")
+    archive = temp / "semantic-cache.br"
+    run_impact(repo, "cache", "--cache", "export", "--archive", str(archive), "--configuration", "Release",
+               env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+
+    # 2. Import into a fresh clone at a different path and verify cache hits (#8200).
+    fresh = temp / "fresh-clone"
+    run(temp, "git", "clone", "--quiet", str(repo), str(fresh))
+    run(fresh, "dotnet", "build", "SuiteA/SuiteA.csproj", "-c", "Release")
+    run(fresh, "dotnet", "build", "SuiteB/SuiteB.csproj", "-c", "Release")
+    fresh_cache = temp / "fresh-cache"
+    run_impact(fresh, "cache", "--cache", "import", "--archive", str(archive), "--configuration", "Release",
+               env={"TUNIT_IMPACT_CACHE": str(fresh_cache)})
+    fresh_lib = fresh / "Lib/Lib.cs"
+    fresh_lib.write_text(fresh_lib.read_text().replace("a + b", "b + a"))
+    run_impact(fresh, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(fresh_cache)})
+    _, fresh_log = run_impact(fresh, "explain", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release", "--verbose",
+                              env={"TUNIT_IMPACT_CACHE": str(fresh_cache)})
+    if "cache hits 3, cache misses 0" not in fresh_log or "workspace " not in fresh_log:
+        raise RuntimeError(f"Imported semantic cache did not hit in fresh clone: {fresh_log}")
+    import re
+    prime_indexed = int(re.search(r"files indexed (\d+),", prime_log).group(1))
+    fresh_indexed = int(re.search(r"files indexed (\d+),", fresh_log).group(1))
+    if fresh_indexed >= prime_indexed - 5:
+        raise RuntimeError(f"Imported semantic cache rebound unchanged files (prime={prime_indexed}, fresh={fresh_indexed}): {fresh_log}")
+
+    # 3. Warm run with added static method (#8196, #8198, #8201, #8202): 0 workspace loads, 1 file bound, 0 tests kept!
+    lib_cs.write_text(lib_cs.read_text().replace("a + b;", "a + b; public static int Twice(int x) => x * 2;"))
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    added_plan, added_log = run_impact(repo, "list", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release", "--verbose",
+                                       "--json", env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    if "workspace loads 0," not in added_log or "cache hits 3, cache misses 0" not in added_log or "files indexed 1," not in added_log:
+        raise RuntimeError(f"Expected warm symbol-level hit with 0 workspace loads and 1 file bound: {added_log}")
+    # No test of either suite may run: a test project is kept only as a build check with no tests.
+    kept = {row["project"]: row["tests"] for row in json.loads(added_plan)
+            if row["isTest"] and not row["buildOnly"] and (row["tests"] is None or len(row["tests"]) > 0)}
+    if kept:
+        raise RuntimeError(f"Unused added method kept tests: {kept}")
+    run(repo, "git", "checkout", "-q", ".")
+
+    # 4. Analyzer-only AdditionalFiles edit (#8194) keeps 0 tests.
+    (repo / "Lib/BannedSymbols.txt").write_text("M:System.Console.Beep\nM:System.Console.Clear\n")
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    banned_plan, _ = run_impact(repo, "explain", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release",
+                                env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    if any(t in banned_plan for t in ("Adds", "Greets", "Pings", "ReadsCode", "Unrelated")):
+        raise RuntimeError(f"Analyzer-only AdditionalFiles kept tests: {banned_plan}")
+    run(repo, "git", "checkout", "-q", ".")
+
+    # 5. .resx single-key edit (#8193) keeps only Greets.
+    (repo / "Lib/Messages.resx").write_text((repo / "Lib/Messages.resx").read_text().replace("Hello", "Hi"))
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    resx_plan, _ = run_impact(repo, "explain", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release",
+                              env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    if "Greets" not in resx_plan or any(t in resx_plan for t in ("Adds", "Pings", "ReadsCode", "Unrelated")):
+        raise RuntimeError(f".resx edit kept wrong tests: {resx_plan}")
+    run(repo, "git", "checkout", "-q", ".")
+
+    # 6. Multi-project --impact-export <dir> (#8195) + replay on prebuilt host!
+    lib_cs.write_text(lib_cs.read_text().replace("a + b", "b + a"))
+    run(repo, "dotnet", "build", "SuiteA/SuiteA.csproj", "-c", "Release")
+    run(repo, "dotnet", "build", "SuiteB/SuiteB.csproj", "-c", "Release")
+    export_dir = temp / "exported-plans"
+    export_json, _ = run_impact(repo, "list", "--base", "HEAD", "--configuration", "Release", "--no-build",
+                                "--semantic", "--reachable", "--impact-export", str(export_dir), "--json",
+                                env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    exported = {item["project"]: item for item in json.loads(export_json)}
+    if exported["SuiteA/SuiteA.csproj"]["selectedTests"] != 1 or exported["SuiteA/SuiteA.csproj"]["empty"]:
+        raise RuntimeError(f"Wrong SuiteA exported plan: {exported}")
+    if not exported["SuiteB/SuiteB.csproj"]["empty"] or exported["SuiteB/SuiteB.csproj"]["selectedTests"] != 0:
+        raise RuntimeError(f"Expected verified empty plan for SuiteB: {exported}")
+    replay = run(repo, "dotnet", "SuiteA/bin/Release/net10.0/SuiteA.dll", "--impact-plan", exported["SuiteA/SuiteA.csproj"]["plan"])
+    if "Replaying Impact plan SHA-256 " + exported["SuiteA/SuiteA.csproj"]["planSha256"] not in replay or "total: 1" not in replay:
+        raise RuntimeError(f"Replaying exported plan did not select 1 test: {replay}")
+
+    # Validation history cannot represent a set of projects, so a shadow run of several projects is refused.
+    refused = subprocess.run(["dotnet", str(HOST), "impact", "--action", "run", "--shadow", "--project", "SuiteA/SuiteA.csproj",
+                              "--project", "SuiteB/SuiteB.csproj", "--configuration", "Release", "--no-build"],
+                             cwd=repo, capture_output=True, text=True, env={**os.environ, "TUNIT_IMPACT_CACHE": str(cache_dir)})
+    if refused.returncode != 1 or "--shadow validates one --project" not in refused.stderr:
+        raise RuntimeError(f"Expected multi-project shadow run to be refused (exit {refused.returncode}): {refused.stdout}{refused.stderr}")
+
+    # 7. Concurrent runs sharing a fresh cache (#8197) share Lib's semantic index via single-flight locking.
+    con_cache = temp / "concurrent-cache"
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(con_cache)})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_a = pool.submit(run_impact, repo, "explain", "--project", "SuiteA/SuiteA.csproj", "--base", "HEAD",
+                          "--semantic", "--reachable", "--configuration", "Release", "--verbose",
+                          env={"TUNIT_IMPACT_CACHE": str(con_cache)})
+        f_b = pool.submit(run_impact, repo, "explain", "--project", "SuiteB/SuiteB.csproj", "--base", "HEAD",
+                          "--semantic", "--reachable", "--configuration", "Release", "--verbose",
+                          env={"TUNIT_IMPACT_CACHE": str(con_cache)})
+        _, log_a = f_a.result()
+        _, log_b = f_b.result()
+    if not ("cache hits 1, cache misses 1" in log_a or "cache hits 1, cache misses 1" in log_b):
+        raise RuntimeError(f"Expected concurrent run to reuse Lib's index via single-flight lock:\nA: {log_a}\nB: {log_b}")
+
+    # 8. A scoped run that refreshes Lib's index must not consume the change that SuiteB's index was never rebound for.
+    (repo / "Lib/Factory.cs").write_text("""namespace Lib;
+public sealed class OldWorker { public int Run() => 1; }
+public sealed class NewWorker { public int Run() => 2; }
+public static class Factory { public static OldWorker Make() => new(); }
+""")
+    (repo / "SuiteB/Factory.cs").write_text("""using Lib;
+public class SuiteBFactoryTests
+{
+    [Test] public async Task Makes() => await Assert.That(Factory.Make().Run()).IsPositive();
+}""")
+    commit(repo)
+    run(repo, "dotnet", "build", "SuiteA/SuiteA.csproj", "-c", "Release")
+    run(repo, "dotnet", "build", "SuiteB/SuiteB.csproj", "-c", "Release")
+    scoped_cache = temp / "scoped-cache"
+    run_impact(repo, "index", "--semantic", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(scoped_cache)})
+    factory = repo / "Lib/Factory.cs"
+    factory.write_text(factory.read_text().replace("public static OldWorker Make()", "public static NewWorker Make()"))
+    run_impact(repo, "index", "--semantic", "--project", "SuiteA/SuiteA.csproj", "--configuration", "Release", "--no-build",
+               env={"TUNIT_IMPACT_CACHE": str(scoped_cache)})
+    run(repo, "git", "commit", "-qam", "Make returns NewWorker")
+    factory.write_text(factory.read_text().replace("public int Run() => 2;", "public int Run() => 3;"))
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(scoped_cache)})
+    scoped_plan, scoped_log = run_impact(repo, "explain", "--project", "SuiteB/SuiteB.csproj", "--base", "HEAD", "--semantic", "--reachable",
+                                         "--configuration", "Release", "--verbose", env={"TUNIT_IMPACT_CACHE": str(scoped_cache)})
+    if "Makes" not in scoped_plan:
+        raise RuntimeError(f"SuiteB kept a binding to OldWorker.Run after a scoped run refreshed Lib: {scoped_plan}\n{scoped_log}")
+    run(repo, "git", "checkout", "-q", ".")
+
+    # 9. A formatting-only edit compiles Lib without its generators, so the warm compilation needs the cached GeneratedRegex body.
+    patterns = repo / "Lib/Patterns.cs"
+    patterns.write_text("""using System.Text.RegularExpressions;
+namespace Lib;
+public static partial class Patterns
+{
+    [GeneratedRegex("^a+$")]
+    public static partial Regex Letters();
+    public static bool Matches(string text) => Letters().IsMatch(text);
+}
+""")
+    commit(repo)
+    run(repo, "dotnet", "build", "SuiteA/SuiteA.csproj", "-c", "Release")
+    run(repo, "dotnet", "build", "SuiteB/SuiteB.csproj", "-c", "Release")
+    regex_cache = temp / "regex-cache"
+    run_impact(repo, "index", "--semantic", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(regex_cache)})
+    patterns.write_text(patterns.read_text().replace("    public static bool Matches", "\n    public static bool Matches"))
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(regex_cache)})
+    _, regex_log = run_impact(repo, "explain", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release", "--verbose",
+                              env={"TUNIT_IMPACT_CACHE": str(regex_cache)})
+    if "Cannot resolve" in regex_log or "workspace loads 0," not in regex_log:
+        raise RuntimeError(f"Warm compilation lost Lib's generated regex after a formatting edit: {regex_log}")
+    run(repo, "git", "checkout", "-q", ".")
+    print("Verified priming, portable export/import, warm symbol-level hits, .resx, AdditionalFiles, multi-project plan export, concurrent cache locking, scoped index refreshes and warm generated trees.", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--benchmark", action="store_true")
@@ -1142,3 +1568,6 @@ if __name__ == "__main__":
             init_config(Path(directory))
             test_edits(Path(directory))
             application_edits(Path(directory))
+            mixed_edits(Path(directory))
+            messagepack_registrations(Path(directory))
+            warm_cache_and_export(Path(directory), feed, version)

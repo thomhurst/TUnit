@@ -109,12 +109,51 @@ public class ConstraintKeySchedulerTests
         await Assert.That(outputDevice.Contains("Unblocking waiting test waiter ")).IsTrue();
     }
 
+    [Test]
+    public async Task TraceFailure_AfterATestWasDispatched_WaitsForThatTestBeforeThrowing()
+    {
+        // "first" is running when the trace write for "second" throws. The failure must not
+        // leave the scheduler (and reach session teardown) while "first" still runs.
+        var firstBody = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var traceFailed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new BlockingTestCoordinator(participantCount: 1, nonBlockingTestId: "first", nonBlockingTestGate: firstBody.Task);
+        var outputDevice = new TraceOutputDevice(text =>
+        {
+            if (!text.StartsWith("Queueing test second ", StringComparison.Ordinal))
+            {
+                return Task.CompletedTask;
+            }
+
+            traceFailed.TrySetResult();
+            return Task.FromException(new InvalidOperationException("trace write failed"));
+        });
+        var scheduler = CreateScheduler(coordinator, outputDevice);
+
+        (AbstractExecutableTest, IReadOnlyList<string>, int)[] tests =
+        [
+            Keyed("first", priority: 0, "key-1"),
+            Keyed("second", priority: 1, "key-1")
+        ];
+
+        var call = scheduler.ExecuteTestsWithConstraintsAsync(tests, CancellationToken.None).AsTask();
+
+        await traceFailed.Task.WaitAsync(BarrierTimeout);
+        await Assert.That(call.IsCompleted).IsFalse();
+
+        firstBody.SetResult();
+        await Assert.That(async () => await call.WaitAsync(BarrierTimeout)).Throws<InvalidOperationException>();
+        await Assert.That(coordinator.CompletedCount).IsEqualTo(2);
+    }
+
     private static (AbstractExecutableTest, IReadOnlyList<string>, int) Keyed(string testId, int priority, params string[] keys)
         => (TestRunnerTests.CreateTest(testId), keys, priority);
 
     // A logger that writes nothing, for tests that reach a logging path.
     internal static TUnitFrameworkLogger CreateQuietLogger()
         => new(null!, null!, null!, new LogLevelProvider(new CommandLineOptions(logLevel: null)));
+
+    internal static TUnitFrameworkLogger CreateRecordingLogger(Func<string, Task> onMessage)
+        => new(null!, new TraceOutputDevice(onMessage), new NoOpLogger(), new LogLevelProvider(new CommandLineOptions(logLevel: "Trace")));
 
     private static ConstraintKeyScheduler CreateScheduler(ITestCoordinator coordinator, TraceOutputDevice? outputDevice = null)
     {
@@ -136,7 +175,7 @@ public class ConstraintKeySchedulerTests
             new NotInParallelLock(),
             limiter);
 
-        return new ConstraintKeyScheduler(runner, logger, new HashSetPool(), limiter);
+        return new ConstraintKeyScheduler(runner, logger, limiter);
     }
 
     // Runs each test body synchronously, as a non-async [Test] method would, and returns an

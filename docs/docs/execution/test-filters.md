@@ -97,6 +97,8 @@ Use a wildcard to match namespace prefixes:
 dotnet run --treenode-filter "/*/MyProject.Tests.Api*/*/*"
 ```
 
+A class declared outside any namespace has an empty namespace segment, which a filter cannot spell out. Use `*` for that segment, for example `/*/*/MyTests/*`.
+
 ### Filter by custom property value
 
 TUnit supports filtering by [custom properties](../writing-tests/test-context.md#custom-properties). If a test has a property with a matching name and value, it will be included:

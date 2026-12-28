@@ -17,6 +17,9 @@ public sealed class DynamicTestMetadata : TestMetadata, IDynamicTestMetadata
         _dynamicResult = dynamicResult;
     }
 
+    // The running test that added this one, if any.
+    internal AbstractExecutableTest? AddedBy { get; init; }
+
     public int DynamicTestIndex => _dynamicResult.DynamicTestIndex;
 
     public string? DisplayName => _dynamicResult.DisplayName;
@@ -150,7 +153,8 @@ public sealed class DynamicTestMetadata : TestMetadata, IDynamicTestMetadata
             Metadata = metadata,
             Arguments = modifiedContext.Arguments,
             ClassArguments = modifiedContext.ClassArguments,
-            Context = modifiedContext.Context
+            Context = modifiedContext.Context,
+            AddedBy = AddedBy
         };
     }
 }

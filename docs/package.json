@@ -29,7 +29,7 @@
     "@docusaurus/tsconfig": "3.10.2",
     "@docusaurus/types": "3.10.2",
     "@signalwire/docusaurus-plugin-llms-txt": "^1.2.2",
-    "typescript": "~7.0.2"
+    "typescript": "~7.1.2"
   },
   "browserslist": {
     "production": [
@@ -49,13 +49,13 @@
   "resolutions": {
     "lodash": "4.18.1",
     "lodash-es": "4.18.1",
-    "minimatch": "11.0.13",
+    "minimatch": "11.0.28",
     "express/path-to-regexp": "9.0.1",
-    "serialize-javascript": "7.1.5",
-    "brace-expansion": "5.1.5",
+    "serialize-javascript": "7.1.7",
+    "brace-expansion": "5.1.6",
     "qs": "6.17.2",
-    "dompurify": "3.5.1",
-    "node-forge": "1.4.5",
+    "dompurify": "3.5.2",
+    "node-forge": "1.5.0",
     "picomatch": "4.0.7",
     "svgo": "4.1.0",
     "yaml": "2.9.1"

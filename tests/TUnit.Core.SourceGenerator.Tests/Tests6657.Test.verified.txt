@@ -61,6 +61,7 @@ internal static class TUnit_TestProject_Bugs__6657_CovariantPropertyOverrideTest
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._6657.CovariantPropertyOverrideTests>(
             methodName: "InheritedTest",
             fullyQualifiedName: "TUnit.TestProject.Bugs._6657.CovariantPropertyOverrideTests.InheritedTest",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 12,
             methodMetadata: __mm_0,

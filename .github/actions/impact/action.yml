@@ -20,8 +20,17 @@ inputs:
     description: Maximum concurrent test projects during shadow validation (1-32)
     default: '1'
   observations:
-    description: Optional path for importing and exporting compressed observations
+    description: Optional path for importing and exporting compressed observations and semantic call indexes
     default: ''
+  configuration:
+    description: MSBuild configuration (default Debug)
+    default: ''
+  semantic:
+    description: Analyze C# calls
+    default: 'false'
+  reachable:
+    description: Experimental. Keep only tests that can reach an application edit (requires semantic)
+    default: 'false'
 outputs:
   matrix:
     description: Matrix with an include array of test projects. When runAll is true, run every shard even if activeComponents is nonempty.
@@ -63,5 +72,8 @@ runs:
         IMPACT_PARALLEL: ${{ inputs.parallel }}
         IMPACT_SHADOW: ${{ inputs.shadow }}
         IMPACT_OBSERVATIONS: ${{ inputs.observations }}
+        IMPACT_CONFIGURATION: ${{ inputs.configuration }}
+        IMPACT_SEMANTIC: ${{ inputs.semantic }}
+        IMPACT_REACHABLE: ${{ inputs.reachable }}
         IMPACT_FORK: ${{ github.event.pull_request.head.repo.fork || false }}
       run: '& "$env:GITHUB_ACTION_PATH/Invoke-Impact.ps1"'

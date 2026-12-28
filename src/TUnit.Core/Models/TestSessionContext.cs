@@ -149,10 +149,16 @@ public class TestSessionContext : Context
 
     // All engine-owned registration and detachment of static cleanup uses the same lock
     // as the no-session fallback transfer above. Never invoke callbacks under this lock.
-    internal static void RegisterStaticOnDispose(TestBuilderContext context, Func<object, TestContext, ValueTask> callback)
+    internal static void RegisterStaticOnDispose(TestBuilderContext context, Func<object, TestContext, ValueTask> callback, bool insertAtFront = false)
     {
         lock (s_deferredOnDisposeLock)
         {
+            if (insertAtFront)
+            {
+                context.Events.OnDispose = (context.Events.OnDispose ?? new()).InsertAtFront(callback);
+                return;
+            }
+
             context.Events.OnDispose += callback;
         }
     }

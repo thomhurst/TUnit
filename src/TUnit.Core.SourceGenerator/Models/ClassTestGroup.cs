@@ -17,10 +17,7 @@ public sealed record ClassTestGroup
 
     public required string InstanceFactoryBodyCode { get; init; }
     public required string ReflectionFieldAccessorsCode { get; init; }
-
-    /// <summary>
-    /// Pre-generated static readonly field declarations for ClassMetadata and classType.
-    /// Used to inline MethodMetadata construction into field initializers.
-    /// </summary>
-    public required string SharedFieldsCode { get; init; }
+    public required string ClassMetadataExpression { get; init; }
+    public required string ClassFilePath { get; init; }
+    public string? ClassDataSourcesCode { get; init; }
 }

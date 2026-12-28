@@ -1601,8 +1601,37 @@ namespace
         public new static .TestDiscoveryContext? Current { get; }
         public void AddTests(.<.TestContext> tests) { }
     }
+    public readonly struct TestEntryBuilder<T>
+        where T :  class
+    {
+        public TestEntryBuilder(.ClassMetadata classMetadata, <[], object?[], T> createInstance, <T, int, object?[], .CancellationToken, .> invokeBody, <int, []> createAttributes, string filePath = "", <.IDataSourceAttribute[]>? createClassDataSources = null) { }
+        public .TestEntry<T> Create(
+                    string methodName,
+                    string fullyQualifiedName,
+                    int lineNumber,
+                    int methodIndex,
+                    int attributeGroupIndex,
+                    int startColumnNumber = 0,
+                    int endLineNumber = 0,
+                    int endColumnNumber = 0,
+                    ? returnType = null,
+                    .ParameterMetadata[]? parameters = null,
+                    int repeatCount = 0,
+                    string[]? categories = null,
+                    string[]? properties = null,
+                    string[]? dependsOn = null,
+                    .TestDependency[]? dependencies = null,
+                    .IDataSourceAttribute[]? testDataSources = null,
+                    string? filePath = null) { }
+        public .TestEntry<T> CreateTask(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
+        public .TestEntry<T> CreateValueTask(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
+        public .TestEntry<T> CreateVoid(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
+    }
     public static class TestEntryFactory
     {
+        public static readonly  TaskReturnType;
+        public static readonly  ValueTaskReturnType;
+        public static readonly  VoidReturnType;
         public static .TestEntry<T> Create<T>(
                     string methodName,
                     string fullyQualifiedName,
@@ -1626,7 +1655,8 @@ namespace
                     .IDataSourceAttribute[]? testDataSources = null,
                     .IDataSourceAttribute[]? classDataSources = null,
                     .InjectableProperty[]? injectableProperties = null,
-                    string? methodTypeArgumentsIdentity = null)
+                    string? methodTypeArgumentsIdentity = null,
+                    int inheritanceDepth = 0)
             where T :  class { }
         public static .TestEntry<T> CreateWithClassMetadata<T>(
                     string methodName,
@@ -1692,6 +1722,7 @@ namespace
         public required string FilePath { get; init; }
         public required string FullyQualifiedName { get; init; }
         public bool HasDataSource { get; init; }
+        public int InheritanceDepth { get; init; }
         public .InjectableProperty[] InjectableProperties { get; init; }
         public required <T, int, object?[], .CancellationToken, .> InvokeBody { get; init; }
         public required int LineNumber { get; init; }
@@ -2012,7 +2043,9 @@ namespace .Discovery
     public sealed class InitializerPropertyInfo
     {
         public InitializerPropertyInfo() { }
+        public ? DeclaringType { get; init; }
         public required <object, object?> GetValue { get; init; }
+        public bool IsFallback { get; init; }
         public required string PropertyName { get; init; }
         public required  PropertyType { get; init; }
     }
@@ -2021,6 +2054,11 @@ namespace .Discovery
         public static .[]? GetProperties( type) { }
         public static bool HasRegistration( type) { }
         public static int Register( type, .[] properties) { }
+        public static int Register( type, .[] properties, [.(new string[] {
+                "Name",
+                "PropertyType",
+                "DeclaredOnly",
+                "Replacement"})] <string, , bool, .PropertyInfo?>[] hiddenProperties) { }
     }
 }
 namespace .Enums
@@ -2851,6 +2889,10 @@ namespace .Interfaces
         . DisposeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
         . InitializeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
         . SetTestInstanceProperties(.TestContext context, <.> action, .CancellationToken cancellationToken);
+    }
+    public interface ITestInstancePropertyExecutor : .
+    {
+        .<object?> GetTestInstanceProperty(.TestContext context, <object?> action, .CancellationToken cancellationToken);
     }
     public interface ITestIsolation
     {

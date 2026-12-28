@@ -7,34 +7,6 @@ namespace TUnit.Generated;
 [global::System.CodeDom.Compiler.GeneratedCode("TUnit", "VERSION_SCRUBBED")]
 internal static class TUnit_TestProject_ClassConstructorTest__TestSource
 {
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.ClassConstructorTest", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.ClassConstructorTest),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ClassConstructorTest)),
-        Name = "ClassConstructorTest",
-        Namespace = "TUnit.TestProject",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::TUnit.Core.ParameterMetadataFactory.ForConstructor(typeof(global::TUnit.TestProject.ClassConstructorTest), false, new global::TUnit.Core.ParameterMetadata[]
-        {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.DummyReferenceTypeClass), "dummyReferenceTypeClass", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.DummyReferenceTypeClass)), false)
-        }),
-        Properties = new global::TUnit.Core.PropertyMetadata[]
-        {
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.ClassConstructorTest).GetProperty("DummyReferenceTypeClass", typeof(global::TUnit.TestProject.DummyReferenceTypeClass)),
-                Type = typeof(global::TUnit.TestProject.DummyReferenceTypeClass),
-                Name = "DummyReferenceTypeClass",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.ClassConstructorTest)o).DummyReferenceTypeClass,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            }
-        },
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.ClassConstructorTest);
     private static global::TUnit.TestProject.ClassConstructorTest __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         // ClassConstructor attribute is present - instance creation handled at runtime
@@ -76,23 +48,51 @@ internal static class TUnit_TestProject_ClassConstructorTest__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.ClassConstructorTest> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.ClassConstructorTest, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.ClassConstructorTest>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.ClassConstructorTest>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.ClassConstructorTest>[] Entries;
+    static TUnit_TestProject_ClassConstructorTest__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ClassConstructorTest>(
-            methodName: "Test",
-            fullyQualifiedName: "TUnit.TestProject.ClassConstructorTest.Test",
-            filePath: "",
-            lineNumber: 8,
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.ClassConstructorTest>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.ClassConstructorTest", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.ClassConstructorTest),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ClassConstructorTest)),
+                Name = "ClassConstructorTest",
+                Namespace = "TUnit.TestProject",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::TUnit.Core.ParameterMetadataFactory.ForConstructor(typeof(global::TUnit.TestProject.ClassConstructorTest), false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.DummyReferenceTypeClass), "dummyReferenceTypeClass", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.DummyReferenceTypeClass)), false)
+                }),
+                Properties = new global::TUnit.Core.PropertyMetadata[]
+                {
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.ClassConstructorTest).GetProperty("DummyReferenceTypeClass", typeof(global::TUnit.TestProject.DummyReferenceTypeClass)),
+                        Type = typeof(global::TUnit.TestProject.DummyReferenceTypeClass),
+                        Name = "DummyReferenceTypeClass",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.ClassConstructorTest)o).DummyReferenceTypeClass,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    }
+                },
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            filePath: "");
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.ClassConstructorTest>[]
+        {
+            __builder.CreateVoid(
+                methodName: "Test",
+                fullyQualifiedName: "TUnit.TestProject.ClassConstructorTest.Test",
+                lineNumber: 8,
+                methodIndex: 0,
+                attributeGroupIndex: 0),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {

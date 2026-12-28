@@ -46,14 +46,23 @@ for (var i = 0; i < args.Length;)
     }
 
     var values = args[start..i];
-    if (!options.TryAdd(option.Name, values))
-    {
-        return Invalid($"Duplicate option --{option.Name}.");
-    }
-
     if (ImpactOptions.ValidateValue(option, values) is { } error)
     {
         return Invalid(error);
+    }
+
+    if (options.TryGetValue(option.Name, out var existing))
+    {
+        if (option.Arity != ImpactArity.ZeroOrMore)
+        {
+            return Invalid($"Duplicate option --{option.Name}.");
+        }
+
+        options[option.Name] = [.. existing, .. values];
+    }
+    else
+    {
+        options.Add(option.Name, values);
     }
 }
 

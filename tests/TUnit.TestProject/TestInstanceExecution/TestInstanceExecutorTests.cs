@@ -271,6 +271,7 @@ public enum TestInstanceExecutorFailureStage
     Constructor,
     AfterConstruction,
     PropertySetter,
+    PropertyGetter,
     Initializer
 }
 
@@ -279,6 +280,7 @@ public enum TestInstanceExecutorFailureStage
 [Arguments(TestInstanceExecutorFailureStage.Constructor)]
 [Arguments(TestInstanceExecutorFailureStage.AfterConstruction)]
 [Arguments(TestInstanceExecutorFailureStage.PropertySetter)]
+[Arguments(TestInstanceExecutorFailureStage.PropertyGetter)]
 [Arguments(TestInstanceExecutorFailureStage.Initializer)]
 public class TestInstanceExecutorFailureRetryTests : IAsyncInitializer, IAsyncDisposable
 {
@@ -296,7 +298,12 @@ public class TestInstanceExecutorFailureRetryTests : IAsyncInitializer, IAsyncDi
     [ClassDataSource<TestInstanceExecutorNestedDependency>]
     public required TestInstanceExecutorNestedDependency Dependency
     {
-        get => _dependency;
+        get
+        {
+            _state.CheckThread("fixture:get");
+            FailFirstAttempt(TestInstanceExecutorFailureStage.PropertyGetter);
+            return _dependency;
+        }
         set
         {
             _state.CheckThread(value is null ? "fixture:required-default" : "fixture:property");
@@ -331,7 +338,7 @@ public class TestInstanceExecutorFailureRetryTests : IAsyncInitializer, IAsyncDi
     {
         _state.CheckThread("fixture:body");
         await Assert.That(_state.Count("executor:create")).IsEqualTo(2);
-        if (_state.FailureStage == TestInstanceExecutorFailureStage.AfterConstruction)
+        if (_state.FailureStage is TestInstanceExecutorFailureStage.AfterConstruction or TestInstanceExecutorFailureStage.PropertyGetter)
         {
             var firstAttempt = (TestInstanceExecutorFailureRetryTests)_state.Instances.First();
             await Assert.That(firstAttempt.DisposalCount).IsEqualTo(1);
@@ -490,7 +497,7 @@ public class TestInstanceExecutorVerificationTests
     public async Task FailedLifecycleAttemptsReleaseEveryConstructedInstance()
     {
         var states = TestInstanceExecutorState.ForClass<TestInstanceExecutorFailureRetryTests>();
-        await Assert.That(states.Length).IsEqualTo(4);
+        await Assert.That(states.Length).IsEqualTo(5);
         foreach (var state in states)
         {
             var instances = state.FailureStage == TestInstanceExecutorFailureStage.Constructor ? 1 : 2;

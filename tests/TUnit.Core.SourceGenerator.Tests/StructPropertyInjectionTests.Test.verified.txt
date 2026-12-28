@@ -30,7 +30,9 @@ internal sealed class PropertyInjectionSource_0d709104 : IPropertySource
                 var dataSource = new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>();
                 return dataSource;
             },
-            GetProperty = static instance => ((global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Fixture)instance).InternalDependency,
+#if NET8_0_OR_GREATER
+            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Fixture>(instance).InternalDependency,
+#endif
             SetProperty = (instance, value) =>
             {
 #if NET8_0_OR_GREATER
@@ -55,7 +57,9 @@ internal sealed class PropertyInjectionSource_0d709104 : IPropertySource
                 var dataSource = new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>();
                 return dataSource;
             },
-            GetProperty = static instance => ((global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Fixture)instance).Dependency,
+#if NET8_0_OR_GREATER
+            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Fixture>(instance).Dependency,
+#endif
             SetProperty = (instance, value) =>
             {
 #if NET8_0_OR_GREATER
@@ -118,7 +122,9 @@ internal sealed class PropertyInjectionSource_2e9d2fba : IPropertySource
                 var dataSource = new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>();
                 return dataSource;
             },
-            GetProperty = static instance => ((global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.InitFixture)instance).InitDependency,
+#if NET8_0_OR_GREATER
+            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.InitFixture>(instance).InitDependency,
+#endif
             SetProperty = (instance, value) =>
             {
 #if NET8_0_OR_GREATER
@@ -182,7 +188,9 @@ internal sealed class PropertyInjectionSource_Generic_c9aaf94e : IPropertySource
                 var dataSource = new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>();
                 return dataSource;
             },
-            GetProperty = static instance => ((global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>)instance).Dependency,
+#if NET8_0_OR_GREATER
+            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>>(instance).Dependency,
+#endif
             SetProperty = (instance, value) =>
             {
 #if NET8_0_OR_GREATER
@@ -207,7 +215,9 @@ internal sealed class PropertyInjectionSource_Generic_c9aaf94e : IPropertySource
                 var dataSource = new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>();
                 return dataSource;
             },
-            GetProperty = static instance => ((global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>)instance).InitDependency,
+#if NET8_0_OR_GREATER
+            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>>(instance).InitDependency,
+#endif
             SetProperty = (instance, value) =>
             {
 #if NET8_0_OR_GREATER

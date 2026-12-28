@@ -187,7 +187,6 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var testStateManager = Register(new TestStateManager());
         var testContextRestorer = Register(new TestContextRestorer());
         var testMethodInvoker = Register(new TestMethodInvoker());
-        var hashSetPool = Register(new HashSetPool());
 
         // Use the mode already determined earlier
         ITestDataCollector dataCollector;
@@ -274,10 +273,9 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var constraintKeyScheduler = Register<IConstraintKeyScheduler>(new ConstraintKeyScheduler(
             testRunner,
             Logger,
-            hashSetPool,
             maxParallelismLimiter));
 
-        var staticPropertyHandler = Register(new StaticPropertyHandler(Logger, objectTracker, trackableObjectGraphProvider, lazyPropertyInjector, objectGraphDiscoveryService, ContextProvider.TestSessionContext));
+        var staticPropertyHandler = Register(new StaticPropertyHandler(Logger, objectTracker, trackableObjectGraphProvider, lazyPropertyInjector, ContextProvider.TestSessionContext, afterHookPairTracker.FixtureCleanup));
 
         var dynamicTestQueue = Register<IDynamicTestQueue>(new DynamicTestQueue(MessageBus));
 

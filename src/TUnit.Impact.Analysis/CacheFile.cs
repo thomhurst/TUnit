@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -12,6 +14,130 @@ internal static class CacheFile
         string.IsNullOrEmpty(location) ? null : Path.GetFullPath(Path.Combine(location, Digest(root)), root);
 
     private static ReadOnlySpan<byte> Header => "TUnitImpact02"u8;
+
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> InProcessLocks = new(Repository.PathsComparer);
+
+    /// <summary>
+    /// Acquires an exclusive single-flight lock for <paramref name="lockPath"/> across both threads in this
+    /// process and concurrent processes sharing the same cache directory (#8197).
+    /// Because the OS releases file locks automatically on process exit or crash, a crashed writer cannot deadlock readers.
+    /// </summary>
+    internal static async Task<IDisposable> AcquireLockAsync(string lockPath, CancellationToken token = default)
+    {
+        var fullPath = Path.GetFullPath(lockPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        var gate = InProcessLocks.GetOrAdd(fullPath, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(token);
+        try
+        {
+            var delayMs = 25;
+            long? unrecognizedSince = null;
+            for (; ; )
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    var stream = new FileStream(fullPath, FileMode.OpenOrCreate, FileAccess.ReadWrite,
+                        FileShare.None, 64, FileOptions.None);
+                    try
+                    {
+                        stream.SetLength(0);
+                        var stamp = System.Text.Encoding.UTF8.GetBytes($"{Environment.ProcessId}:{DateTime.UtcNow:O}\n");
+                        stream.Write(stamp);
+                        stream.Flush();
+                    }
+                    catch (IOException)
+                    {
+                        // Diagnostic stamp is best-effort; holding the exclusive FileStream is the lock.
+                    }
+
+                    return new LockHandle(gate, stream);
+                }
+                catch (IOException error) when (IsContention(error, fullPath))
+                {
+                    // Another process holds the lock: wait for it, however long its work takes.
+                    unrecognizedSince = null;
+                    await Task.Delay(delayMs, token);
+                    delayMs = Math.Min(delayMs * 2, 250);
+                }
+                catch (IOException error) when (!IsPermanent(error, fullPath))
+                {
+                    // An error that is neither known contention nor known permanent: retry for a bounded time,
+                    // then surface it so the caller's fallback runs instead of hanging.
+                    unrecognizedSince ??= Stopwatch.GetTimestamp();
+                    if (Stopwatch.GetElapsedTime(unrecognizedSince.Value) >= UnrecognizedErrorRetryWindow)
+                    {
+                        throw;
+                    }
+
+                    await Task.Delay(delayMs, token);
+                    delayMs = Math.Min(delayMs * 2, 250);
+                }
+            }
+        }
+        catch
+        {
+            gate.Release();
+            throw;
+        }
+    }
+
+    // Bounds the wait on an I/O error that is not recognizably lock contention.
+    internal static TimeSpan UnrecognizedErrorRetryWindow { get; set; } = TimeSpan.FromSeconds(30);
+
+    // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION on Windows; EAGAIN/EWOULDBLOCK from flock on Linux and macOS.
+    internal static bool IsContention(IOException error, string path)
+    {
+        if (IsPermanent(error, path))
+        {
+            return false;
+        }
+
+        var code = error.HResult;
+        if (OperatingSystem.IsWindows())
+        {
+            code &= 0xFFFF;
+            return code is 32 or 33;
+        }
+
+        return code is 11 or 35;
+    }
+
+    // A missing parent, an over-long path, or a directory where the lock file belongs never clears by waiting.
+    // UnauthorizedAccessException is not caught at all, so an unwritable lock file fails at once.
+    private static bool IsPermanent(IOException error, string path) =>
+        error is DirectoryNotFoundException or PathTooLongException or FileNotFoundException or DriveNotFoundException ||
+        Directory.Exists(path);
+
+    private sealed class LockHandle(SemaphoreSlim gate, FileStream stream) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                stream.Dispose();
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+    }
+
+    internal static bool IsValidEnvelope(ReadOnlySpan<byte> data)
+    {
+        var offset = Header.Length + SHA256.HashSizeInBytes;
+        return data.Length > offset &&
+            data.StartsWith(Header) &&
+            SHA256.HashData(data[offset..]).AsSpan().SequenceEqual(data.Slice(Header.Length, SHA256.HashSizeInBytes));
+    }
 
     internal static async Task<T?> ReadAsync<T>(string path, CancellationToken token = default) where T : class
     {
@@ -71,7 +197,14 @@ internal static class CacheFile
 
     private static readonly SemaphoreSlim Publication = new(1, 1);
 
-    internal static async Task PublishAsync(string temp, string path, CancellationToken token)
+    internal static async Task PublishAsync(string temp, string path, CancellationToken token) =>
+        await PublishAsync(temp, path, overwrite: true, token);
+
+    /// <summary>
+    /// Moves <paramref name="temp"/> to <paramref name="path"/> in one step. Without <paramref name="overwrite"/> an existing
+    /// destination, including one another process publishes concurrently, is kept and the result is <c>false</c>.
+    /// </summary>
+    internal static async Task<bool> PublishAsync(string temp, string path, bool overwrite, CancellationToken token)
     {
         // Windows can transiently deny replacement during a concurrent rename,
         // including from another Impact worker. Keep serialization outside the gate.
@@ -83,8 +216,12 @@ internal static class CacheFile
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    File.Move(temp, path, true);
-                    return;
+                    File.Move(temp, path, overwrite);
+                    return true;
+                }
+                catch (IOException) when (!overwrite && File.Exists(path))
+                {
+                    return false;
                 }
                 catch (Exception error) when (OperatingSystem.IsWindows() && attempt < 7 &&
                     (error is UnauthorizedAccessException || error is IOException && (error.HResult & 0xffff) is 32 or 33))
@@ -96,6 +233,27 @@ internal static class CacheFile
         finally
         {
             Publication.Release();
+        }
+    }
+
+    /// <summary>Publishes a validated cache envelope. Returns <c>false</c> when <paramref name="overwrite"/> is off and the entry exists.</summary>
+    internal static async Task<bool> WriteRawAsync(string path, byte[] data, CancellationToken token = default, bool overwrite = true)
+    {
+        if (!IsValidEnvelope(data))
+        {
+            throw new InvalidDataException($"Invalid cache envelope for {Path.GetFileName(path)}.");
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            await File.WriteAllBytesAsync(temp, data, token);
+            return await PublishAsync(temp, path, overwrite, token);
+        }
+        finally
+        {
+            File.Delete(temp);
         }
     }
 

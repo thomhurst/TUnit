@@ -73,9 +73,9 @@ public static class StaticPropertyReflectionInitializer
             CollectRuntimeInitializers(property.PropertyType, visitedTypes, add);
         }
 
-        foreach (var (property, _) in plan.ReflectionProperties)
+        foreach (var injection in plan.ReflectionProperties)
         {
-            CollectRuntimeInitializers(property.PropertyType, visitedTypes, add);
+            CollectRuntimeInitializers(injection.Property.PropertyType, visitedTypes, add);
         }
 
         foreach (var initializer in initializers)

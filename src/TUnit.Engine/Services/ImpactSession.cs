@@ -15,6 +15,10 @@ internal sealed class ImpactSession : IDisposable
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>>? _hits;
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, byte>>? _methods;
     private readonly ConcurrentDictionary<string, string>? _parents;
+    private readonly ConcurrentDictionary<int, byte>? _shared;
+    private readonly ConcurrentDictionary<string, byte>? _skipped;
+    // Only exists while recording.
+    private static AsyncLocal<bool>? _inSharedHook;
     private readonly string? _record = Environment.GetEnvironmentVariable("TUNIT_IMPACT_RECORD_DIRECTORY")
         ?? Environment.GetEnvironmentVariable("TUNIT_IMPACT_RECORD");
     private readonly ActivityListener? _listener;
@@ -57,6 +61,9 @@ internal sealed class ImpactSession : IDisposable
         _hits = new();
         _methods = new();
         _parents = new();
+        _shared = new();
+        _skipped = new();
+        _inSharedHook = new();
         AppContext.SetData("TUnit.Impact.Hit", (Action<int>)Hit);
         _traces = new();
         TraceRegistry.ImpactOwner = _traces.Register;
@@ -86,21 +93,33 @@ internal sealed class ImpactSession : IDisposable
         ActivitySource.AddActivityListener(_listener);
     }
 
+    /// <summary>
+    /// Marks the current async flow as a session, assembly or class hook. The first test that needs such a hook runs it,
+    /// so its calls would otherwise count for that test alone.
+    /// </summary>
+    internal static void EnterSharedHook()
+    {
+        if (_inSharedHook is { } shared)
+        {
+            shared.Value = true;
+        }
+    }
+
     private void Hit(int method)
     {
+        if (TestContext.Current == null || _inSharedHook?.Value == true)
+        {
+            _shared!.TryAdd(method, 0);
+        }
+
         if (TestContext.Current?.Metadata.TestDetails is { } test)
         {
             Add(_methods!, test.TestId, method);
         }
     }
 
-    // Reflection uses an empty namespace where Roslyn emits its display placeholder.
-    // Keep this normalization local to Impact so platform UIDs remain unchanged.
-    internal static string NormalizeId(string id) =>
-        id.StartsWith("<global namespace>.", StringComparison.Ordinal) ? id["<global namespace>".Length..] : id;
-
     private static void Add<T>(ConcurrentDictionary<string, ConcurrentDictionary<T, byte>> hits, string id, T key) where T : notnull =>
-        hits.GetOrAdd(NormalizeId(id), static _ => new ConcurrentDictionary<T, byte>()).TryAdd(key, 0);
+        hits.GetOrAdd(id, static _ => new ConcurrentDictionary<T, byte>()).TryAdd(key, 0);
 
     // Attribute the hits of runtime variants to the test that created them.
     private Dictionary<string, T[]> MergeVariants<T>(ConcurrentDictionary<string, ConcurrentDictionary<T, byte>> hits, IComparer<T> order)
@@ -114,7 +133,7 @@ internal sealed class ImpactSession : IDisposable
 
     internal bool RequiresFullDiscovery => _planPath != null || _outcomes != null;
 
-    private static string Id(AbstractExecutableTest test) => NormalizeId(test.Context.Metadata.TestDetails.TestId);
+    private static string Id(AbstractExecutableTest test) => test.Context.Metadata.TestDetails.TestId;
 
     internal async ValueTask PrepareAsync(IReadOnlyCollection<AbstractExecutableTest> tests,
         CancellationToken token)
@@ -124,7 +143,7 @@ internal sealed class ImpactSession : IDisposable
         if (_outcomes != null)
         {
             _placeholders = tests.OfType<DeferredEnumerationExecutableTest>()
-                .Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)).ToHashSet();
+                .Select(t => t.Context.Metadata.TestDetails.TestId).ToHashSet();
         }
 
         if (_planPath != null)
@@ -176,8 +195,8 @@ internal sealed class ImpactSession : IDisposable
                         var d = t.Context.Metadata.TestDetails;
                         var links = d.CustomPropertiesIfCreated?.Where(p => p.Key.StartsWith("TUnit.Impact.", StringComparison.Ordinal))
                             .ToDictionary(p => p.Key.Substring("TUnit.Impact.".Length), p => p.Value) ?? [];
-                        return new ImpactTest(NormalizeId(d.TestId), d.ClassType.FullName ?? d.ClassType.Name, d.MethodName, links);
-                    }).ToArray());
+                        return new ImpactTest(d.TestId, d.ClassType.FullName ?? d.ClassType.Name, d.MethodName, links);
+                    }).ToArray(), Framework: BuildMetadata("Framework"));
                 var file = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".json");
                 await File.WriteAllTextAsync(file, JsonSerializer.Serialize(manifest, ImpactJson.Default.ImpactManifest), token).ConfigureAwait(false);
 
@@ -283,8 +302,9 @@ internal sealed class ImpactSession : IDisposable
             _cancelled = true;
         }
 
-        var id = NormalizeId(context.ParentTestId ?? context.Metadata.TestDetails.TestId);
+        var id = context.ParentTestId ?? context.Metadata.TestDetails.TestId;
         _finished?.TryAdd(id, 0);
+        _skipped?.TryAdd(id, 0);
         if (!cancelled)
         {
             _outcomes?.Enqueue((new ImpactOutcome(id, false, _excluded?.Contains(id) == true, 0, Skipped: true),
@@ -296,7 +316,7 @@ internal sealed class ImpactSession : IDisposable
     {
         if (_parents != null && context.ParentTestId is { } parent)
         {
-            _parents[NormalizeId(context.Metadata.TestDetails.TestId)] = NormalizeId(parent);
+            _parents[context.Metadata.TestDetails.TestId] = parent;
         }
 
         if (_finished == null)
@@ -304,7 +324,7 @@ internal sealed class ImpactSession : IDisposable
             return;
         }
 
-        var id = NormalizeId(context.ParentTestId ?? context.Metadata.TestDetails.TestId);
+        var id = context.ParentTestId ?? context.Metadata.TestDetails.TestId;
         _finished.TryAdd(id, 0);
         if (_outcomes == null)
         {
@@ -373,6 +393,7 @@ internal sealed class ImpactSession : IDisposable
             TraceRegistry.ImpactLink = null;
             _traces!.Flush((id, key) => Add(_hits!, id, key));
             AppContext.SetData("TUnit.Impact.Hit", null);
+            _inSharedHook = null;
             var hits = MergeVariants(_hits!, StringComparer.Ordinal);
             if (Directory.Exists(_record))
             {
@@ -384,7 +405,8 @@ internal sealed class ImpactSession : IDisposable
                 }
 
                 var recording = new ImpactRecording(ImpactRecording.CurrentVersion, Environment.ProcessId,
-                    Assembly.GetEntryAssembly()?.GetName().Name ?? "", complete, hits, MergeVariants(_methods!, Comparer<int>.Default));
+                    Assembly.GetEntryAssembly()?.GetName().Name ?? "", complete, hits, MergeVariants(_methods!, Comparer<int>.Default),
+                    _shared!.Keys.Order().ToArray(), _skipped!.Keys.Order(StringComparer.Ordinal).ToArray());
                 File.WriteAllText(Path.Combine(_record, $"{Environment.ProcessId}-{Guid.NewGuid():N}.json"),
                     JsonSerializer.Serialize(recording, ImpactJson.Default.ImpactRecording));
             }

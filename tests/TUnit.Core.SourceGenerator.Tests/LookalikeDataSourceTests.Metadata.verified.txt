@@ -745,53 +745,6 @@ namespace TUnit.Generated;
 [global::System.CodeDom.Compiler.GeneratedCode("TUnit", "VERSION_SCRUBBED")]
 internal static class TUnit_TestProject_LookalikeDataSourceTests__TestSource
 {
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.LookalikeDataSourceTests", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.LookalikeDataSourceTests),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.LookalikeDataSourceTests)),
-        Name = "LookalikeDataSourceTests",
-        Namespace = "TUnit.TestProject",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
-        Properties = new global::TUnit.Core.PropertyMetadata[]
-        {
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.LookalikeDataSourceTests).GetProperty("Value", typeof(string)),
-                Type = typeof(string),
-                Name = "Value",
-                IsStatic = true,
-                IsNullable = true,
-                Getter = _ => global::TUnit.TestProject.LookalikeDataSourceTests.Value,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.LookalikeDataSourceTests).GetProperty("OtherValue", typeof(string)),
-                Type = typeof(string),
-                Name = "OtherValue",
-                IsStatic = true,
-                IsNullable = true,
-                Getter = _ => global::TUnit.TestProject.LookalikeDataSourceTests.OtherValue,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.LookalikeDataSourceTests).GetProperty("DerivedProperty", typeof(string)),
-                Type = typeof(string),
-                Name = "DerivedProperty",
-                IsStatic = true,
-                IsNullable = true,
-                Getter = _ => global::TUnit.TestProject.LookalikeDataSourceTests.DerivedProperty,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            }
-        },
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.LookalikeDataSourceTests);
     private static global::TUnit.TestProject.LookalikeDataSourceTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         return new global::TUnit.TestProject.LookalikeDataSourceTests();
@@ -830,24 +783,70 @@ internal static class TUnit_TestProject_LookalikeDataSourceTests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.LookalikeDataSourceTests> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.LookalikeDataSourceTests, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.LookalikeDataSourceTests>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.LookalikeDataSourceTests>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.LookalikeDataSourceTests>[] Entries;
+    static TUnit_TestProject_LookalikeDataSourceTests__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.LookalikeDataSourceTests>(
-            methodName: "Custom_property_source_is_used",
-            fullyQualifiedName: "TUnit.TestProject.LookalikeDataSourceTests.Custom_property_source_is_used",
-            filePath: "",
-            lineNumber: 133,
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.LookalikeDataSourceTests>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.LookalikeDataSourceTests", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.LookalikeDataSourceTests),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.LookalikeDataSourceTests)),
+                Name = "LookalikeDataSourceTests",
+                Namespace = "TUnit.TestProject",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
+                Properties = new global::TUnit.Core.PropertyMetadata[]
+                {
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.LookalikeDataSourceTests).GetProperty("Value", typeof(string)),
+                        Type = typeof(string),
+                        Name = "Value",
+                        IsStatic = true,
+                        IsNullable = true,
+                        Getter = _ => global::TUnit.TestProject.LookalikeDataSourceTests.Value,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.LookalikeDataSourceTests).GetProperty("OtherValue", typeof(string)),
+                        Type = typeof(string),
+                        Name = "OtherValue",
+                        IsStatic = true,
+                        IsNullable = true,
+                        Getter = _ => global::TUnit.TestProject.LookalikeDataSourceTests.OtherValue,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.LookalikeDataSourceTests).GetProperty("DerivedProperty", typeof(string)),
+                        Type = typeof(string),
+                        Name = "DerivedProperty",
+                        IsStatic = true,
+                        IsNullable = true,
+                        Getter = _ => global::TUnit.TestProject.LookalikeDataSourceTests.DerivedProperty,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    }
+                },
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            filePath: "");
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.LookalikeDataSourceTests>[]
+        {
+            __builder.CreateTask(
+                methodName: "Custom_property_source_is_used",
+                fullyQualifiedName: "TUnit.TestProject.LookalikeDataSourceTests.Custom_property_source_is_used",
+                lineNumber: 133,
+                methodIndex: 0,
+                attributeGroupIndex: 0),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {

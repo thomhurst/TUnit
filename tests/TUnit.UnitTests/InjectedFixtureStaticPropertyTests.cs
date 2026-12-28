@@ -40,7 +40,10 @@ public class InjectedFixtureStaticPropertyTests
 
     [Test]
     public async Task Statics_Of_Fixtures_Are_Set_Before_A_Static_Value_Is_Initialized()
-        => await Assert.That(Shared!.ValueDuringInitialization).IsEqualTo("fixture");
+    {
+        await Assert.That(Shared!.ValueDuringInitialization).IsEqualTo("fixture");
+        await Assert.That(Shared.GeneratedValueDuringInitialization).IsEqualTo("generated");
+    }
 
     public sealed class Root : IAsyncInitializer
     {
@@ -113,16 +116,21 @@ public class InjectedFixtureStaticPropertyTests
         public required StaticNestedFixture Nested { get; init; }
 
         public string? ValueDuringInitialization { get; private set; }
+        public string? GeneratedValueDuringInitialization { get; private set; }
 
         public Task InitializeAsync()
         {
             ValueDuringInitialization = StaticNestedFixture.Shared;
+            GeneratedValueDuringInitialization = StaticNestedFixture.Generated;
             return Task.CompletedTask;
         }
     }
 
     public sealed class StaticNestedFixture
     {
+        [Arguments("generated")]
+        public static string? Generated { get; set; }
+
         [DirectValueSource("fixture")]
         public static string? Shared { get; set; }
     }
