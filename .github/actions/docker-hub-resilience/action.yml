@@ -41,7 +41,7 @@ runs:
           pulled=false
           for attempt in 1 2 3 4 5; do
             if docker pull "$image"; then pulled=true; break; fi
-            sleep $((attempt * 15))
+            if [ "$attempt" -lt 5 ]; then sleep $((attempt * 15)); fi
           done
           if [ "$pulled" = false ]; then
             # Not fatal: the tests pull it themselves and report whatever the
