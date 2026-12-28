@@ -184,11 +184,6 @@ internal sealed class ReflectionHookDiscoveryService
     [RequiresUnreferencedCode("Hook discovery scans assemblies and types using reflection")]
     private static void DiscoverHooksCore()
     {
-        // Clear source-generated hooks since we're discovering via reflection
-        // In reflection mode, source generation may have already populated Sources
-        // We need to clear them to avoid duplicates
-        ClearSourceGeneratedHooks();
-
 #if NET
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
@@ -201,6 +196,15 @@ internal sealed class ReflectionHookDiscoveryService
         // mode only scans already-loaded assemblies and would miss hooks declared in libraries that
         // source-gen mode collects.
         LoadCandidateHookAssemblies();
+
+        // Run the generated registrations of those libraries now, so the clear below removes them. Left
+        // alone, they would run on the first use of a library and add its hooks a second time.
+        RunHookAssemblyModuleInitializers();
+
+        // Clear source-generated hooks since we're discovering via reflection
+        // In reflection mode, source generation may have already populated Sources
+        // We need to clear them to avoid duplicates
+        ClearSourceGeneratedHooks();
 
         var assemblies = AppDomain.CurrentDomain.GetAssemblies();
 
@@ -220,7 +224,8 @@ internal sealed class ReflectionHookDiscoveryService
     /// (#7968); then a probe of the application directory for hook libraries no reference graph reaches.
     /// Traversal follows every reference (framework prefixes excluded) so hook libraries reached only
     /// through other libraries are covered too; the later scan still filters to assemblies referencing
-    /// TUnit.Core, and loading alone runs no module initializers.
+    /// TUnit.Core, and loading alone runs no module initializers
+    /// (see <see cref="RunHookAssemblyModuleInitializers"/>).
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Assembly.Load by name is reflection-based, but reflection mode is blocked under AOT")]
     private static void LoadCandidateHookAssemblies()
@@ -248,7 +253,10 @@ internal sealed class ReflectionHookDiscoveryService
             {
                 var name = Path.GetFileNameWithoutExtension(file);
 
-                if (name.Length == 0 || name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase) || !visited.Add(name))
+                if (name.Length == 0
+                    || name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase)
+                    || IsFrameworkAssemblyName(name)
+                    || !visited.Add(name))
                 {
                     continue;
                 }
@@ -287,6 +295,36 @@ internal sealed class ReflectionHookDiscoveryService
                     // Not every reference resolves at runtime; skip the ones that fail to load.
                 }
             }
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection mode is blocked under AOT")]
+    private static void RunHookAssemblyModuleInitializers()
+    {
+        var wasSourceGenerationAvailable = SourceRegistrar.IsSourceGenerationAvailable;
+
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            if (!ShouldScanAssembly(assembly))
+            {
+                continue;
+            }
+
+            try
+            {
+                RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
+            }
+            catch
+            {
+                // A failing module initializer surfaces when a test first uses the library.
+            }
+        }
+
+        // A library's initializer reports source generation as available. When the test project itself
+        // has none, a later session in this process must not select source-generated mode because of it.
+        if (!wasSourceGenerationAvailable)
+        {
+            SourceRegistrar.IsEnabled = false;
         }
     }
 
