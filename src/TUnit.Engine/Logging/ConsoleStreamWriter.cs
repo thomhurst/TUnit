@@ -66,9 +66,9 @@ internal sealed class ConsoleStreamWriter(Stream stream) : TextWriter
     public override void WriteLine(StringBuilder? value) => WriteLine(value?.ToString());
 
     public override Task WriteAsync(StringBuilder? value, CancellationToken cancellationToken = default)
-        => WriteAsync(value?.ToString());
+        => cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) : WriteAsync(value?.ToString());
 
     public override Task WriteLineAsync(StringBuilder? value, CancellationToken cancellationToken = default)
-        => WriteLineAsync(value?.ToString());
+        => cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) : WriteLineAsync(value?.ToString());
 #endif
 }

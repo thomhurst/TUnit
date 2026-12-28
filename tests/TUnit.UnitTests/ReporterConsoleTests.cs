@@ -78,6 +78,18 @@ public class ReporterConsoleTests
         await Assert.That(string.Join("|", spanStream.Writes)).IsEqualTo("text\n|ex\n");
     }
 
+    [Test]
+    public async Task Cancelled_StringBuilder_Writes_Produce_No_Output()
+    {
+        var stream = new RecordingStream();
+        var writer = new ConsoleStreamWriter(stream);
+        var cancelled = new CancellationToken(canceled: true);
+
+        await Assert.That(writer.WriteAsync(new StringBuilder("text"), cancelled).IsCanceled).IsTrue();
+        await Assert.That(writer.WriteLineAsync(new StringBuilder("text"), cancelled).IsCanceled).IsTrue();
+        await Assert.That(stream.Writes).IsEmpty();
+    }
+
     // A console write can need the Console.Out lock, which another thread may hold while it waits to
     // write here. A lock around the stream write would therefore deadlock, so the second write has to
     // reach the stream while the first is still inside it.
