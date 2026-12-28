@@ -197,6 +197,8 @@ public class InnerModel
 
 Use a readable property for dependencies that TUnit must initialize or dispose. A write-only setter can accept a scalar such as an `int`, `string`, enum or nullable number. For other declared types, including `object`, nested injection requires a getter before it acquires the value.
 
+If a fixture is shared across rows, its setters must not retain values they reject. TUnit can dispose a row's dependencies when that row ends, so later rows must not use those values.
+
 One of TUnit's most powerful features is nested property injection with automatic initialization. This allows you to inject objects into other objects created via data sources, enabling advanced test orchestration with relatively simple code. TUnit handles all the complex aspects like initialization order and object lifetimes.
 
 ### How It Works

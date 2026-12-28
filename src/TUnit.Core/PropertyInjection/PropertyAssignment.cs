@@ -19,35 +19,38 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
 
     internal void Set(object instance, object? value) => Set(instance, value, null);
 
-    private object? Set(object instance, object? value, TestContextEvents? events)
+    private (object? Assigned, object? Previous) Set(object instance, object? value, TestContextEvents? events, bool skipIfSetByAnotherRow = false)
     {
         var box = _values.GetValue(instance, static _ => new());
         lock (box)
         {
+            // A different row may have published a value during asynchronous resolution.
+            // Repeat the injector's null check while holding the slot lock.
+            var sameRow = events != null && box.Row?.TryGetTarget(out var row) == true && ReferenceEquals(row, events);
+            if (skipIfSetByAnotherRow && !sameRow && box.Value != null) return (box.Value, null);
+
             setter(instance, value);
-            // Aliased arguments can resolve two transients before either setter
-            // runs. Only recover a previous assignment made by this same row.
-            var previous = events != null && box.Row?.TryGetTarget(out var row) == true && ReferenceEquals(row, events) ? box.Value : null;
+            var previous = sameRow ? box.Value : null;
             box.Row = events == null ? null : new(events);
             Volatile.Write(ref box.Value, value);
-            return ReferenceEquals(previous, value) ? null : previous;
+            return (value, ReferenceEquals(previous, value) ? null : previous);
         }
     }
 
     internal object? Get(object instance) => _values.TryGetValue(instance, out var box) ? Volatile.Read(ref box.Value) : null;
 
-    internal static void Assign(Action<object, object?> setter, object instance, object? value, TestContextEvents events)
+    internal static object? Assign(Action<object, object?> setter, object instance, object? value, TestContextEvents events, bool skipIfSetByAnotherRow = false)
     {
         if (setter.Target is not PropertyAssignment slot)
         {
             setter(instance, value);
-            return;
+            return value;
         }
 
-        object? previous;
+        object? assigned, previous;
         try
         {
-            previous = slot.Set(instance, value, events);
+            (assigned, previous) = slot.Set(instance, value, events, skipIfSetByAnotherRow);
         }
         catch when (value != null)
         {
@@ -55,6 +58,8 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
             throw;
         }
         if (previous != null) RetainForCleanup(instance, previous, events);
+        if (value != null && !ReferenceEquals(assigned, value)) RetainGraph(value, events);
+        return assigned;
     }
 
     private static void RetainForCleanup(object instance, object value, TestContextEvents events)
@@ -65,7 +70,11 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
             failed.RemoveAll(reference => !reference.TryGetTarget(out var existing) || ReferenceEquals(existing, value));
             failed.Add(new(value));
         }
+        RetainGraph(value, events, instance);
+    }
 
+    private static void RetainGraph(object value, TestContextEvents events, object? receiver = null)
+    {
         // The retired getter no longer exposes this graph to normal tracking.
         // Keep the original setup error even if a nested getter also fails.
         var graph = ObjectGraphDiscoverer.DiscoverPropertyCleanup(value);
@@ -87,11 +96,11 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
 
         // A setter may have stored the value before throwing. Its receiver can be
         // untracked later than an argument alias of any dependency in this graph.
-        if (events.DataRowScopes is { } scopes)
+        if (receiver != null && events.DataRowScopes is { } scopes)
         {
             var affected = graph[graph.Count - 1].Dependencies;
             affected.Add(value);
-            scopes.RegisterPropertyCleanup(null, instance, affected, isReceiver: true);
+            scopes.RegisterPropertyCleanup(null, receiver, affected, isReceiver: true);
         }
     }
 

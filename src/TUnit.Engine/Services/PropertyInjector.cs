@@ -300,7 +300,7 @@ internal sealed class PropertyInjector
         resolvedValue = CastHelper.CastIfNeeded(metadata.PropertyType, resolvedValue);
 
         // Set the property value
-        PropertyAssignment.Assign(metadata.SetProperty, instance, resolvedValue, events);
+        resolvedValue = PropertyAssignment.Assign(metadata.SetProperty, instance, resolvedValue, events, skipIfSetByAnotherRow: !metadata.PropertyType.IsValueType);
 
         // Store the converted value for potential reuse (e.g., retries).
         // Use indexer to overwrite any pre-resolved unconverted value so that
@@ -361,7 +361,7 @@ internal sealed class PropertyInjector
         // doesn't know the data source type (e.g., custom data sources).
         resolvedValue = CastHelper.CastIfNeeded(property.PropertyType, resolvedValue);
 
-        PropertyAssignment.Assign(propertySetter, instance, resolvedValue, events);
+        PropertyAssignment.Assign(propertySetter, instance, resolvedValue, events, skipIfSetByAnotherRow: !property.PropertyType.IsValueType);
     }
 
     // A write-only setter can consume a scalar without hiding a dependency from cleanup.

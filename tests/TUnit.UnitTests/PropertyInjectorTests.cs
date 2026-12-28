@@ -1037,6 +1037,96 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Racing_Rows_Keep_The_First_Published_Value_And_Release_The_Unused_Result(bool alsoTestClass)
+    {
+        var fixture = new ObsoleteGetterInjectionTests.DerivedFixture();
+        var delayed = alsoTestClass ? CreateContext<ObsoleteGetterInjectionTests.DerivedFixture>() : CreateContext<PropertyInjectorTests>();
+        var winner = alsoTestClass ? CreateContext<ObsoleteGetterInjectionTests.DerivedFixture>() : CreateContext<PropertyInjectorTests>();
+        var gate = new DelayedInitialization();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => gate), "session");
+        async Task Resolve(TestContext context)
+        {
+            TestContext.Current = context;
+            context.TestDetails.TestMethodArguments = [fixture];
+            await injector.InjectPropertiesIntoArgumentsAsync(context.TestDetails.TestMethodArguments, context.StateBag.Items,
+                context.TestDetails.MethodMetadata, context.InternalEvents);
+        }
+
+        var pending = Resolve(delayed);
+        var unused = await gate.First.Task.WaitAsync(TimeSpan.FromMinutes(2));
+        await Resolve(winner);
+        var published = fixture.Peek()!;
+        gate.Resume.SetResult();
+        await pending;
+
+        // Both argument injections finish before either row starts tracking the shared fixture.
+        var tracker = new Core.Tracking.ObjectTracker(new(), GlobalContext.Current.Disposer);
+        tracker.TrackObjects(delayed);
+        tracker.TrackObjects(winner);
+        await tracker.UntrackObjects(delayed);
+        if (delayed.InternalEvents.DataRowScopes is { } cleanup) await cleanup.CompleteAsync();
+        var afterDelayed = (unused.DisposeCount, published.DisposeCount);
+        await tracker.UntrackObjects(winner);
+        if (winner.InternalEvents.DataRowScopes is { } scopes) await scopes.CompleteAsync();
+
+        await Assert.That(afterDelayed).IsEqualTo((1, 0));
+        await Assert.That((unused.DisposeCount, published.DisposeCount)).IsEqualTo((1, 1));
+        await Assert.That(ReferenceEquals(fixture.Peek(), published)).IsTrue();
+        if (alsoTestClass && Core.PropertyInjection.PropertyInjectionCache.GetOrCreatePlan(fixture.GetType()).SourceGeneratedProperties.Length != 0)
+            await Assert.That(ReferenceEquals(delayed.TestDetails.TestClassInjectedPropertyArguments.Values.Single(), published)).IsTrue();
+    }
+
+    private sealed class DelayedInitialization : IInitializationCallback
+    {
+        internal readonly TaskCompletionSource<ObsoleteGetterInjectionTests.Dependency> First = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask<T> EnsureInitializedAsync<T>(T obj, ConcurrentDictionary<string, object?>? objectBag = null,
+            MethodMetadata? methodMetadata = null, TestContextEvents? events = null, CancellationToken cancellationToken = default) where T : notnull
+        {
+            if (obj is ObsoleteGetterInjectionTests.Dependency dependency && First.TrySetResult(dependency))
+                await Resume.Task.WaitAsync(TimeSpan.FromMinutes(2), cancellationToken);
+            return obj;
+        }
+    }
+
+    [Test]
+    public async Task A_Retired_Getter_Does_Not_Suppress_Value_Type_Assignment_On_A_Later_Row()
+    {
+        var fixture = new RetiredScalarGetter();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Assignments).IsEqualTo(2);
+    }
+
+    public sealed class RetiredScalarGetter : HasProvider
+    {
+        public int Assignments;
+        public override int Value
+        {
+            [Obsolete("Retired", true)] get => throw new InvalidOperationException("Retired getter was invoked");
+            set => Assignments++;
+        }
+    }
+
+    [Test]
+    public async Task Rows_Resolving_The_Same_Instance_Do_Not_Take_An_Extra_Cleanup_Reference()
+    {
+        var fixture = new object();
+        var calls = 0;
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => calls++);
+        var value = new GraphDependency();
+        var delayed = new TestContextEvents();
+        Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, value, new());
+        Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, value, delayed, skipIfSetByAnotherRow: true);
+        await Assert.That(calls).IsEqualTo(1);
+        await Assert.That(delayed.DataRowScopes).IsNull();
+    }
+
+    [Test]
     public async Task Replaying_A_Setter_Does_Not_Take_Ownership_From_Another_Row()
     {
         var fixture = new object();
