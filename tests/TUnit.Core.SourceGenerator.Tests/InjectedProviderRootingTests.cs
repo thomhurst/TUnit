@@ -56,8 +56,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         foreach (var type in new[] { "MethodRow", "ParameterRow", "ClassRow", "ConstructorRow", "InheritedRow" })
@@ -118,8 +119,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         foreach (var type in new[] { "Sync", "Async", "Inherited" })
@@ -149,8 +151,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", typeof(global::Tests))");
@@ -206,8 +209,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         foreach (var type in new[] { "Direct", "External", "Generic", "Closed", "Hidden" })
@@ -336,8 +340,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Fixture`1\", \"Consumer\")");
@@ -384,8 +389,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         foreach (var type in new[] { "Derived", "Converted" })
@@ -425,8 +431,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         await Assert.That(generated.Split("DynamicDependency(\"Rows\", \"Fixture\", \"Consumer\")").Length).IsEqualTo(2);
@@ -474,8 +481,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         foreach (var type in new[] { "Direct", "Nested", "Constructor", "Method", "Fixture" })
@@ -517,8 +525,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         foreach (var type in new[] { "Explicit", "Inferred", "Parameter" })
@@ -567,7 +576,7 @@ public class InjectedProviderRootingTests
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
-        await Assert.That(diagnostics.Where(d => d.Id == "CS8785")).IsEmpty();
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         foreach (var type in new[] { "Deep", "Left", "Right", "Cyclic", "Expanding" })
@@ -610,8 +619,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Derived\", \"Consumer\")");
@@ -664,8 +674,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", typeof(global::Derived))");
@@ -731,8 +742,9 @@ public class InjectedProviderRootingTests
         var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
             ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
+        await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"StaticFixture\", \"Consumer\")");
