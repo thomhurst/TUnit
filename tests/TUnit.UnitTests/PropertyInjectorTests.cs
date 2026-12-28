@@ -1564,6 +1564,64 @@ public class PropertyInjectorTests
 
     [Test]
     [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Deferring_A_Rejected_Root_Keeps_Its_Siblings_Dependencies_Alive(bool late, bool cloneFirst)
+    {
+        var sibling = new GraphChild();
+        var rejected = new GraphDependency();
+        var unrelated = new GraphDependency();
+        var receiverSawLiveValue = false;
+        var receiver = new CleanupNode { OnDispose = () => receiverSawLiveValue = rejected.DisposeCount == 0 };
+        var context = CreateContext<PropertyInjectorTests>();
+        var scopes = context.InternalEvents.GetOrCreateDataRowScopes();
+        void InjectSibling()
+        {
+            sibling.Injected = new();
+            sibling.Service = new();
+            scopes.RegisterObject(scopes.Register(sibling.Service), sibling.Service);
+            if (late)
+            {
+                var nonOwning = scopes.Register(new GraphDependency());
+                nonOwning.OwnsCreatedObjects = false;
+                scopes.RegisterObject(nonOwning, sibling.Injected);
+            }
+        }
+        if (!late) InjectSibling();
+        scopes.RegisterObject(scopes.Register(unrelated), unrelated);
+        var shared = scopes.Register(new SharedGraphScope(sibling, rejected));
+        scopes.RegisterObject(shared, sibling);
+        scopes.RegisterObject(shared, rejected);
+
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
+        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, receiver, rejected, context.InternalEvents)).Throws<InvalidOperationException>();
+        if (late) InjectSibling();
+        context.TestDetails.TestMethodArguments = [sibling.Injected, sibling.Service, sibling, rejected, receiver, unrelated];
+        var clone = scopes.Clone();
+        context.InternalEvents.DataRowScopes = cloneFirst ? clone : scopes;
+        var tracker = new Core.Tracking.ObjectTracker(new(), GlobalContext.Current.Disposer);
+        tracker.TrackObjects(context);
+        var reads = 0;
+        sibling.OnRead = () =>
+        {
+            reads++;
+            context.InternalEvents.DataRowScopes.ReleaseAsync(sibling.Service).GetAwaiter().GetResult();
+            context.InternalEvents.DataRowScopes.CompleteAsync().GetAwaiter().GetResult();
+        };
+        await tracker.UntrackObjects(context);
+        var beforeCompletion = (sibling.DisposeCount, sibling.Injected.DisposeCount, sibling.Service.DisposeCount, unrelated.DisposeCount);
+        await context.InternalEvents.DataRowScopes.CompleteAsync();
+        sibling.ThrowOnRead = true;
+        await (cloneFirst ? scopes : clone).CompleteAsync();
+
+        await Assert.That((reads, sibling.ReadFailures)).IsEqualTo((1, 0));
+        await Assert.That(beforeCompletion).IsEqualTo((0, 0, 0, 1));
+        await Assert.That((receiver.DisposeCount, receiverSawLiveValue, rejected.DisposeCount)).IsEqualTo((1, true, 1));
+        await sibling.AssertDisposedAsync();
+    }
+
+    [Test]
+    [Arguments(false, false)]
     [Arguments(false, true)]
     [Arguments(true, false)]
     [Arguments(true, true)]
@@ -1693,10 +1751,12 @@ public class PropertyInjectorTests
         private bool _disposedWithDependencies;
         public bool ThrowOnRead;
         public int ReadFailures;
+        public Action? OnRead;
         public IAsyncInitializer? Other
         {
             get
             {
+                OnRead?.Invoke();
                 if (!ThrowOnRead) return null;
                 ReadFailures++;
                 throw new InvalidOperationException("Cleanup traversal failed");
