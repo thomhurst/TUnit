@@ -42,7 +42,7 @@ internal sealed record ClassPropertyInjectionModel : IEquatable<ClassPropertyInj
     }
 }
 
-internal enum PropertyGetterAccess { Declared, Forwarded, Reflected }
+internal enum PropertyGetterAccess { Declared, Forwarded, Reflected, None }
 
 /// <summary>
 /// Primitive-only model for a property with a data source attribute.
