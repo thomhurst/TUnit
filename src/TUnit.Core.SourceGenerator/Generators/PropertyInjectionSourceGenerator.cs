@@ -75,7 +75,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(asyncInitializersWithEnabled, static (ctx, data) =>
         {
             var (model, isEnabled) = data;
-            if (!isEnabled || model.Properties.AsArray().Length == 0)
+            if (!isEnabled)
                 return;
             GenerateInitializerPropertySource(ctx, model);
         });
@@ -110,9 +110,9 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             }
 
             // Generate initializer property source if the type has initializer properties
-            if (model.InitializerProperties.AsArray().Length > 0)
+            if (model.Initializer is { } initializer)
             {
-                GenerateGenericInitializerPropertySource(ctx, model);
+                GenerateInitializerPropertySource(ctx, initializer);
             }
         });
     }
@@ -328,45 +328,164 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         if (asyncInitializerInterface == null)
             return null;
 
-        // Check if this type implements IAsyncInitializer
         if (!typeSymbol.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default))
+            return null;
+
+        return CreateInitializerModel(semanticModel.Compilation, typeSymbol, asyncInitializerInterface, isConcreteGeneric: false);
+    }
+
+    private static AsyncInitializerModel? CreateInitializerModel(Compilation compilation, INamedTypeSymbol typeSymbol, INamedTypeSymbol asyncInitializerInterface, bool isConcreteGeneric)
+    {
+        // Even a registration containing only exclusions emits typeof for the target.
+        if (!CanReferenceType(compilation, typeSymbol))
             return null;
 
         // Find properties that return IAsyncInitializer types
         var initializerProperties = new List<InitializerPropertyModel>();
 
-        var allProperties = typeSymbol.GetMembers()
-            .OfType<IPropertySymbol>()
-            .Where(p => p.GetMethod != null && !p.IsStatic && !p.IsIndexer);
-
-        foreach (var property in allProperties)
+        // A base that does not implement IAsyncInitializer has no registration of its own.
+        // Walk derived-first so a hidden member cannot bind the emitted getter to a different property.
+        var seen = new HashSet<(string Name, string Type)>();
+        var hidden = new List<(string Name, string Type, bool DeclaredOnly, string? ReplacementExpression)>();
+        List<(IPropertySymbol Property, int Depth)>? unreadable = null;
+        var accessibleNames = new HashSet<string>(StringComparer.Ordinal);
+        var depth = 0;
+        for (var current = typeSymbol; current is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object }; current = current.BaseType, depth++)
         {
-            if (property.Type is INamedTypeSymbol propertyType)
+            var isTarget = SymbolEqualityComparer.Default.Equals(typeSymbol, current);
+            foreach (var member in current.GetMembers())
             {
-                if (propertyType.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default) ||
-                    SymbolEqualityComparer.Default.Equals(propertyType, asyncInitializerInterface))
+                // Generic nested types do not participate in lookup without type arguments.
+                if (!member.CanBeReferencedByName || member is INamedTypeSymbol { Arity: > 0 })
+                    continue;
+
+                // Reflection includes non-public properties, but a private property is not inherited.
+                var accessible = compilation.IsSymbolAccessibleWithin(member, compilation.Assembly);
+                if (!accessible &&
+                    (member is not IPropertySymbol { IsStatic: false, IsIndexer: false } ||
+                     !isTarget && member.DeclaredAccessibility == Accessibility.Private))
+                    continue;
+
+                // A public getter excluded by a protected setter still participates in C# lookup.
+                // Record accessible names before deciding which signatures to register.
+                var requiresBaseCast = accessible && !accessibleNames.Add(member.Name);
+
+                // A differently typed property can block C# lookup without hiding the base property
+                // from reflection. A ref return has a by-ref PropertyType, not the initializer type.
+                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false, RefKind: RefKind.None } property ||
+                    property.Type is not INamedTypeSymbol { IsRefLikeType: false } propertyType ||
+                    (!propertyType.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default) &&
+                     !SymbolEqualityComparer.Default.Equals(propertyType, asyncInitializerInterface)))
+                    continue;
+
+                // A setter-only override has CanRead == false in reflection even though C# can
+                // bind its inherited getter. Neither it nor a hidden base getter should run.
+                if (!accessible || property.GetMethod is not { } getter || !compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
+                    property.IsObsoleteError() || getter.IsObsoleteError() || !CanReferenceType(compilation, propertyType))
                 {
-                    initializerProperties.Add(new InitializerPropertyModel
-                    {
-                        PropertyName = property.Name,
-                        DeclaringTypeExpression = $"typeof({typeSymbol.GloballyQualified()})",
-                        PropertyTypeFullyQualified = property.Type.GloballyQualified()
-                    });
+                    (unreadable ??= new()).Add((property, depth));
+                    continue;
                 }
+
+                // A descendant can hide one signature and leave another readable. The cached
+                // merge chooses the first unblocked getter per name, including for overrides.
+                var propertyTypeName = propertyType.GloballyQualified();
+                if (!seen.Add((member.Name, propertyTypeName)))
+                    continue;
+
+                if (unreadable != null && !KeepGetterCandidate(compilation, typeSymbol, unreadable, property, propertyTypeName, hidden))
+                    continue;
+
+                // Concrete generics already register inherited-only getters. Ordinary types
+                // without their own getters retain reflection discovery of non-public properties.
+                if (!isConcreteGeneric && !isTarget && initializerProperties.Count == 0)
+                    continue;
+
+                var owner = DeclaringTypeExpression(compilation, typeSymbol, current, depth);
+                string? getterExpression = null;
+                if (requiresBaseCast && (!compilation.IsSymbolAccessibleWithin(current, compilation.Assembly) || !CanReferenceType(compilation, current)))
+                {
+                    // The replacement supplies the cached getter. Keep its original position
+                    // ahead of older declarations with the same name but a different type.
+                    hidden.Add((property.Name, propertyTypeName, false, DeclaredProperty(owner, property.Name, propertyTypeName)));
+                }
+                else if (!OverridesObsoleteAccessor(getter))
+                    getterExpression = $"(({(requiresBaseCast ? current : typeSymbol).GloballyQualified()})obj).{IdentifierHelper.Escape(property.Name)}";
+
+                initializerProperties.Add(new InitializerPropertyModel
+                {
+                    PropertyName = property.Name,
+                    GetterExpression = getterExpression,
+                    DeclaringTypeExpression = owner,
+                    IsFallback = !isTarget,
+                    PropertyTypeFullyQualified = propertyTypeName
+                });
             }
         }
 
-        if (initializerProperties.Count == 0)
+        if (initializerProperties.Count == 0 && hidden.Count == 0)
             return null;
 
         return new AsyncInitializerModel
         {
             TypeFullyQualified = typeSymbol.GloballyQualified(),
-            SafeTypeName = GetSafeClassName(typeSymbol),
-            Properties = new EquatableArray<InitializerPropertyModel>(initializerProperties.ToArray())
+            SafeTypeName = isConcreteGeneric ? GetSafeClassName(typeSymbol) + "_Generic" : GetSafeClassName(typeSymbol),
+            Properties = new EquatableArray<InitializerPropertyModel>(initializerProperties.ToArray()),
+            HiddenProperties = new EquatableArray<(string Name, string Type, bool DeclaredOnly, string? ReplacementExpression)>(hidden.ToArray())
         };
     }
 
+    private static bool KeepGetterCandidate(Compilation compilation, INamedTypeSymbol target, List<(IPropertySymbol Property, int Depth)> unreadable, IPropertySymbol property,
+        string propertyTypeName, List<(string Name, string Type, bool DeclaredOnly, string? ReplacementExpression)> hidden)
+    {
+        // The list is derived-first. A private hider takes precedence on this type only.
+        // Descendants still need the nearest inherited declaration for the same signature.
+        foreach (var (blocker, depth) in unreadable)
+        {
+            if (blocker.Name != property.Name)
+                continue;
+
+            var sameType = compilation.ClassifyConversion(blocker.Type, property.Type).IsIdentity;
+            // A base delegate dispatches to an override even with a covariant return.
+            // A new obsolete getter leaves the independent ancestor slot usable.
+            if (blocker.GetMethod is { } replacement &&
+                (blocker.IsObsoleteError() || replacement.IsObsoleteError() || blocker.ContainingType.IsObsoleteError()))
+            {
+                for (var ancestor = replacement.OverriddenMethod; ancestor != null; ancestor = ancestor.OverriddenMethod)
+                {
+                    if (!SymbolEqualityComparer.Default.Equals(ancestor, property.GetMethod)) continue;
+                    // The exclusion belongs to the override. A nearer implementation
+                    // getter may be absent from the consumer's reference assembly.
+                    var declaration = depth == 0 ? null : DeclaredProperty(
+                        DeclaringTypeExpression(compilation, target, blocker.ContainingType, depth), blocker.Name,
+                        sameType ? propertyTypeName : null);
+                    hidden.Add((property.Name, propertyTypeName, false, declaration));
+                    return false;
+                }
+                if (sameType) return false;
+                continue;
+            }
+            if (!sameType) continue;
+
+            // A nearer internal getter can be missing from the reference assembly.
+            // Preserve the actual declaring type even when the base needs an extern alias.
+            var replacementOwner = depth == 0 && blocker.GetMethod == null
+                ? null
+                : DeclaringTypeExpression(compilation, target, blocker.ContainingType, depth);
+            var declaredOnly = blocker.DeclaredAccessibility == Accessibility.Private;
+            hidden.Add((property.Name, propertyTypeName, declaredOnly, replacementOwner == null ? null : DeclaredProperty(replacementOwner, property.Name, propertyTypeName)));
+            if (!declaredOnly)
+            {
+                // Retain a readable replacement's position ahead of older, differently typed
+                // getters. The merge substitutes the replacement before invoking any delegate.
+                return blocker.GetMethod != null;
+            }
+        }
+
+        return true;
+    }
+
+    // The generated file has no extern aliases, file-local declarations, unsafe or obsolete context.
     #endregion
 
     #region Concrete Generic Type Discovery
@@ -558,21 +677,15 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
         // Find data source properties (walk inheritance chain)
         var dataSourceProperties = new List<PropertyDataSourceModel>();
-        var initializerProperties = new List<InitializerPropertyModel>();
         // A closed base can exist only in the consumer, while its declaration is visible
         // through an extern alias. Its registration must survive alongside the fixture's own.
         var aliases = compilationContext.Compilation.GetMetadataReference(concreteType.ContainingAssembly)?.Properties.Aliases;
         var alias = aliases is { Length: > 0 } names && !names.Contains("global") ? names[0] : null;
 
         var currentType = concreteType;
-        var depth = 0;
-        while (currentType != null && currentType.SpecialType != SpecialType.System_Object)
+        while (currentType is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object })
         {
-            // Types from assemblies that cannot see IDataSourceAttribute (such as BCL generics like
-            // List<T>) cannot declare data source properties, so their members only matter when
-            // looking for IAsyncInitializer properties.
-            var canDeclareDataSourceProperties = compilationContext.CanDeclareDataSourceProperties(currentType.ContainingAssembly);
-            if (!canDeclareDataSourceProperties && !implementsIAsyncInitializer)
+            if (!compilationContext.CanDeclareDataSourceProperties(currentType.ContainingAssembly))
             {
                 currentType = currentType.BaseType;
                 continue;
@@ -584,7 +697,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     continue;
 
                 // Check for IDataSourceAttribute on property
-                if (canDeclareDataSourceProperties && property.SetMethod != null)
+                if (property.SetMethod != null)
                 {
                     foreach (var attr in property.GetAttributes())
                     {
@@ -597,35 +710,18 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                         }
                     }
                 }
-
-                // Check if property returns IAsyncInitializer (only if the type itself implements IAsyncInitializer)
-                if (implementsIAsyncInitializer && property.GetMethod != null && !property.IsStatic && !property.IsIndexer)
-                {
-                    if (property.Type is INamedTypeSymbol propertyType)
-                    {
-                        if (propertyType.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default) ||
-                            SymbolEqualityComparer.Default.Equals(propertyType, asyncInitializerInterface))
-                        {
-                            initializerProperties.Add(new InitializerPropertyModel
-                            {
-                                PropertyName = property.Name,
-                                DeclaringTypeExpression = $"typeof({TypeName(concreteType, concreteType, alias)})" + string.Concat(Enumerable.Repeat(".BaseType!", depth)),
-                                PropertyTypeFullyQualified = TypeName(property.Type, concreteType, alias)
-                            });
-                        }
-                    }
-                }
             }
 
             currentType = currentType.BaseType;
-            depth++;
         }
 
         // Only return a model if the type has something relevant
         var hasDataSourceProperties = dataSourceProperties.Count > 0;
-        var hasInitializerProperties = initializerProperties.Count > 0;
+        var initializer = implementsIAsyncInitializer
+            ? CreateInitializerModel(compilationContext.Compilation, concreteType, asyncInitializerInterface, isConcreteGeneric: true)
+            : null;
 
-        if (!hasDataSourceProperties && !hasInitializerProperties)
+        if (!hasDataSourceProperties && initializer == null)
             return null;
 
         if (!CanReferenceType(compilationContext.Compilation, concreteType, alias == null ? null : concreteType.ContainingAssembly))
@@ -639,7 +735,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             ImplementsIAsyncInitializer = implementsIAsyncInitializer,
             HasDataSourceProperties = hasDataSourceProperties,
             DataSourceProperties = new EquatableArray<PropertyDataSourceModel>(dataSourceProperties.ToArray()),
-            InitializerProperties = new EquatableArray<InitializerPropertyModel>(initializerProperties.ToArray())
+            Initializer = initializer
         };
     }
 
@@ -1025,8 +1121,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
     private static void GenerateInitializerPropertySource(SourceProductionContext context, AsyncInitializerModel model)
     {
-        var fileName = $"{model.SafeTypeName}_InitializerProperties.g.cs";
         var stableHash = FileNameHelper.GetStableHashCode(model.TypeFullyQualified).ToString("x8", CultureInfo.InvariantCulture);
+        var fileName = $"{model.SafeTypeName}_{stableHash}_InitializerProperties.g.cs";
 
         var sb = new StringBuilder();
         WriteGeneratedFileHeader(sb);
@@ -1043,6 +1139,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         sb.AppendLine($"    static readonly int _r_{model.SafeTypeName}_InitProps_{stableHash} = InitializerPropertyRegistry.Register(typeof({model.TypeFullyQualified}), new InitializerPropertyInfo[]");
         sb.AppendLine("    {");
 
+        string? getterFactory = null;
         foreach (var prop in model.Properties)
         {
             sb.AppendLine("        new InitializerPropertyInfo");
@@ -1050,11 +1147,37 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine($"            PropertyName = \"{prop.PropertyName}\",");
             sb.AppendLine($"            PropertyType = typeof({prop.PropertyTypeFullyQualified}),");
             sb.AppendLine($"            DeclaringType = {prop.DeclaringTypeExpression},");
-            sb.AppendLine($"            GetValue = static obj => (({model.TypeFullyQualified})obj).{prop.PropertyName}");
+            if (prop.IsFallback)
+                sb.AppendLine("            IsFallback = true,");
+            if (prop.GetterExpression != null)
+                sb.AppendLine($"            GetValue = static obj => {prop.GetterExpression}");
+            else
+            {
+                getterFactory ??= $"CreateGetter_{model.SafeTypeName}_{stableHash}";
+                var property = DeclaredProperty(prop.DeclaringTypeExpression, prop.PropertyName, prop.PropertyTypeFullyQualified);
+                sb.AppendLine($"            GetValue = {getterFactory}({property})");
+            }
             sb.AppendLine("        },");
         }
 
-        sb.AppendLine("    });");
+        var hidden = model.HiddenProperties.AsArray();
+        if (hidden.Length == 0)
+            sb.AppendLine("    }, global::System.Array.Empty<(string, global::System.Type, bool, global::System.Reflection.PropertyInfo)>());");
+        else
+        {
+            sb.AppendLine("    }, new (string, global::System.Type, bool, global::System.Reflection.PropertyInfo)[]");
+            sb.AppendLine("    {");
+            foreach (var p in hidden)
+            {
+                // Look up only the exact declaration. A trimmed setter must never
+                // cause a lookup on the leaf to resolve to an unrelated ancestor getter.
+                var replacement = p.ReplacementExpression ?? "null";
+                sb.AppendLine($"        (\"{p.Name}\", typeof({p.Type}), {(p.DeclaredOnly ? "true" : "false")}, {replacement}),");
+            }
+            sb.AppendLine("    });");
+        }
+        if (getterFactory != null)
+            GenerateAccessorFactory(sb, getterFactory, setter: false);
         sb.AppendLine("}");
 
         context.AddSource(fileName, sb.ToString());
@@ -1152,48 +1275,6 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         context.AddSource(fileName, sb.ToString());
     }
 
-    /// <summary>
-    /// Generates initializer property source for a concrete generic type.
-    /// Similar to GenerateInitializerPropertySource but uses ConcreteGenericTypeModel.
-    /// </summary>
-    private static void GenerateGenericInitializerPropertySource(SourceProductionContext context, ConcreteGenericTypeModel model)
-    {
-        var fileName = $"{model.SafeTypeName}_Generic_InitializerProperties.g.cs";
-        var stableHash = FileNameHelper.GetStableHashCode(model.ConcreteTypeFullyQualified).ToString("x8", CultureInfo.InvariantCulture);
-
-        var sb = new StringBuilder();
-        WriteGeneratedFileHeader(sb);
-        if (model.ExternAlias != null) sb.AppendLine($"extern alias @{model.ExternAlias};");
-        sb.AppendLine("using System;");
-        sb.AppendLine("using TUnit.Core.Discovery;");
-        sb.AppendLine();
-        sb.AppendLine("namespace TUnit.Generated;");
-        sb.AppendLine();
-
-        // Contribute a static field initializer to the shared TUnit_PropertyRegistration partial
-        // instead of a per-type [ModuleInitializer]. All contributions merge into one .cctor.
-        sb.AppendLine("internal static partial class TUnit_PropertyRegistration");
-        sb.AppendLine("{");
-        sb.AppendLine($"    static readonly int _r_{model.SafeTypeName}_Generic_InitProps_{stableHash} = InitializerPropertyRegistry.Register(typeof({model.ConcreteTypeFullyQualified}), new InitializerPropertyInfo[]");
-        sb.AppendLine("    {");
-
-        foreach (var prop in model.InitializerProperties)
-        {
-            sb.AppendLine("        new InitializerPropertyInfo");
-            sb.AppendLine("        {");
-            sb.AppendLine($"            PropertyName = \"{prop.PropertyName}\",");
-            sb.AppendLine($"            PropertyType = typeof({prop.PropertyTypeFullyQualified}),");
-            sb.AppendLine($"            DeclaringType = {prop.DeclaringTypeExpression},");
-            sb.AppendLine($"            GetValue = static obj => (({model.ConcreteTypeFullyQualified})obj).{prop.PropertyName}");
-            sb.AppendLine("        },");
-        }
-
-        sb.AppendLine("    });");
-        sb.AppendLine("}");
-
-        context.AddSource(fileName, sb.ToString());
-    }
-
     #endregion
 
     #region Helper Methods
@@ -1208,7 +1289,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
     }
 
     // An alias-only base can declare a getter or setter without a name we can emit.
-    private static string DeclaringTypeExpression(Compilation compilation, INamedTypeSymbol target, INamedTypeSymbol owner, int depth, string? alias)
+    private static string DeclaringTypeExpression(Compilation compilation, INamedTypeSymbol target, INamedTypeSymbol owner, int depth, string? alias = null)
         => depth == 0 || (compilation.IsSymbolAccessibleWithin(owner, compilation.Assembly) && CanReferenceType(compilation, owner))
             ? $"typeof({TypeName(owner, target, alias)})"
             : $"typeof({TypeName(target, target, alias)})" + string.Concat(Enumerable.Repeat(".BaseType!", depth));

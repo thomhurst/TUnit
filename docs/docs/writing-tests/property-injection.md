@@ -33,6 +33,10 @@ For tuple arguments, the generator follows up to 50 `System.Tuple` subclass link
 
 ## Async Property Initialization
 
+When a fixture inherits an initializer property, the generator can include getters accessible from generated code. A protected getter on a plain base class can be missed when the derived fixture has its own generated list, even if reflection discovers the getter. Expose a public getter for consistent discovery in both modes.
+
+TUnit can read inherited initializer properties synchronously before setup finishes, even during cleanup after a failed registration. Getters must return promptly and should avoid throwing. Put setup that can fail or needs to wait in `InitializeAsync`.
+
 Properties can implement `IAsyncInitializer` for complex setup scenarios with automatic lifecycle management:
 
 :::warning Discovery Phase vs Execution Phase
