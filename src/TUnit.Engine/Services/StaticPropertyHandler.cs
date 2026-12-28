@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using TUnit.Core;
 using TUnit.Core.Discovery;
 using TUnit.Core.Helpers;
+using TUnit.Core.Logging;
 using TUnit.Core.StaticProperties;
 using TUnit.Core.Tracking;
 using TUnit.Engine.Logging;
@@ -170,27 +171,76 @@ internal sealed class StaticPropertyHandler
     public Task InitializeStaticPropertiesAsync(CancellationToken cancellationToken)
         => InitializeStaticPropertiesAsync(StaticPropertyRegistry.GetRegisteredProperties(), cancellationToken);
 
+    /// <summary>
+    /// Initializes the registered static properties and those that only runtime discovery can find:
+    /// the ones <paramref name="requiredTypes"/> (the selected test classes and their fixtures) need, whose
+    /// failures end the session, and in reflection mode those of any other exported type, whose failures are logged.
+    /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Generated properties use their registered initializers. Runtime discovery preserves the existing reflection fallback for unregistered types.")]
-    internal Task InitializeStaticPropertiesForTypesAsync(IEnumerable<Type> testTypes, CancellationToken cancellationToken)
+    internal async Task InitializeStaticPropertiesForTypesAsync(IEnumerable<Type> requiredTypes, CancellationToken cancellationToken)
     {
-        var properties = StaticPropertyRegistry.GetRegisteredProperties().ToList();
-        var registered = new HashSet<(Type, string)>(properties.Select(p => (p.DeclaringType, p.PropertyName)));
-        var runtimeProperties = testTypes.Distinct().SelectMany(StaticPropertyReflectionInitializer.GetRuntimeInitializers);
-        if (!SourceRegistrar.IsEnabled)
+        var registeredProperties = StaticPropertyRegistry.GetRegisteredProperties().ToArray();
+        var known = new HashSet<(Type, string)>(registeredProperties.Select(p => (p.DeclaringType, p.PropertyName)));
+        var visitedTypes = new HashSet<Type>();
+        var required = new List<StaticPropertyMetadata>();
+        Action<StaticPropertyMetadata> addRequired = property => AddIfUnknown(required, property);
+
+        foreach (var property in registeredProperties)
         {
-            runtimeProperties = runtimeProperties.Concat(StaticPropertyReflectionInitializer.GetAllRuntimeInitializers());
+            StaticPropertyReflectionInitializer.CollectRuntimeInitializers(property.PropertyType, visitedTypes, addRequired);
+            required.Add(property);
         }
 
-        foreach (var property in runtimeProperties)
+        foreach (var type in requiredTypes)
         {
-            if (registered.Add((property.DeclaringType, property.PropertyName)))
+            StaticPropertyReflectionInitializer.CollectRuntimeInitializers(type, visitedTypes, addRequired);
+        }
+
+        await InitializeStaticPropertiesAsync(required, cancellationToken).ConfigureAwait(false);
+
+        if (SourceRegistrar.IsEnabled)
+        {
+            return;
+        }
+
+        // No selected test is known to need these, so one that fails must not stop the run.
+        foreach (var type in StaticPropertyReflectionInitializer.GetScannableTypes((assembly, ex) =>
+            _logger.LogWarning($"Failed to scan assembly {assembly.FullName} for static properties: {ex.Message}")))
+        {
+            var optional = new List<StaticPropertyMetadata>();
+            try
+            {
+                StaticPropertyReflectionInitializer.CollectRuntimeInitializers(type, visitedTypes, property => AddIfUnknown(optional, property));
+            }
+            catch (Exception ex)
+            {
+                await _logger.LogWarningAsync($"Failed to discover static properties of {type.FullName}: {ex.Message}").ConfigureAwait(false);
+            }
+
+            foreach (var property in optional)
+            {
+                try
+                {
+                    await AcquireAsync(property, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    await _logger.LogWarningAsync($"Failed to initialize static property {property.DeclaringType.FullName}.{property.PropertyName}: {ex}").ConfigureAwait(false);
+                }
+            }
+        }
+
+        void AddIfUnknown(List<StaticPropertyMetadata> properties, StaticPropertyMetadata property)
+        {
+            if (known.Add((property.DeclaringType, property.PropertyName)))
             {
                 properties.Add(property);
             }
         }
-
-        return InitializeStaticPropertiesAsync(properties, cancellationToken);
     }
+
+    private ValueTask AcquireAsync(StaticPropertyMetadata property, CancellationToken cancellationToken)
+        => s_sharedInitializations.GetValue(property, static _ => new()).AcquireAsync(this, property, cancellationToken);
 
     internal async Task InitializeStaticPropertiesAsync(IEnumerable<StaticPropertyMetadata> properties, CancellationToken cancellationToken)
     {
@@ -205,8 +255,7 @@ internal sealed class StaticPropertyHandler
         {
             try
             {
-                await s_sharedInitializations.GetValue(property, static _ => new())
-                    .AcquireAsync(this, property, cancellationToken).ConfigureAwait(false);
+                await AcquireAsync(property, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {

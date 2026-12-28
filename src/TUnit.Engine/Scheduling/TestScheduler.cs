@@ -158,13 +158,7 @@ internal sealed class TestScheduler : ITestScheduler
         // Initialize static properties before tests run
         try
         {
-            await _staticPropertyHandler.InitializeStaticPropertiesForTypesAsync(executableTests.Select(test =>
-            {
-                var details = test.Context.TestDetails;
-                return RuntimeFeature.IsDynamicCodeSupported && details.ClassType.IsGenericTypeDefinition && details.ClassGenericArguments.Length > 0
-                    ? details.ClassType.MakeGenericType(details.ClassGenericArguments)
-                    : details.ClassType;
-            }), cancellationToken).ConfigureAwait(false);
+            await _staticPropertyHandler.InitializeStaticPropertiesForTypesAsync(executableTests.SelectMany(GetStaticPropertyOwnerTypes), cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -290,6 +284,53 @@ internal sealed class TestScheduler : ITestScheduler
         catch (Exception ex)
         {
             await _logger.LogDebugAsync($"Could not report test {test.TestId}, which was not started: {ex}").ConfigureAwait(false);
+        }
+    }
+
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2055", Justification = "The definition and its arguments come from a test that already uses the constructed type.")]
+    private static Type GetClosedClassType(TestDetails details)
+    {
+        if (!details.ClassType.IsGenericTypeDefinition || details.ClassGenericArguments.Length == 0)
+        {
+            return details.ClassType;
+        }
+
+#if NET
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return details.ClassType;
+        }
+#endif
+
+        return details.ClassType.MakeGenericType(details.ClassGenericArguments);
+    }
+
+    // The test class and every type whose static data sources the test can depend on: the objects it already
+    // holds, and the declared parameter types, because a deferred source has not created its values yet.
+    private static IEnumerable<Type> GetStaticPropertyOwnerTypes(AbstractExecutableTest test)
+    {
+        var details = test.Context.Metadata.TestDetails;
+        yield return GetClosedClassType(details);
+
+        foreach (var parameter in details.MethodMetadata.Class.Parameters)
+        {
+            yield return parameter.Type;
+        }
+
+        foreach (var parameter in details.MethodMetadata.Parameters)
+        {
+            yield return parameter.Type;
+        }
+
+        if (test.Context.TrackedObjectsIfCreated is { } trackedObjects)
+        {
+            foreach (var objects in trackedObjects.Values)
+            {
+                foreach (var obj in objects)
+                {
+                    yield return obj.GetType();
+                }
+            }
         }
     }
 

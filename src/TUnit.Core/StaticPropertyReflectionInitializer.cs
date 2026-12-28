@@ -49,25 +49,66 @@ public static class StaticPropertyReflectionInitializer
         }
     }
 
-    internal static IEnumerable<StaticPropertyMetadata> GetAllRuntimeInitializers()
+    /// <summary>
+    /// Collects the runtime initializers that <paramref name="type"/> needs, including those of fixtures declared by
+    /// its injected properties. Dependencies come first, so a fixture's statics are set before it is initialized.
+    /// </summary>
+    internal static void CollectRuntimeInitializers(Type type, HashSet<Type> visitedTypes, Action<StaticPropertyMetadata> add)
     {
-        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.IsDynamic && ShouldScanAssembly(a)))
+        if (type.IsInterface || type.ContainsGenericParameters || !visitedTypes.Add(type))
+        {
+            return;
+        }
+
+        var initializers = GetRuntimeInitializers(type).ToArray();
+        foreach (var initializer in initializers)
+        {
+            CollectRuntimeInitializers(initializer.PropertyType, visitedTypes, add);
+        }
+
+        var plan = PropertyInjectionCache.GetOrCreatePlan(type);
+        foreach (var property in plan.SourceGeneratedProperties)
+        {
+            CollectRuntimeInitializers(property.PropertyType, visitedTypes, add);
+        }
+
+        foreach (var (property, _) in plan.ReflectionProperties)
+        {
+            CollectRuntimeInitializers(property.PropertyType, visitedTypes, add);
+        }
+
+        foreach (var initializer in initializers)
+        {
+            add(initializer);
+        }
+    }
+
+    // Opportunistic discovery: an assembly that cannot be scanned is reported and skipped.
+    internal static IEnumerable<Type> GetScannableTypes(Action<Assembly, Exception> onScanFailed)
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
             Type[] types;
             try
             {
+                if (assembly.IsDynamic || !ShouldScanAssembly(assembly))
+                {
+                    continue;
+                }
+
                 types = assembly.GetExportedTypes();
             }
-            catch (ReflectionTypeLoadException)
+            catch (Exception ex)
             {
+                onScanFailed(assembly, ex);
                 continue;
             }
 
-            foreach (var type in types.Where(t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false }))
+            foreach (var type in types)
             {
-                foreach (var initializer in GetRuntimeInitializers(type))
+                if (type is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false })
                 {
-                    yield return initializer;
+                    yield return type;
                 }
             }
         }
