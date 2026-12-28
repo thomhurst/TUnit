@@ -5309,10 +5309,13 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         });
     }
 
-    private static ImmutableArray<string> GetInjectedProviders(ISymbol? target, bool includeClosedDeclarations = true)
+    private static ImmutableArray<string> GetInjectedProviders(ISymbol? target)
+        => GetInjectedTypes(target).SelectMany(static type => InheritedProviderDependencies(type, testFixture: false)).ToImmutableArray();
+
+    private static ImmutableArray<INamedTypeSymbol> GetInjectedTypes(ISymbol? target)
     {
-        if (target == null) return ImmutableArray<string>.Empty;
-        ImmutableArray<string>.Builder? dependencies = null;
+        if (target == null) return ImmutableArray<INamedTypeSymbol>.Empty;
+        ImmutableArray<INamedTypeSymbol>.Builder? types = null;
         var useTarget = false;
         foreach (var attribute in target.GetAttributes())
         {
@@ -5344,12 +5347,12 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 foreach (var constructor in fixture.InstanceConstructors)
                     foreach (var argument in constructor.Parameters) Add(argument.Type);
         }
-        return dependencies?.ToImmutable() ?? ImmutableArray<string>.Empty;
+        return types?.ToImmutable() ?? ImmutableArray<INamedTypeSymbol>.Empty;
 
         void Add(ITypeSymbol? symbol)
         {
             if (symbol is INamedTypeSymbol type && (type.IsGenericType || type.BaseType?.SpecialType == SpecialType.None))
-                (dependencies ??= ImmutableArray.CreateBuilder<string>()).AddRange(InheritedProviderDependencies(type, testFixture: false, includeClosedDeclarations));
+                (types ??= ImmutableArray.CreateBuilder<INamedTypeSymbol>()).Add(type);
         }
     }
 
@@ -5377,15 +5380,44 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
     }
 
-    private static IEnumerable<string> InheritedProviderDependencies(INamedTypeSymbol fixture, bool testFixture, bool includeClosedDeclarations = true)
+    private static IEnumerable<string> InheritedProviderDependencies(INamedTypeSymbol fixture, bool testFixture)
     {
-        // The syntax pass sees T in Holder<T>. Revisit the substituted declarations
-        // once, without following an expanding chain such as Holder<Holder<T>>.
-        if (includeClosedDeclarations)
-            foreach (var target in ClosedInjectionTargets(fixture))
-                foreach (var dependency in GetInjectedProviders(target, includeClosedDeclarations: false))
-                    yield return dependency;
+        if (!fixture.IsGenericType && fixture.BaseType?.SpecialType != SpecialType.None) yield break;
 
+        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var pending = new Stack<(INamedTypeSymbol Type, ImmutableStack<INamedTypeSymbol> Path)>();
+        pending.Push((fixture, ImmutableStack<INamedTypeSymbol>.Empty));
+        while (pending.Count > 0)
+        {
+            var (current, path) = pending.Pop();
+            if (seen.Contains(current)) continue;
+
+            // Holder<Holder<T>> can shrink to Holder<T>. Stop the reverse expansion
+            // only on this path, so a separate branch can still visit the closed type.
+            var ancestor = path.FirstOrDefault(t => SymbolEqualityComparer.Default.Equals(t.OriginalDefinition, current.OriginalDefinition));
+            if (ancestor != null && Nesting(current) > Nesting(ancestor)) continue;
+            seen.Add(current);
+            foreach (var dependency in ProviderDependencies(current, testFixture && SymbolEqualityComparer.Default.Equals(current, fixture)))
+                yield return dependency;
+
+            var next = path.Push(current);
+            foreach (var target in ClosedInjectionTargets(current))
+                foreach (var child in GetInjectedTypes(target))
+                    pending.Push((child, next));
+        }
+
+        static int Nesting(ITypeSymbol symbol)
+        {
+            if (symbol is IArrayTypeSymbol array) return 1 + Nesting(array.ElementType);
+            if (symbol is not INamedTypeSymbol { IsGenericType: true } named) return 0;
+            var depth = named.ContainingType is { } outer ? Nesting(outer) : 0;
+            foreach (var argument in named.TypeArguments) depth = Math.Max(depth, Nesting(argument));
+            return 1 + depth;
+        }
+    }
+
+    private static IEnumerable<string> ProviderDependencies(INamedTypeSymbol fixture, bool testFixture)
+    {
         // Injection metadata names the declaring property, but a name-only source can bind to a
         // provider on the concrete fixture. TestEntry already preserves public methods and properties.
         for (var owner = fixture.BaseType; owner is { SpecialType: SpecialType.None }; owner = owner.BaseType)

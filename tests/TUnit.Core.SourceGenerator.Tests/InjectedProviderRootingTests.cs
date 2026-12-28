@@ -7,6 +7,54 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task NestedClosedFixturesKeepDistinctProvidersAndStopAtRecursiveInjections()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Deep : Base { private new static int Rows() => 2; }
+            public class Left : Base { private new static int Rows() => 3; }
+            public class Right : Base { private new static int Rows() => 4; }
+            public class Cyclic : Base { private new static int Rows() => 5; }
+            public class Expanding : Base { private new static int Rows() => 6; }
+            public class Unused : Base { private new static int Rows() => 7; }
+            public class Holder<T> { [ClassDataSource] public T Child { get; set; } }
+            public class Pair<T, U, V>
+            {
+                [ClassDataSource] public Holder<T> First { get; set; }
+                [ClassDataSource] public Holder<U> Second { get; set; }
+                public V Other { get; set; }
+            }
+            public class Cycle<T> { [ClassDataSource] public Link<T> Next { get; set; } }
+            public class Link<T> : Holder<T> { [ClassDataSource] public Cycle<T> Back { get; set; } }
+            public class Growing<T> : Holder<T> { [ClassDataSource] public Growing<Holder<T>> Next { get; set; } }
+            public class Tests
+            {
+                [ClassDataSource] public Holder<Holder<Holder<Deep>>> First { get; set; }
+                [ClassDataSource] public Pair<Left, Right, Unused> Second { get; set; }
+                [ClassDataSource] public Cycle<Cyclic> Third { get; set; }
+                [ClassDataSource] public Growing<Expanding> Fourth { get; set; }
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+
+        await Assert.That(diagnostics.Where(d => d.Id == "CS8785")).IsEmpty();
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        foreach (var type in new[] { "Deep", "Left", "Right", "Cyclic", "Expanding" })
+            await Assert.That(generated).Contains($"DynamicDependency(\"Rows\", \"{type}\", \"Consumer\")");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"Unused\"");
+    }
+
+    [Test]
     public async Task ClosedGenericInjectionUsesTheSubstitutedFixtureTypes()
     {
         const string source = """
