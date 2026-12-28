@@ -239,9 +239,9 @@ internal static class MockWrapperTypeBuilder
         => member.ExplicitInterfaceName is null
             && (member.IsProperty || member.IsIndexer
                 ? model.Properties.Any(other => other.ExplicitInterfaceName is not null
+                    && !other.IsStaticAbstract
                     && other.IsIndexer == member.IsIndexer
-                    && other.Name == member.Name
-                    && other.ReturnType == member.ReturnType)
+                    && other.Name == member.Name)
                 : model.Methods.Any(other => other.ExplicitInterfaceName is not null
                     && !other.IsStaticAbstract
                     && other.Name == member.Name

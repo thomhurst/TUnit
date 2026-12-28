@@ -278,6 +278,26 @@ public class Issue8217Tests : SnapshotTestBase
     }
 
     [Test]
+    [Arguments("string Tag { get; }", "int Tag { get; set; }", "int Tag { get; }")]
+    [Arguments("string this[int i] { get; }", "int this[int i] { get; set; }", "int this[int i] { get; }")]
+    [Arguments("T Echo<T>(T x)", "U Echo<U>(U x)", "V Echo<V>(V x)")]
+    [Arguments("static abstract string Get()", "static abstract string Get()", "static abstract int Get()")]
+    [Arguments("static abstract string Tag { get; }", "static abstract string Tag { get; set; }", "static abstract int Tag { get; }")]
+    [Arguments("static abstract event System.Action E", "static abstract event System.Action E", "static abstract event System.EventHandler E")]
+    public void Inherited_Colliding_Slots_Are_All_Implemented(string first, string second, string third)
+    {
+        static string Declare(string name, string member) => $"public interface {name} {{ {member}{(member.EndsWith('}') ? "" : ";")} }}";
+
+        AssertMockCodeCompiles($"""
+            [assembly: TUnit.Mocks.GenerateMock(typeof(IAll))]
+            {Declare("IFirst", first)}
+            {Declare("ISecond", second)}
+            {Declare("IThird", third)}
+            public interface IAll : IFirst, ISecond, IThird;
+            """);
+    }
+
+    [Test]
     public async Task Extern_Aliased_Copy_Does_Not_Hide_The_Framework_Attribute()
     {
         var reference = CreateExternalAssemblyReference(ExternalContract.Replace("ACCESSIBILITY", "public")).WithAliases(["LibAlias"]);

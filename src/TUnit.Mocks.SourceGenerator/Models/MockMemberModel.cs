@@ -27,13 +27,26 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
     /// </summary>
     public bool IsInitOnly { get; init; }
     /// <summary>
-    /// Whether this member is an explicit interface implementation that reuses another member's
-    /// ids rather than owning its own. Emitted when two slots share a signature but cannot share
-    /// one implementation (clashing <c>set</c>/<c>init</c> accessor kinds, #6829): both dispatch on
-    /// one logical member, so the alias must not also claim the setup and verification surface —
-    /// that member already generates it, and a second copy would be a duplicate overload (CS0111).
+    /// Whether this member is an explicit interface implementation beside another member that owns
+    /// the setup and verification surface. Emitted when two slots share a signature but cannot share
+    /// one implementation (for example clashing <c>set</c>/<c>init</c> accessor kinds, #6829): both
+    /// dispatch on one logical member, and a second copy of the surface would be a duplicate overload
+    /// (CS0111). A static abstract slot that differs only by return type has its own ids, but no
+    /// surface either.
     /// </summary>
     public bool IsSharedSlotAlias { get; init; }
+    /// <summary>
+    /// For methods: name, arity and parameter types, without type parameter names and nullability —
+    /// what C# compares to match an implementation to an interface method.
+    /// </summary>
+    public string MethodKey { get; init; } = "";
+    /// <summary><see cref="MethodKey"/> plus the return type. Methods with the same key share an id.</summary>
+    public string FullMethodKey { get; init; } = "";
+    /// <summary>
+    /// For indexers: prefix of the generated <c>Item</c> and <c>SetItem</c> setup methods, set where an
+    /// additional interface's indexer would clash with one of the primary type.
+    /// </summary>
+    public string IndexerSurfacePrefix { get; init; } = "";
     public int SetterMemberId { get; init; }
     public bool IsIndexer { get; init; }
     public bool IsGenericMethod { get; init; }
@@ -196,6 +209,9 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             && HasSetter == other.HasSetter
             && IsInitOnly == other.IsInitOnly
             && IsSharedSlotAlias == other.IsSharedSlotAlias
+            && MethodKey == other.MethodKey
+            && FullMethodKey == other.FullMethodKey
+            && IndexerSurfacePrefix == other.IndexerSurfacePrefix
             && SetterMemberId == other.SetterMemberId
             && IsIndexer == other.IsIndexer
             && IsGenericMethod == other.IsGenericMethod

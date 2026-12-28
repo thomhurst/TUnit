@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using TUnit.Mocks.SourceGenerator.Builders;
@@ -36,6 +35,7 @@ internal static class SecondarySurfaceFactory
         public readonly HashSet<string> PrimaryMethodSignatures = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryMethodNameParams = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryPropertySignatures = new(System.StringComparer.Ordinal);
+        public readonly HashSet<string> PrimaryIndexerParams = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryNames = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryEventNames = new(System.StringComparer.Ordinal);
     }
@@ -46,22 +46,28 @@ internal static class SecondarySurfaceFactory
 
         foreach (var m in union.Methods)
         {
-            var key = GetMethodSignatureKey(GetMethodNameParamsKey(m), m);
-            if (!context.UnionMethods.ContainsKey(key)) context.UnionMethods.Add(key, m);
+            if (!context.UnionMethods.ContainsKey(m.FullMethodKey)) context.UnionMethods.Add(m.FullMethodKey, m);
         }
         foreach (var p in union.Properties)
         {
             var key = GetPropertySignatureKey(p);
-            if (!context.UnionProperties.ContainsKey(key)) context.UnionProperties.Add(key, p);
+            if (!context.UnionProperties.TryGetValue(key, out var first))
+            {
+                context.UnionProperties.Add(key, p);
+            }
+            else if (!first.HasSetter && p.HasSetter)
+            {
+                // Slots with one signature share ids, but only this one declares the setter.
+                context.UnionProperties[key] = first with { HasSetter = true, SetterMemberId = p.SetterMemberId };
+            }
         }
 
         // The primary's configurable surface, as the members builder filters it.
         foreach (var m in primary.Methods)
         {
             if (m.ExplicitInterfaceName is not null && !m.IsStaticAbstract) continue;
-            var nameParams = GetMethodNameParamsKey(m);
-            context.PrimaryMethodNameParams.Add(nameParams);
-            context.PrimaryMethodSignatures.Add(GetMethodSignatureKey(nameParams, m));
+            context.PrimaryMethodNameParams.Add(m.MethodKey);
+            context.PrimaryMethodSignatures.Add(m.FullMethodKey);
             context.PrimaryNames.Add(m.Name);
         }
         foreach (var p in primary.Properties)
@@ -72,6 +78,7 @@ internal static class SecondarySurfaceFactory
             // decisions only consider names the builder actually exposes as extensions.
             context.PrimaryPropertySignatures.Add(GetPropertySignatureKey(p));
             if (p.IsConfigurableSurfaceProperty) context.PrimaryNames.Add(p.Name);
+            if (p.IsIndexer) context.PrimaryIndexerParams.Add(GetIndexerParamsKey(p));
         }
         foreach (var e in primary.Events)
         {
@@ -115,7 +122,7 @@ internal static class SecondarySurfaceFactory
 
         foreach (var m in standalone.Methods)
         {
-            if (context.UnionMethods.TryGetValue(GetMethodSignatureKey(GetMethodNameParamsKey(m), m), out var um))
+            if (context.UnionMethods.TryGetValue(m.FullMethodKey, out var um))
             {
                 map[m.MemberId] = um.MemberId;
             }
@@ -154,11 +161,10 @@ internal static class SecondarySurfaceFactory
             // Static abstracts have no bridge on the multi path; explicit members are
             // interface-internal shims — both excluded, same as the single-type surface.
             if (m.IsStaticAbstract || m.ExplicitInterfaceName is not null) continue;
-            var nameParams = GetMethodNameParamsKey(m);
-            if (context.PrimaryMethodSignatures.Contains(GetMethodSignatureKey(nameParams, m))) continue;
+            if (context.PrimaryMethodSignatures.Contains(m.FullMethodKey)) continue;
             // Rename changes the extension's Name only; MemberId stays the standalone ordinal and
             // ComputeMemberIdMap correlates by the ORIGINAL signature key, so the map is unaffected.
-            methods.Add(context.PrimaryMethodNameParams.Contains(nameParams)
+            methods.Add(context.PrimaryMethodNameParams.Contains(m.MethodKey)
                 ? m with { Name = $"{shortName}_{m.Name}" } // same name+params, different return — would be ambiguous
                 : m);
         }
@@ -168,7 +174,14 @@ internal static class SecondarySurfaceFactory
         {
             if (p.IsStaticAbstract || p.ExplicitInterfaceName is not null) continue;
             if (context.PrimaryPropertySignatures.Contains(GetPropertySignatureKey(p))) continue;
-            properties.Add(!p.IsIndexer && context.PrimaryNames.Contains(p.Name)
+            if (p.IsIndexer)
+            {
+                properties.Add(context.PrimaryIndexerParams.Contains(GetIndexerParamsKey(p))
+                    ? p with { IndexerSurfacePrefix = $"{shortName}_" }
+                    : p);
+                continue;
+            }
+            properties.Add(context.PrimaryNames.Contains(p.Name)
                 ? p with { Name = $"{shortName}_{p.Name}" }
                 : p);
         }
@@ -210,33 +223,17 @@ internal static class SecondarySurfaceFactory
         };
     }
 
-    private static string GetMethodNameParamsKey(MockMemberModel m)
-    {
-        var sb = new System.Text.StringBuilder(m.Name).Append('`').Append(m.TypeParameters.Length.ToString(CultureInfo.InvariantCulture)).Append('(');
-        for (int i = 0; i < m.Parameters.Length; i++)
-        {
-            if (i > 0) sb.Append(',');
-            var p = m.Parameters[i];
-            sb.Append(p.Direction).Append(':').Append(p.FullyQualifiedType);
-        }
-        return sb.Append(')').ToString();
-    }
-
-    private static string GetMethodSignatureKey(string nameParamsKey, MockMemberModel m)
-        => $"{nameParamsKey}:{m.ReturnType}";
-
     private static string GetPropertySignatureKey(MockMemberModel p)
+        => $"{(p.IsIndexer ? GetIndexerParamsKey(p) : p.Name)}:{p.ReturnType}";
+
+    internal static string GetIndexerParamsKey(MockMemberModel p)
     {
-        if (!p.IsIndexer)
-        {
-            return $"{p.Name}:{p.ReturnType}";
-        }
         var sb = new System.Text.StringBuilder("this[");
         for (int i = 0; i < p.Parameters.Length; i++)
         {
             if (i > 0) sb.Append(',');
             sb.Append(p.Parameters[i].FullyQualifiedType);
         }
-        return sb.Append("]:").Append(p.ReturnType).ToString();
+        return sb.Append(']').ToString();
     }
 }
