@@ -138,4 +138,18 @@ public abstract class NullableNumericStringArgumentsBase
     }
 #pragma warning restore TUnit0001
 }
+
+// The parameter type is only known in the consuming project, which has to convert its strings.
+public abstract class GenericStringArgumentsBase<T>
+{
+    [Test]
+    [Arguments("42")]
+    public void FromString(T value)
+    {
+        if (value?.ToString() != "42")
+        {
+            throw new InvalidOperationException($"Expected 42 but got {value}");
+        }
+    }
+}
 #endif

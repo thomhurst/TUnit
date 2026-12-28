@@ -133,6 +133,64 @@ public class AotConverterScanTests
         await Assert.That(generated).DoesNotContain("GenericMethod.Parse(");
         await Assert.That(generated).DoesNotContain("global::Box<");
     }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task GeneratesConversionsForClosedInheritedTestParameters(bool useMetadataReference)
+    {
+        const string librarySource = """
+            using TUnit.Core;
+            public abstract class Base<T>
+            {
+                [Test, Arguments("42")]
+                public void Scalar(T value) { }
+            }
+            public abstract class ArrayBase<TItem> : Base<TItem[]>;
+            """;
+        const string source = """
+            using System;
+            using TUnit.Core;
+            public readonly struct First : IParsable<First>
+            {
+                public static First Parse(string s, IFormatProvider? provider) => default;
+                public static bool TryParse(string? s, IFormatProvider? provider, out First result) { result = default; return true; }
+            }
+            public readonly struct Second : IParsable<Second>
+            {
+                public static Second Parse(string s, IFormatProvider? provider) => default;
+                public static bool TryParse(string? s, IFormatProvider? provider, out Second result) { result = default; return true; }
+            }
+            public readonly struct NotInherited : IParsable<NotInherited>
+            {
+                public static NotInherited Parse(string s, IFormatProvider? provider) => default;
+                public static bool TryParse(string? s, IFormatProvider? provider, out NotInherited result) { result = default; return true; }
+            }
+            [InheritsTests] public class FirstTests : Base<First?>;
+            [InheritsTests] public class SecondTests : ArrayBase<Second>;
+            [InheritsTests] public class IntTests : Base<int>;
+            [InheritsTests] public class OpenTests<T> : Base<T>;
+            public class NotInheritedTests : Base<NotInherited>;
+            """;
+        var library = CSharpCompilation.Create("InheritedLibrary",
+            [CSharpSyntaxTree.ParseText(librarySource, new CSharpParseOptions(LanguageVersion.Preview))], ReferencesHelper.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        MetadataReference reference = library.ToMetadataReference();
+        if (useMetadataReference)
+        {
+            using var assembly = new MemoryStream();
+            await Assert.That(library.Emit(assembly).Success).IsTrue();
+            reference = MetadataReference.CreateFromImage(assembly.ToArray());
+        }
+
+        var generated = await GenerateTypeConverters(source, reference);
+
+        await Assert.That(generated).Contains("global::First converted = global::First.Parse(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);");
+        await Assert.That(generated).Contains("global::Second converted = global::Second.Parse(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);");
+        // Primitives convert without a converter.
+        await Assert.That(generated).DoesNotContain(" int.Parse(");
+        await Assert.That(generated).DoesNotContain("NotInherited");
+    }
 #endif
 
     [Test]
@@ -315,11 +373,11 @@ public class AotConverterScanTests
     }
 #endif
 
-    private static async Task<string> GenerateTypeConverters(string source)
+    private static async Task<string> GenerateTypeConverters(string source, params MetadataReference[] references)
     {
         var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
         var compilation = CSharpCompilation.Create("TypeConverters",
-            [CSharpSyntaxTree.ParseText(source, parseOptions)], ReferencesHelper.References,
+            [CSharpSyntaxTree.ParseText(source, parseOptions)], [..ReferencesHelper.References, ..references],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
             [new AotConverterGenerator().AsSourceGenerator()], parseOptions: parseOptions);

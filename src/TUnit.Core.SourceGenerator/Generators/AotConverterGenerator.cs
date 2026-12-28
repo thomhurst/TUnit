@@ -22,6 +22,7 @@ public class AotConverterGenerator : IIncrementalGenerator
     // DynamicTestBuilderAttribute are not matched, consistent with DynamicTestsGenerator, which also matches
     // this exact name, so such methods are never source-generated tests and need no converters.
     private const string TestAttributeMetadataName = "TUnit.Core.TestAttribute";
+    private const string InheritsTestsAttributeMetadataName = "TUnit.Core.InheritsTestsAttribute";
     private const string DynamicTestBuilderAttributeMetadataName = "TUnit.Core.DynamicTestBuilderAttribute";
 
     // Per-compilation caches. Many tests share parameter types (and BCL types such as string), and
@@ -47,9 +48,17 @@ public class AotConverterGenerator : IIncrementalGenerator
                 transform: static (ctx, ct) => GetTestMethodConversions(ctx, ct))
             .Collect();
 
+        var inheritedTests = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                InheritsTestsAttributeMetadataName,
+                predicate: static (node, _) => node is ClassDeclarationSyntax,
+                transform: static (ctx, ct) => GetInheritedTestConversions(ctx, ct))
+            .Collect();
+
         var allTypes = testMethods
             .Combine(dynamicTestBuilders)
-            .Select(static (pair, _) => MergeConversions(pair.Left, pair.Right))
+            .Combine(inheritedTests)
+            .Select(static (data, _) => MergeConversions(data.Left.Left.AddRange(data.Left.Right).AddRange(data.Right)))
             .Combine(enabledProvider)
             .WithTrackingName(ParseAotConverter);
 
@@ -97,13 +106,7 @@ public class AotConverterGenerator : IIncrementalGenerator
             // Types used by the test method's parameters and data source attributes.
             var methodTypes = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
             var orderedMethodTypes = new List<ITypeSymbol>();
-            foreach (var parameter in methodSymbol.Parameters)
-            {
-                AddType(parameter.Type, methodTypes, orderedMethodTypes);
-                ScanAttributesForTypes(parameter.GetAttributes(), methodTypes, orderedMethodTypes, methodSymbol.ContainingType, compilation, caches);
-            }
-
-            ScanAttributesForTypes(methodSymbol.GetAttributes(), methodTypes, orderedMethodTypes, methodSymbol.ContainingType, compilation, caches);
+            ScanTestMethod(methodSymbol, methodTypes, orderedMethodTypes, compilation, caches);
 
             var classConversions = methodSymbol.ContainingType is { } containingType
                 ? caches.GetClassConversions(containingType, cancellationToken)
@@ -128,15 +131,67 @@ public class AotConverterGenerator : IIncrementalGenerator
         }
     }
 
-    private static EquatableArray<ConversionMetadata> MergeConversions(
-        ImmutableArray<TestMethodConversions?> testMethods,
-        ImmutableArray<TestMethodConversions?> dynamicTestBuilders)
+    // An inherited test can come from another assembly, and its parameter types can depend on the type
+    // arguments of a generic base class, so scan it as a member of the closed base type.
+    private static TestMethodConversions? GetInheritedTestConversions(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
+    {
+        if (context.TargetSymbol is not INamedTypeSymbol { IsAbstract: false } classSymbol)
+        {
+            return null;
+        }
+
+        try
+        {
+            var compilation = context.SemanticModel.Compilation;
+            var caches = Caches.GetValue(compilation, static c => new CompilationCaches(c));
+
+            var types = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+            var orderedTypes = new List<ITypeSymbol>();
+            for (var baseType = classSymbol.BaseType; baseType is not null; baseType = baseType.BaseType)
+            {
+                foreach (var method in baseType.GetMembers().OfType<IMethodSymbol>())
+                {
+                    if (method.GetAttributes().Any(static attribute => attribute.IsTestAttribute()))
+                    {
+                        ScanTestMethod(method, types, orderedTypes, compilation, caches);
+                    }
+                }
+            }
+
+            var classConversions = caches.GetClassConversions(classSymbol, cancellationToken);
+
+            return new TestMethodConversions(
+                classConversions?.TreeIndex ?? -1,
+                classConversions?.Position ?? -1,
+                classConversions?.Conversions ?? EquatableArray<ConversionEntry>.Empty,
+                caches.GetTreeIndex(context.TargetNode.SyntaxTree),
+                context.TargetNode.SpanStart,
+                caches.GetConversions(orderedTypes, cancellationToken));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new InvalidOperationException($"Error in AotConverterGenerator.GetInheritedTestConversions for {classSymbol.ToDisplayString()}: {ex.GetType().Name}: {ex.Message}", ex);
+        }
+    }
+
+    private static void ScanTestMethod(IMethodSymbol method, HashSet<ITypeSymbol> typesToScan, List<ITypeSymbol> orderedTypes, Compilation compilation, CompilationCaches caches)
+    {
+        foreach (var parameter in method.Parameters)
+        {
+            AddType(parameter.Type, typesToScan, orderedTypes);
+            ScanAttributesForTypes(parameter.GetAttributes(), typesToScan, orderedTypes, method.ContainingType, compilation, caches);
+        }
+
+        ScanAttributesForTypes(method.GetAttributes(), typesToScan, orderedTypes, method.ContainingType, compilation, caches);
+    }
+
+    private static EquatableArray<ConversionMetadata> MergeConversions(ImmutableArray<TestMethodConversions?> testMethods)
     {
         // Rebuild the declaration order of a full syntax walk (a test class is scanned at its first
         // declaration, a test method at its own position) so converter numbering stays stable.
         var entries = new List<(int TreeIndex, int Position, EquatableArray<ConversionEntry> Conversions)>();
 
-        foreach (var method in testMethods.Concat(dynamicTestBuilders))
+        foreach (var method in testMethods)
         {
             if (method is null)
             {
