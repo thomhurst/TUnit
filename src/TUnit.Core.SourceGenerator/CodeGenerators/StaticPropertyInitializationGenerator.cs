@@ -528,6 +528,7 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
         writer.AppendLine("if (value != null)");
         writer.AppendLine("{");
         writer.Indent();
+        writer.AppendLine($"value = global::TUnit.Core.Helpers.CastHelper.Cast<{propertyData.Property.GloballyQualifiedType}>(value);");
         writer.AppendLine($"{typeName}.{IdentifierHelper.Escape(propertyName)} = ({propertyData.Property.GloballyQualifiedType})value;");
         writer.Unindent();
         writer.AppendLine("}");

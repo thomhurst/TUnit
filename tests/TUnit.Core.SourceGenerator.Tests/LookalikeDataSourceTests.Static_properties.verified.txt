@@ -64,6 +64,7 @@ namespace TUnit.Core.Generated
             // Set the property value if we got one
             if (value != null)
             {
+                value = global::TUnit.Core.Helpers.CastHelper.Cast<string>(value);
                 global::TUnit.TestProject.LookalikeDataSourceTests.Value = (string)value;
             }
             return value;
@@ -121,6 +122,7 @@ namespace TUnit.Core.Generated
             // Set the property value if we got one
             if (value != null)
             {
+                value = global::TUnit.Core.Helpers.CastHelper.Cast<string>(value);
                 global::TUnit.TestProject.LookalikeDataSourceTests.OtherValue = (string)value;
             }
             return value;
@@ -178,6 +180,7 @@ namespace TUnit.Core.Generated
             // Set the property value if we got one
             if (value != null)
             {
+                value = global::TUnit.Core.Helpers.CastHelper.Cast<string>(value);
                 global::TUnit.TestProject.LookalikeDataSourceTests.DerivedProperty = (string)value;
             }
             return value;

@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using TUnit.Core.Enums;
+using TUnit.Core.Helpers;
 using TUnit.Core.PropertyInjection;
 using TUnit.Core.StaticProperties;
 
@@ -353,6 +354,9 @@ public static class StaticPropertyReflectionInitializer
 
                 // Resolve any async values
                 value = await ResolveValue(value);
+
+                // Apply the same conversions (implicit operators, for example) as per-test injection
+                value = CastHelper.CastIfNeeded(property.PropertyType, value);
 
                 // Set the property value
                 property.SetValue(null, value);
