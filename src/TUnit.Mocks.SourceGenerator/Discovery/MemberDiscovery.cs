@@ -32,7 +32,11 @@ internal static class MemberDiscovery
         public readonly List<MockMemberModel> Properties = new();
         public readonly List<MockEventModel> Events = new();
         public readonly Dictionary<string, (int Index, ITypeSymbol? ReturnType)> SeenMethods = new();
-        public readonly HashSet<string> SeenFullMethods = new();
+        /// <summary>
+        /// Index of the method with this exact signature: <see cref="NonMockableEntry"/>'s when the mock
+        /// cannot override it, null when a mocked method hides it with a different return type.
+        /// </summary>
+        public readonly Dictionary<string, int?> SeenFullMethods = new();
         public readonly Dictionary<string, int?> SeenProperties = new();
         public readonly HashSet<string> SeenEvents = new();
         /// <summary>
@@ -151,55 +155,45 @@ internal static class MemberDiscovery
         var annotationsDiffer = !attributes.Equals(GetTypeParameterAttributes(methods[index]));
 
         // Class-primary mocks have no wrapper, so they need the slot only for differing annotations.
-        if (primaryClassSymbol is not null && !(annotationsDiffer && CanMoveBody(methods[index]))) return;
+        if (primaryClassSymbol is not null && !(annotationsDiffer && AnswersOnlyThroughEngine(methods[index]))) return;
 
         RecordAdditionalWrapperInterface(methods, index, interfaceFqn, slotHasGetter: true, slotHasSetter: true,
             slotTypeParameterAttributes: attributes);
-
-        if (annotationsDiffer)
-        {
-            MoveBody(methods, index);
-        }
     }
 
     private static EquatableArray<string> GetTypeParameterAttributes(MockMemberModel method)
         => new(method.TypeParameters.Select(tp => tp.DynamicallyAccessedMembersAttribute).ToImmutableArray());
 
     /// <summary>
-    /// Whether the method's body can live in a method without annotations. An override of a virtual class
-    /// method cannot: it falls back to the base implementation, which requires them.
+    /// Whether the generated body never runs code that relies on the type parameter annotations. An
+    /// override of a virtual class method can: it falls back to the base implementation.
     /// </summary>
-    private static bool CanMoveBody(MockMemberModel method)
-        => method.ExplicitInterfaceName is null
-            && (method.DeclaringInterfaceName is not null || method.IsAbstractMember);
-
-    private static string MoveBody(List<MockMemberModel> methods, int index)
-    {
-        var method = methods[index];
-        var name = $"__{method.Name}_Unannotated_{method.MemberId.ToString(CultureInfo.InvariantCulture)}";
-        methods[index] = method with { UnannotatedBodyName = name };
-        return name;
-    }
+    private static bool AnswersOnlyThroughEngine(MockMemberModel method)
+        => method.DeclaringInterfaceName is not null || method.IsAbstractMember;
 
     /// <summary>
-    /// Where an explicit implementation that delegates to the method at <paramref name="index"/> has to
-    /// call instead, because that method's annotations demand more than its own do; otherwise null.
+    /// The attribute an explicit implementation needs to delegate to <paramref name="target"/> when that
+    /// method's annotations demand more than its own. Suppressing IL2091 is safe because the target only
+    /// dispatches through the engine, which never reflects over the type argument. Its return type can
+    /// require the annotations, so no unannotated method could hold the shared body instead.
     /// </summary>
-    private static string? GetUnannotatedDelegationTarget(List<MockMemberModel> methods, int index, MockMemberModel explicitMethod)
+    private static string GetTrimWarningSuppression(MockMemberModel target, MockMemberModel explicitMethod, Compilation compilation)
     {
-        var target = methods[index];
-        if (!CanMoveBody(target)) return null;
+        if (!AnswersOnlyThroughEngine(target)) return "";
 
         for (var i = 0; i < target.TypeParameters.Length; i++)
         {
             var required = target.TypeParameters[i].DynamicallyAccessedMembersAttribute;
             if (required.Length > 0 && required != explicitMethod.TypeParameters[i].DynamicallyAccessedMembersAttribute)
             {
-                return MoveBody(methods, index);
+                return compilation.CanNameType("System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute")
+                    ? "[global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2091\", "
+                        + "Justification = \"The mock never reflects over the type argument.\")]"
+                    : "";
             }
         }
 
-        return null;
+        return "";
     }
 
     /// <summary>Event counterpart of <see cref="RecordAdditionalWrapperInterface"/>. Locates the
@@ -320,47 +314,54 @@ internal static class MemberDiscovery
                             // Same name+params already seen. Check if return type differs
                             // (e.g. IEnumerable<T>.GetEnumerator vs IEnumerable.GetEnumerator).
                             var fullKey = GetFullMethodKey(method);
-                            if (!state.SeenFullMethods.Add(fullKey))
+                            if (!state.SeenFullMethods.TryAdd(fullKey, state.Methods.Count))
                             {
-                                // Exact signature already seen. Normally a true duplicate — but when
-                                // the prior sighting is a non-mockable class member (NonMockableEntry)
-                                // and we're walking an additional interface, re-implement explicitly
-                                // so the mock intercepts interface dispatch anyway.
-                                if (primaryClassSymbol is null || existing.Index != NonMockableEntry.Index)
+                                // Exact signature already seen. A mocked method that is implicitly
+                                // implemented answers this slot too.
+                                var sameSignature = state.SeenFullMethods[fullKey];
+                                if (sameSignature is >= 0 && state.Methods[sameSignature.Value].ExplicitInterfaceName is null)
                                 {
                                     // Single-interface mocks generate a wrapper that forwards each member
                                     // as an explicit interface impl, which satisfies only the slot it names.
                                     // This duplicate is a distinct slot (base member hidden by `new`, or one
                                     // inherited from multiple interfaces) — record it so the wrapper also
                                     // forwards that slot, else the build fails with CS0535 (#6252).
-                                    if (existing.Index >= 0)
-                                    {
-                                        RecordAdditionalMethodSlot(state.Methods, existing.Index, method, interfaceFqn, primaryClassSymbol, compilation);
-                                    }
+                                    RecordAdditionalMethodSlot(state.Methods, sameSignature.Value, method, interfaceFqn, primaryClassSymbol, compilation);
                                     continue;
                                 }
-                                if (!state.SeenExplicitImpls.Add($"{interfaceFqn}|{fullKey}")) continue;
-                                state.Methods.Add(Tag(CreateMethodModel(method, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, explicitInterfaceCanDelegate: false, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames), ownerTypeIndex));
-                                break;
+
+                                // The class itself answers this slot.
+                                if (sameSignature is null || (sameSignature < 0 && primaryClassSymbol is null)) continue;
+
+                                // What remains is a non-mockable class member, which the mock can only
+                                // intercept explicitly, or an explicit impl, which satisfies no slot but
+                                // its own. Either way this slot needs its own explicit impl.
                             }
+
+                            // The same interface can be reached through several additional interfaces.
+                            if (!state.SeenExplicitImpls.Add($"{interfaceFqn}|{fullKey}")) continue;
 
                             // Signature collision with different return type → explicit interface impl.
                             // Delegation is safe only if the public method's return type implements
-                            // the explicit impl's return type (e.g. IEnumerator<T> : IEnumerator).
+                            // the explicit impl's return type (e.g. IEnumerator<T> : IEnumerator), and
+                            // only if there is a public method to call.
                             var canDelegate = existing.ReturnType is not null
+                                && state.Methods[existing.Index].ExplicitInterfaceName is null
                                 && CanDelegateReturnType(existing.ReturnType, method.ReturnType);
                             var explicitModel = CreateMethodModel(method, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, explicitInterfaceCanDelegate: canDelegate, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames);
                             if (canDelegate)
                             {
-                                explicitModel = explicitModel with { UnannotatedBodyName = GetUnannotatedDelegationTarget(state.Methods, existing.Index, explicitModel) };
+                                explicitModel = explicitModel with { TrimWarningSuppression = GetTrimWarningSuppression(state.Methods[existing.Index], explicitModel, compilation) };
                             }
                             state.Methods.Add(Tag(explicitModel, ownerTypeIndex));
                         }
                         else
                         {
                             var explicitName = RequiresExplicitImpl(primaryClassSymbol, method) ? interfaceFqn : null;
+                            var fullKey = GetFullMethodKey(method);
                             state.SeenMethods[key] = (state.Methods.Count, method.ReturnType);
-                            state.SeenFullMethods.Add(GetFullMethodKey(method));
+                            state.SeenFullMethods[fullKey] = state.Methods.Count;
+                            if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{fullKey}");
                             state.Methods.Add(Tag(CreateMethodModel(method, ref state.MemberIdCounter, explicitName, interfaceFqn, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames), ownerTypeIndex));
                         }
                         break;
@@ -537,8 +538,8 @@ internal static class MemberDiscovery
                 if (member is IMethodSymbol { IsSealed: true } sealedMethod)
                 {
                     var sealedKey = GetMethodKey(sealedMethod);
+                    MarkFullMethodSeen(sealedMethod, sealedKey);
                     seenMethods.TryAdd(sealedKey, NonMockableEntry);
-                    seenFullMethods.Add(GetFullMethodKey(sealedMethod));
                     continue;
                 }
                 if (member is IPropertySymbol { IsSealed: true } sealedProp)
@@ -559,7 +560,7 @@ internal static class MemberDiscovery
                     {
                         var key = GetMethodKey(method);
                         // Seed both seen sets so the interface loop doesn't re-add class members
-                        seenFullMethods.Add(GetFullMethodKey(method));
+                        MarkFullMethodSeen(method, key);
                         // ref / ref readonly returns can't be routed through the mock engine —
                         // treat them as non-mockable so the inherited impl flows through unchanged.
                         if (method.ReturnsByRef || method.ReturnsByRefReadonly)
@@ -571,6 +572,7 @@ internal static class MemberDiscovery
                         {
                             if (seenMethods.ContainsKey(key)) continue;
                             seenMethods[key] = (methods.Count, method.ReturnType);
+                            seenFullMethods[GetFullMethodKey(method)] = methods.Count;
                             methods.Add(CreateMethodModel(method, ref memberIdCounter, null, compilationAssembly: compilationAssembly, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames));
                         }
                         else
@@ -649,6 +651,12 @@ internal static class MemberDiscovery
             }
 
             current = current.BaseType;
+        }
+
+        void MarkFullMethodSeen(IMethodSymbol method, string key)
+        {
+            var hidden = seenMethods.TryGetValue(key, out var hiding) && hiding.Index >= 0;
+            seenFullMethods.TryAdd(GetFullMethodKey(method), hidden ? null : NonMockableEntry.Index);
         }
     }
 

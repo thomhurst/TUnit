@@ -110,7 +110,7 @@ internal static class MethodSymbolExtensions
                 && attribute.AttributeClass.ContainingNamespace?.ToDisplayString() == "System.Diagnostics.CodeAnalysis"
                 && attribute.ConstructorArguments.Length == 1
                 && attribute.ConstructorArguments[0].Value is int memberTypes
-                && CanNameDynamicallyAccessedMembersAttribute(compilation))
+                && compilation.CanNameType("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute"))
             {
                 // Parentheses because All is -1, which cannot follow a cast directly (CS0075).
                 return "[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers("
@@ -121,10 +121,11 @@ internal static class MethodSymbolExtensions
         return "";
     }
 
-    private static bool CanNameDynamicallyAccessedMembersAttribute(Compilation compilation)
+    /// <summary>Whether generated code can refer to the type through <c>global::</c>.</summary>
+    public static bool CanNameType(this Compilation compilation, string metadataName)
     {
         var accessibleCount = 0;
-        foreach (var candidate in compilation.GetTypesByMetadataName("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute"))
+        foreach (var candidate in compilation.GetTypesByMetadataName(metadataName))
         {
             // The compilation's own declaration wins over referenced ones.
             if (SymbolEqualityComparer.Default.Equals(candidate.ContainingAssembly, compilation.Assembly))

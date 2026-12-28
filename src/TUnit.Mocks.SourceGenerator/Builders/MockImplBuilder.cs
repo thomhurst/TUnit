@@ -634,7 +634,8 @@ internal static class MockImplBuilder
                 // Return type is compatible (e.g. IEnumerable.GetEnumerator → IEnumerable<T>.GetEnumerator)
                 // — delegate to the public method.
                 var argPassList = GetArgPassList(method);
-                writer.AppendLine($"{signatureReturnType} {method.ExplicitInterfaceName}.{EscapeIdentifier(method.Name)}{typeParams}({paramList}){constraints} => {method.UnannotatedBodyName ?? EscapeIdentifier(method.Name)}{GetTypeParameterList(method)}({argPassList});");
+                writer.AppendLineIfNotEmpty(method.TrimWarningSuppression);
+                writer.AppendLine($"{signatureReturnType} {method.ExplicitInterfaceName}.{EscapeIdentifier(method.Name)}{typeParams}({paramList}){constraints} => {EscapeIdentifier(method.Name)}{GetTypeParameterList(method)}({argPassList});");
             }
             else
             {
@@ -649,60 +650,34 @@ internal static class MockImplBuilder
 
         using (writer.Block($"public {signatureReturnType} {EscapeIdentifier(method.Name)}{typeParams}({paramList}){constraints}"))
         {
-            GenerateEngineDispatchBodyOrForward(writer, method, model);
-        }
-
-        GenerateUnannotatedBody(writer, method, model);
-    }
-
-    private static void GenerateEngineDispatchBodyOrForward(CodeWriter writer, MockMemberModel method, MockTypeModel model)
-    {
-        if (method.UnannotatedBodyName is null)
-        {
             GenerateEngineDispatchBody(writer, method, model);
         }
-        else
-        {
-            EmitUnannotatedBodyCall(writer, method);
-        }
-    }
 
-    private static void EmitUnannotatedBodyCall(CodeWriter writer, MockMemberModel method)
-        => writer.AppendLine($"{(method.IsVoid && !method.IsAsync ? "" : "return ")}{method.UnannotatedBodyName}{GetTypeParameterList(method)}({GetArgPassList(method)});");
+        GenerateDifferentlyAnnotatedSlots(writer, method, model);
+    }
 
     /// <summary>
-    /// Emits the method named by <see cref="MockMemberModel.UnannotatedBodyName"/> and an explicit
-    /// implementation for each interface slot whose annotations the public method does not match (IL2095).
+    /// Implements each interface slot whose type parameter annotations the shared method does not match
+    /// (IL2095). Every slot gets its own body, because the return type and the auto-mock factory can
+    /// require annotations that each slot declares but no common method would.
     /// </summary>
-    private static void GenerateUnannotatedBody(CodeWriter writer, MockMemberModel method, MockTypeModel model)
+    private static void GenerateDifferentlyAnnotatedSlots(CodeWriter writer, MockMemberModel method, MockTypeModel model)
     {
-        if (method.UnannotatedBodyName is null)
-        {
-            return;
-        }
-
         var signatureReturnType = (method.IsVoid && !method.IsAsync) ? "void" : method.ReturnType;
-        var paramList = GetParameterList(method);
-
-        writer.AppendLine();
-        using (writer.Block($"private {signatureReturnType} {method.UnannotatedBodyName}{GetTypeParameterList(method)}({paramList}){GetConstraintClauses(method)}"))
-        {
-            GenerateEngineDispatchBody(writer, method, model);
-        }
 
         foreach (var slot in method.AdditionalExplicitSlots)
         {
-            var typeParams = GetTypeParameterDeclarationList(WithSlotAnnotations(method, slot));
-            if (typeParams == GetTypeParameterDeclarationList(method))
+            var slotMethod = WithSlotAnnotations(method, slot);
+            if (slotMethod.TypeParameters.Equals(method.TypeParameters))
             {
                 continue;
             }
 
             writer.AppendLine();
             writer.AppendLineIfNotEmpty(method.ObsoleteAttribute);
-            using (writer.Block($"{signatureReturnType} {slot.InterfaceName}.{EscapeIdentifier(method.Name)}{typeParams}({paramList}){GetConstraintClauses(method, forExplicitImplementation: true)}"))
+            using (writer.Block($"{signatureReturnType} {slot.InterfaceName}.{EscapeIdentifier(method.Name)}{GetTypeParameterDeclarationList(slotMethod)}({GetParameterList(method)}){GetConstraintClauses(method, forExplicitImplementation: true)}"))
             {
-                EmitUnannotatedBodyCall(writer, method);
+                GenerateEngineDispatchBody(writer, slotMethod, model);
             }
         }
     }
@@ -730,7 +705,7 @@ internal static class MockImplBuilder
             if (method.IsAbstractMember)
             {
                 // Abstract methods: same as interface methods - dispatch through engine
-                GenerateEngineDispatchBodyOrForward(writer, method, model);
+                GenerateEngineDispatchBody(writer, method, model);
             }
             else
             {
@@ -739,7 +714,7 @@ internal static class MockImplBuilder
             }
         }
 
-        GenerateUnannotatedBody(writer, method, model);
+        GenerateDifferentlyAnnotatedSlots(writer, method, model);
     }
 
     private static void GeneratePartialMethodBody(CodeWriter writer, MockMemberModel method, MockTypeModel model)

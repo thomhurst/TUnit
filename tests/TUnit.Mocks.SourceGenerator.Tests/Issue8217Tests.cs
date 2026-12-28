@@ -143,9 +143,97 @@ public class Issue8217Tests : SnapshotTestBase
         await Assert.That(wrapper).Contains($"T global::IMiddle.Resolve<{methods}>()");
         await Assert.That(wrapper).Contains("T global::IBase.Resolve<T>()");
 
-        // The explicit implementation cannot call the public method, whose T is annotated (IL2091).
-        await Assert.That(impl).Contains("global::IBase.GetAll<T>() => __GetAll_Unannotated_");
+        // GetAll's T is annotated, so calling it from the unannotated slot is IL2091.
+        await Assert.That(impl).Contains("UnconditionalSuppressMessage(\"Trimming\", \"IL2091\"");
+        await Assert.That(impl).Contains("global::IBase.GetAll<T>() => GetAll<T>();");
     }
+
+    [Test]
+    [Arguments("T", "Mock.Of<IAll>()")]
+    [Arguments("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] T", "Mock.Of<IAll>()")]
+    [Arguments("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] T", "Mock.Of<IFirst, ISecond, IThird>()")]
+    [Arguments("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] T", "Mock.Of<Base, ISecond, IThird>()")]
+    [Arguments("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] T", "Mock.Of<Base, IAll, IThird>()")]
+    public async Task Slot_Repeating_A_Colliding_Return_Type_Gets_Its_Own_Implementation(string thirdTypeParameter, string mock)
+    {
+        var source = $$"""
+            using System.Diagnostics.CodeAnalysis;
+            using TUnit.Mocks;
+
+            public interface IFirst
+            {
+                string Get<T>();
+            }
+
+            public interface ISecond
+            {
+                int Get<T>();
+            }
+
+            public interface IThird
+            {
+                int Get<{{thirdTypeParameter}}>();
+            }
+
+            public interface IAll : IFirst, ISecond, IThird
+            {
+            }
+
+            public abstract class Base
+            {
+                public abstract string Get<T>();
+            }
+
+            public class Usage
+            {
+                void M()
+                {
+                    _ = {{mock}};
+                }
+            }
+            """;
+
+        AssertMockCodeCompiles(source);
+        var impl = RunGenerator(source).Single(s => s.Contains("int global::IThird.Get<") && s.Contains("MockImpl :"));
+
+        await Assert.That(impl).Contains("int global::ISecond.Get<");
+        await Assert.That(impl).DoesNotContain("string global::IThird.Get<");
+    }
+
+    [Test]
+    public void Slots_With_Covariant_Return_Types_Compile()
+        => AssertMockCodeCompiles("""
+            using System.Collections;
+            using System.Collections.Generic;
+            using TUnit.Mocks;
+
+            public interface IFirst
+            {
+                IEnumerable<T> Get<T>();
+            }
+
+            public interface ISecond
+            {
+                IEnumerable Get<T>();
+            }
+
+            public interface IThird
+            {
+                IEnumerable Get<T>();
+            }
+
+            public interface IAll : IFirst, ISecond, IThird
+            {
+            }
+
+            public class Usage
+            {
+                void M()
+                {
+                    _ = Mock.Of<IAll>();
+                }
+            }
+            """);
 
     [Test]
     public async Task Internal_Copy_In_The_Mocked_Assembly_Resolves_To_The_Framework_Attribute()

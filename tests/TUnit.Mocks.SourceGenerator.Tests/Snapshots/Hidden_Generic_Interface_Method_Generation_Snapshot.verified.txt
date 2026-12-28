@@ -8,7 +8,7 @@ public sealed class ITestMock : global::TUnit.Mocks.Mock<global::ITest>, global:
     internal ITestMock(global::ITest mockObject, global::TUnit.Mocks.MockEngine<global::ITest> engine)
         : base(mockObject, engine) { }
 
-    global::System.Collections.Generic.IList<T> global::ITest.Get<T>() => Object.Get<T>();
+    global::System.Collections.Generic.IList<T> global::ITest.Get<T>() => ((global::ITest)Object).Get<T>();
 
     global::System.Collections.Generic.IEnumerable<T> global::ITestParent.Get<T>() => ((global::ITestParent)Object).Get<T>();
 }
