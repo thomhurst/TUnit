@@ -7,6 +7,51 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task ClosedGenericInjectionUsesTheSubstitutedFixtureTypes()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Derived : Base { private new static int Rows() => 2; }
+            public class Nested : Base { private new static int Rows() => 3; }
+            public class Argument : Base { private new static int Rows() => 4; }
+            public class Unrelated : Base { private new static int Rows() => 5; }
+            public class Holder<T>
+            {
+                [ClassDataSource] public T Child { get; set; }
+            }
+            public class Middle<T> : Holder<T> { }
+            public class Tests : Middle<Derived>
+            {
+                [ClassDataSource<Holder<Nested>>] public Holder<Nested> Fixture { get; set; }
+                [Test] public void Verify() { }
+            }
+            [GenerateGenericTest(typeof(Argument))]
+            public class GenericTests<T>
+            {
+                [Test, ClassDataSource] public void Verify(T value) { }
+            }
+            public class Plain<T> { public T Child { get; set; } }
+            public class Control : Plain<Unrelated> { [Test] public void Verify() { } }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Derived\", \"Consumer\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Nested\", \"Consumer\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Argument\", \"Consumer\")");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"Unrelated\"");
+    }
+
+    [Test]
     public async Task RuntimeMethodSourceWrappersKeepCandidateProvidersOnlyOnTheirFixtureHierarchy()
     {
         const string source = """

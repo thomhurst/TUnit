@@ -5309,7 +5309,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         });
     }
 
-    private static ImmutableArray<string> GetInjectedProviders(ISymbol? target)
+    private static ImmutableArray<string> GetInjectedProviders(ISymbol? target, bool includeClosedDeclarations = true)
     {
         if (target == null) return ImmutableArray<string>.Empty;
         ImmutableArray<string>.Builder? dependencies = null;
@@ -5348,8 +5348,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
         void Add(ITypeSymbol? symbol)
         {
-            if (symbol is INamedTypeSymbol { BaseType.SpecialType: SpecialType.None } type)
-                (dependencies ??= ImmutableArray.CreateBuilder<string>()).AddRange(InheritedProviderDependencies(type, testFixture: false));
+            if (symbol is INamedTypeSymbol type && (type.IsGenericType || type.BaseType?.SpecialType == SpecialType.None))
+                (dependencies ??= ImmutableArray.CreateBuilder<string>()).AddRange(InheritedProviderDependencies(type, testFixture: false, includeClosedDeclarations));
         }
     }
 
@@ -5359,8 +5359,33 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             writer.AppendLine(dependency);
     }
 
-    private static IEnumerable<string> InheritedProviderDependencies(INamedTypeSymbol fixture, bool testFixture)
+    private static IEnumerable<ISymbol> ClosedInjectionTargets(INamedTypeSymbol fixture)
     {
+        for (var type = fixture; type is { SpecialType: SpecialType.None }; type = type.BaseType)
+        {
+            if (!type.IsGenericType || type.IsUnboundGenericType || CodeGenerationHelpers.ContainsTypeParameter(type)) continue;
+            foreach (var member in type.GetMembers())
+            {
+                if (member is IPropertySymbol { IsIndexer: false, SetMethod: not null } property &&
+                    CodeGenerationHelpers.ContainsTypeParameter(property.OriginalDefinition.Type))
+                    yield return property;
+                if (member is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.Constructor } method ||
+                    !method.OriginalDefinition.Parameters.Any(p => CodeGenerationHelpers.ContainsTypeParameter(p.Type))) continue;
+                yield return method.MethodKind == MethodKind.Constructor ? type : method;
+                foreach (var parameter in method.Parameters) yield return parameter;
+            }
+        }
+    }
+
+    private static IEnumerable<string> InheritedProviderDependencies(INamedTypeSymbol fixture, bool testFixture, bool includeClosedDeclarations = true)
+    {
+        // The syntax pass sees T in Holder<T>. Revisit the substituted declarations
+        // once, without following an expanding chain such as Holder<Holder<T>>.
+        if (includeClosedDeclarations)
+            foreach (var target in ClosedInjectionTargets(fixture))
+                foreach (var dependency in GetInjectedProviders(target, includeClosedDeclarations: false))
+                    yield return dependency;
+
         // Injection metadata names the declaring property, but a name-only source can bind to a
         // provider on the concrete fixture. TestEntry already preserves public methods and properties.
         for (var owner = fixture.BaseType; owner is { SpecialType: SpecialType.None }; owner = owner.BaseType)
