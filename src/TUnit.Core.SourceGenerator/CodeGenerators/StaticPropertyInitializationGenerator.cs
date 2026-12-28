@@ -276,6 +276,13 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
                         continue;
                     }
 
+                    // The session initializes registered properties even if no selected test uses them. An
+                    // initializer that cannot run the source would do nothing, so leave these to the tests.
+                    if (property.Model.DataSourceAttribute is DataSourceAttribute.Fallback)
+                    {
+                        continue;
+                    }
+
                     // Static properties belong to their declaring type, not derived types
                     // Only add if we haven't seen this exact property before
                     if (uniqueStaticProperties.Add((segment.TypeKey, property.Name)))
