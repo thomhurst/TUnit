@@ -267,12 +267,12 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
             {
                 if (provider?.DeclaringType?.IsAssignableFrom(declaration) == true)
                     targetType = declaration;
-                else if (dataGeneratorMetadata.InstanceFactory == null &&
-                         provider is MethodInfo { IsStatic: false } or PropertyInfo { GetMethod.IsStatic: false } or FieldInfo { IsStatic: false } &&
-                         targetType.GetConstructor(Type.EmptyTypes) == null && ResolveInheritedProvider(declaration) is { } original)
+                else if (dataGeneratorMetadata.InstanceFactory == null && RequiresInstance(provider) &&
+                         ResolveInheritedProvider(declaration) is { } original &&
+                         (!RequiresInstance(original) || targetType.GetConstructor(Type.EmptyTypes) == null))
                 {
-                    // A hidden instance member cannot run before a fixture with constructor
-                    // arguments exists. Preserve the provider used by the base property.
+                    // Don't construct a derived fixture just to replace a static provider.
+                    // A fixture requiring arguments also needs its original provider here.
                     provider = original;
                     targetType = declaration;
                 }
@@ -589,6 +589,9 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
 
         return null;
     }
+
+    private static bool RequiresInstance(MemberInfo? provider)
+        => provider is MethodInfo { IsStatic: false } or PropertyInfo { GetMethod.IsStatic: false } or FieldInfo { IsStatic: false };
 
     // An overload with incompatible arguments cannot hide a property or field.
     // A name-only GetProperty is ambiguous when a derived property changes type.

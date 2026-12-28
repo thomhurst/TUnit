@@ -50,6 +50,24 @@ public class PropertyInjectorTests
     public Task Registration_Keeps_A_Usable_Instance_Provider_When_A_Derived_Method_Needs_A_Fixture()
         => AssertRegisteredValueAsync(() => new HidesInstanceProvider(1), fixture => fixture.Value);
 
+    [Test]
+    public async Task Registration_Keeps_A_Static_Provider_Without_Constructing_A_Derived_Fixture()
+    {
+        await AssertRegisteredValueAsync(() => new HidesStaticProvider(1), fixture => fixture.Value, expected: 1);
+
+        var fixture = new HidesStaticProvider(1);
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Value).IsEqualTo(43);
+    }
+
+    public sealed class HidesStaticProvider : HasProvider
+    {
+        public HidesStaticProvider() => throw new InvalidOperationException("Registration must not construct this fixture.");
+        public HidesStaticProvider(int argument) { }
+        public new int Rows() => 43;
+    }
+
     public sealed class HidesInstanceProvider : InstanceProvider
     {
         public HidesInstanceProvider(int argument) { }
@@ -68,7 +86,7 @@ public class PropertyInjectorTests
         public NeedsConstructorArgument(int argument) { }
     }
 
-    private static async Task AssertRegisteredValueAsync<T>(Func<T> create, Func<T, int> read) where T : class
+    private static async Task AssertRegisteredValueAsync<T>(Func<T> create, Func<T, int> read, int expected = 42) where T : class
     {
         var context = CreateContext<T>();
         var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session"));
@@ -80,7 +98,7 @@ public class PropertyInjectorTests
             context.TestDetails.ClassInstance = fixture;
             await service.PrepareTestAsync(context);
             await service.InitializeTestObjectsAsync(context, default);
-            await Assert.That(read(fixture)).IsEqualTo(42);
+            await Assert.That(read(fixture)).IsEqualTo(expected);
         }
         finally
         {
