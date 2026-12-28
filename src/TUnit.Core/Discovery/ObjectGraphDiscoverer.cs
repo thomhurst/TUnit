@@ -219,6 +219,9 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             // Mono can delegate nested comparisons to user Equals overrides. Probe that
             // behavior once and keep the runtime's content comparison where available.
             private static readonly bool UsesFieldEquality = RuntimeHelpers.Equals(ValueTuple.Create<object>(1), ValueTuple.Create<object>(1));
+#if !NET8_0_OR_GREATER
+            private static readonly PropertyInfo? IsFunctionPointerProperty = typeof(Type).GetProperty("IsFunctionPointer");
+#endif
 
             [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Only the Mono fallback inspects live instance fields. Native AOT compares the boxed contents directly.")]
             private static bool SameValue(object? left, object? right)
@@ -236,11 +239,15 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 #endif
                 foreach (var field in fields)
                 {
-#if NET8_0_OR_GREATER
                     // Mono aborts when either GetValue or runtime equality reads a function pointer.
+#if NET8_0_OR_GREATER
                     if (field.FieldType.IsFunctionPointer)
-                        throw new NotSupportedException($"Cannot compare static fixture values containing function pointer '{type.Name}.{field.Name}' on Mono.");
+#else
+                    // Older Mono exposes a synthetic type instead of Type.IsFunctionPointer.
+                    if ((bool?)IsFunctionPointerProperty?.GetValue(field.FieldType) ??
+                        (field.FieldType.FullName == "System.MonoFNPtrFakeClass" && field.FieldType.Assembly == typeof(object).Assembly))
 #endif
+                        throw new NotSupportedException($"Cannot compare static fixture values containing function pointer '{type.Name}.{field.Name}' on Mono.");
                     if (field.FieldType.IsPointer || field.IsDefined(typeof(FixedBufferAttribute), false))
                     {
                         compareLayout = true;
