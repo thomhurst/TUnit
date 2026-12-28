@@ -302,6 +302,16 @@ public class InjectedProviderRootingTests
             }
             public class StaticFixture : Base { private new static int Rows() => 2; }
             public class Explicit : Base { private new static int Rows() => 3; }
+            public class Converted : Base
+            {
+                private new static int Rows() => 9;
+                public static implicit operator Converted(Explicit value) => new();
+            }
+            public class ConvertedByType : Base
+            {
+                private new static int Rows() => 10;
+                public static implicit operator ConvertedByType(Explicit value) => new();
+            }
             public class Inferred : Base { private new static int Rows() => 4; }
             public class FromMethod : Base { private new static int Rows() => 5; }
             public class FromExternal : Base { private new static int Rows() => 6; }
@@ -320,6 +330,8 @@ public class InjectedProviderRootingTests
             {
                 [ClassDataSource<StaticFixture>] public static StaticFixture First { get; set; }
                 [ClassDataSource(typeof(Explicit))] public Base Second { get; set; }
+                [ClassDataSource(typeof(Explicit))] public ConvertedByType ByType { get; set; }
+                [ClassDataSource<Explicit>] public Converted Converted { get; set; }
                 [ClassDataSource] public Inferred Third { get; set; }
                 [Resolve] public FromContainer Injected { get; set; }
                 public static FromMethod GetFixture() => new();
@@ -338,6 +350,8 @@ public class InjectedProviderRootingTests
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"StaticFixture\", \"Consumer\")");
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Explicit\", \"Consumer\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Converted\", \"Consumer\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"ConvertedByType\", \"Consumer\")");
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Inferred\", \"Consumer\")");
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"FromMethod\", \"Consumer\")");
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"FromExternal\", \"Consumer\")");

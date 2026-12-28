@@ -5330,8 +5330,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         var useTarget = false;
         foreach (var attribute in target.GetAttributes())
         {
-            // A class source can supply a more specific type than the declaration.
-            // For other sources (including custom DI), preserve the declared fixture.
+            // A class source can supply a subtype or convert to the declared fixture.
+            // Preserve providers on both sides of that conversion.
             if (!DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "ClassDataSourceAttribute"))
             {
                 useTarget |= DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass);
@@ -5346,7 +5346,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 }
                 else if (argument.Kind == TypedConstantKind.Type) Add(argument.Value as ITypeSymbol);
             }
-            if (attribute.AttributeClass.Arity == 0 && attribute.ConstructorArguments.Length == 0) useTarget = true;
+            useTarget = true;
         }
         if (useTarget)
         {
@@ -5362,7 +5362,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
         void Add(ITypeSymbol? symbol)
         {
-            if (symbol is INamedTypeSymbol type && (type.IsGenericType || type.BaseType?.SpecialType == SpecialType.None))
+            if (symbol is INamedTypeSymbol type && (type.IsGenericType || type.BaseType?.SpecialType == SpecialType.None) &&
+                (types == null || !types.Contains(type, SymbolEqualityComparer.Default)))
                 (types ??= ImmutableArray.CreateBuilder<INamedTypeSymbol>()).Add(type);
         }
     }
