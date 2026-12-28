@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
 using TUnit.Core.SourceGenerator.CodeGenerators;
 
 namespace TUnit.SourceGenerator.IncrementalTests;
@@ -151,6 +152,39 @@ public class InfrastructureGeneratorIncrementalTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var errors = compiled.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         await Assert.That(errors).IsEmpty().Because(string.Join(Environment.NewLine, errors.Select(d => d.ToString())));
+    }
+
+    [Test]
+    public async Task InternalOnlyHookLibrary_IsInitialized_WhenReferencedThroughReferenceAssembly()
+    {
+        var consumer = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(DefaultSource, CSharpParseOptions.Default));
+
+        // An SDK ProjectReference compiles against the library's reference assembly. It drops internal
+        // members when there is no InternalsVisibleTo, but keeps internal types and their public methods.
+        // Hook methods must be public, so their attributes and the TUnit.Core reference survive.
+        var library = CSharpCompilation.Create(
+            "InternalHookLibrary",
+            [CSharpSyntaxTree.ParseText("namespace InternalHookLibrary { internal static class LibrarySessionHooks { [TUnit.Core.Before(TUnit.Core.HookType.TestSession)] public static void Setup() { } internal static void Stripped() { } } }")],
+            consumer.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        using var referenceAssembly = new MemoryStream();
+        var emitResult = library.Emit(referenceAssembly, options: new EmitOptions(metadataOnly: true, includePrivateMembers: false));
+        await Assert.That(emitResult.Success).IsTrue();
+
+        var reference = MetadataReference.CreateFromImage(referenceAssembly.ToArray());
+        var compilation = consumer.AddReferences(reference);
+
+        // Proves this really is a stripped reference assembly. Internal members are not imported by default.
+        var inspection = CSharpCompilation.Create("Inspection", references: [reference],
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, metadataImportOptions: MetadataImportOptions.All));
+        var hooksType = inspection.GetTypeByMetadataName("InternalHookLibrary.LibrarySessionHooks")!;
+        await Assert.That(hooksType.GetMembers("Setup").Length).IsEqualTo(1);
+        await Assert.That(hooksType.GetMembers("Stripped").Length).IsEqualTo(0);
+
+        var generated = GenerateInfrastructure(TestHelper.GenerateTracked<InfrastructureGenerator>(compilation));
+        await Assert.That(generated).Contains("LoadAndInitialize(\"InternalHookLibrary\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Setup()\", \"InternalHookLibrary.LibrarySessionHooks\", \"InternalHookLibrary\")");
     }
 
     [Test]
