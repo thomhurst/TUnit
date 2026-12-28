@@ -41,4 +41,7 @@ public static class SharedMocks
 
     // Generates the non-span ref-struct out-parameter surface; see ReuseSurfaceTypes.cs.
     public static object CreateRations() => IRations.Mock();
+
+    // Generates a generic interface's generic-method surface; see ReuseSurfaceTypes.cs.
+    public static object CreateRemoteMapper() => IRemoteMapper<int>.Mock();
 }

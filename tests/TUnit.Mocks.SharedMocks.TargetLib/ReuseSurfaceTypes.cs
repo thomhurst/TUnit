@@ -41,3 +41,13 @@ public interface IRations
 {
     void Serve(out Ration ration);
 }
+
+/// <summary>
+/// A generic method on a generic interface: a consumer reusing this assembly's surface still
+/// generates its own <c>Mock&lt;IRemoteMapper&lt;T&gt;&gt;</c> wrapper, whose setups construct THIS
+/// assembly's typed call wrapper.
+/// </summary>
+public interface IRemoteMapper<T>
+{
+    TResult Map<TResult>(T value);
+}

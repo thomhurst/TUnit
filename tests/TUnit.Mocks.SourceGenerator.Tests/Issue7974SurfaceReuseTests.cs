@@ -155,6 +155,8 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
             {
                 int Other { get; set; }
 
+                int Another { get; set; }
+
                 string Value { get; init; }
             }
             """;
@@ -179,7 +181,12 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
         // same-valued secondary move would strand its getter on a slot the primary's setups
         // never configure, so reading Value through IView would miss its configured return.
         await Assert.That(impl).Contains("HandleCallWithReturn<string>(3, \"get_Value\"");
-        await Assert.That(impl).DoesNotContain("(6, \"get_Value\"");
+        await Assert.That(impl).DoesNotContain("(7, \"get_Value\"");
+
+        // The same for the setter: Another's natural getter id equals the primary's remapped
+        // setter id, so its move must not take the alias's setter along.
+        await Assert.That(impl).Contains("HandleCallWithReturn<int>(8, \"get_Another\"");
+        await Assert.That(impl).DoesNotContain("(8, \"set_Value\"");
     }
 
     /// <summary>
@@ -241,10 +248,10 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
     {
         // The referenced assembly declares ITS OWN ExternalLib.Greeter with the same fully
         // qualified name; its surface class therefore sanitizes to the same name but extends a
-        // different type symbol. Only an aliased reference keeps the two from being ambiguous at
-        // the Mock.Of call site — and only the source type is mocked.
+        // different type symbol. The source declaration wins the lookup at the Mock.Of call site,
+        // so only the source type is mocked.
         var reference = CreateProducerReference();
-        var aliasedReference = reference.WithAliases(["Lib"]);
+        var aliasedReference = reference.WithAliases(["global", "Lib"]);
 
         var source = """
             extern alias Lib;
@@ -268,6 +275,64 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
         var sources = RunGenerator(source, [aliasedReference]);
 
         await Assert.That(FindMemberSurfaceClass(sources)).IsNotNull();
+    }
+
+    [Test]
+    public async Task Referenced_Surface_Reachable_Only_Through_An_Extern_Alias_Is_Not_Reused()
+    {
+        // Setups are found through the global TUnit.Mocks.Generated using, which does not reach an
+        // assembly referenced only under an alias: reusing its surface would leave them unresolved.
+        var reference = CreateProducerReference().WithAliases(["Lib"]);
+
+        var sources = RunGenerator("""
+            extern alias Lib;
+
+            using TUnit.Mocks;
+
+            public class TestUsage
+            {
+                public void Run() => Mock.Of<Lib::ExternalLib.Greeter>();
+            }
+            """, [reference]);
+
+        await Assert.That(FindMemberSurfaceClass(sources)).IsNotNull();
+    }
+
+    [Test]
+    public async Task Combo_Implementation_Reads_Ref_Struct_Setters_Through_Declared_Delegates()
+    {
+        // The combo's model never reaches the members builder, so naming a delegate after the combo
+        // referenced a type nothing declares (CS0246). Two same-named interfaces also must not
+        // declare one delegate twice (CS0101), and both of their delegates feed the shared slot.
+        const string source = """
+            using TUnit.Mocks;
+
+            namespace First { public interface ICursor { void Read(out Consumer.Cell cell); } }
+            namespace Second { public interface ICursor { void Read(out Consumer.Cell value); } }
+
+            namespace Consumer
+            {
+                public ref struct Cell { public int Value; }
+
+                public interface IPrimary { void Move(ref Cell cell); }
+
+                public class TestUsage
+                {
+                    public void Run() => Mock.Of<IPrimary, First.ICursor, Second.ICursor>();
+                }
+            }
+            """;
+
+        var errors = GetGeneratedCompilationErrors(source)
+            .Where(diagnostic => diagnostic.Id is "CS0246" or "CS0426" or "CS0234" or "CS0101" or "CS0128" or "CS0136")
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+        await Assert.That(errors).IsEmpty();
+
+        var impl = RunGenerator(source).Single(generated => generated.Contains("IPrimary_ICursor_ICursorMockImpl :"));
+        await Assert.That(impl).Contains("is global::Consumer.IPrimary_Move_M0_Cell_RefSetter");
+        await Assert.That(impl).Contains("is global::Consumer.IPrimary_First_ICursor_Read_M0_Cell_OutSetter");
+        await Assert.That(impl).Contains("is global::Consumer.IPrimary_Second_ICursor_Read_M0_Value_OutSetter");
     }
 
     [Test]
@@ -382,15 +447,14 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
         """;
 
     [Test]
-    public async Task Net8_Referenced_Surface_Without_Ref_Struct_Matcher_Overloads_Is_Not_Reused()
+    public async Task Net8_Referenced_Surface_Is_Reused_And_Supplemented_With_Ref_Struct_Overloads()
     {
-        // Setup overloads for ref-struct parameters are #if NET9_0_OR_GREATER gated: a net8
-        // producer's surface accepts only the value-shaped call (the matcher slot is omitted
-        // entirely), while this consumer's own net9 surface would also accept RefStructArg
-        // matchers. The fingerprint keys on member signatures alone — identical across the
-        // framework gap — so reuse must be refused on it: suppressing the consumer's surface
-        // would leave every ref-struct setup unresolvable (#7974 review). A producer that did
-        // target net9+ keeps reusing: its surface carries the same matcher overloads.
+        // Setup overloads for ref-struct parameters are #if NET9_0_OR_GREATER gated, so a net8
+        // producer's surface has none and configures no matcher for those arguments. Refusing
+        // reuse would make every other setup it contains ambiguous (CS0121). Instead only the
+        // missing overloads are emitted, and the implementation adopts the producer's matcher
+        // layout. A net9+ producer needs neither. TUnit.Mocks.Tests runs both kinds of setup
+        // against a real net8.0 producer.
         var fingerprint = ExtractEmittedSpanProcessorFingerprint();
         var consumer = """
             using TUnit.Mocks;
@@ -403,12 +467,18 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
             """;
 
         var net8Reference = CreateSpanProcessorProducerReference(fingerprint, declareNet8Framework: true);
-        var refusedSources = RunGenerator(consumer, [net8Reference]);
-        await Assert.That(FindMemberSurfaceClass(refusedSources)).IsNotNull();
+        var net8Sources = RunGenerator(consumer, [net8Reference]);
+        await Assert.That(FindMemberSurfaceClass(net8Sources)).IsNull();
+        var supplement = net8Sources.Single(source => source.Contains("internal static class ExternalLib_ISpanProcessor_MockMemberPolyfills"));
+        await Assert.That(supplement).Contains("Process(this global::TUnit.Mocks.Mock<global::ExternalLib.ISpanProcessor> mock, global::TUnit.Mocks.Arguments.RefStructArg<global::ExternalLib.PayloadBuffer> data)");
+        await Assert.That(supplement).DoesNotContain("data.Matcher");
+        await Assert.That(net8Sources.Single(source => source.Contains("class ISpanProcessorMockImpl"))).DoesNotContain("new object?[] { null }");
 
         var net9Reference = CreateSpanProcessorProducerReference(fingerprint, declareNet8Framework: false);
         var reusedSources = RunGenerator(consumer, [net9Reference]);
         await Assert.That(FindMemberSurfaceClass(reusedSources)).IsNull();
+        await Assert.That(reusedSources.Any(source => source.Contains("_MockMemberPolyfills"))).IsFalse();
+        await Assert.That(reusedSources.Single(source => source.Contains("class ISpanProcessorMockImpl"))).Contains("new object?[] { null }");
     }
 
     /// <summary>
@@ -529,13 +599,15 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
         await Assert.That(FindMemberSurfaceClass(sources)).IsNull();
 
         // Without the definition-level receiver match the surface would be re-emitted and every
-        // setup call ambiguous (CS0121). The other generated files are not held to compile here:
-        // an open-generic mock's own implementation cannot bind the type parameter outside the
+        // setup call ambiguous (CS0121). Every diagnostic in the consumer's own file counts, so an
+        // unbound call fails too. The generated files are not held to compile here: an
+        // open-generic mock's own implementation cannot bind the type parameter outside the
         // generic context — a generator limitation unrelated to the reuse decision under test.
-        var ambiguities = GetGeneratedCompilationErrors(consumer, [reference])
-            .Where(diagnostic => diagnostic.Id == "CS0121")
+        var consumerErrors = GetGeneratedCompilationErrors(consumer, [reference])
+            .Where(diagnostic => diagnostic.Location.SourceTree?.ToString() == consumer)
+            .Select(diagnostic => diagnostic.ToString())
             .ToList();
-        await Assert.That(ambiguities).IsEmpty();
+        await Assert.That(consumerErrors).IsEmpty();
     }
 
     [Test]
