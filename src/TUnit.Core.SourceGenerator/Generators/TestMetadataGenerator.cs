@@ -5340,11 +5340,25 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 useTarget = true;
                 if (DataSourceAttributeHelper.IsMethodSource(attribute.AttributeClass) && DataSourceAttributeHelper.CanReadMethodSourceArguments(attribute)
                     && (receiver ?? target as INamedTypeSymbol ?? target.ContainingType) is { } fixtureType
-                    && GetMethodDataSourceProvider(fixtureType, attribute) is { } source
-                    && ResolveMethodDataSourceMember(source.Provider, source.Name, attribute, compilationContext.Compilation) is { } member)
-                    Add(GetDeclaredMethodDataSourceRow(member, compilationContext.MethodDataSourceRowTypes, compilationContext.Compilation)?.Type);
-                else
-                    Add(DataSourceAttributeHelper.GetTypedDataSourceType(attribute.AttributeClass));
+                    && GetMethodDataSourceProvider(fixtureType, attribute) is { } source)
+                {
+                    var resolved = TryAddMethodRow(source.Provider);
+                    // Early registration can use the closed declaring type's provider
+                    // before the derived fixture exists. Explicit providers stay fixed.
+                    if (target is IPropertySymbol { ContainingType: { } declaration } && !SymbolEqualityComparer.Default.Equals(declaration, fixtureType)
+                        && !CodeGenerationHelpers.ContainsTypeParameter(declaration) && GetMethodDataSourceProvider(declaration, attribute) is { } original
+                        && !SymbolEqualityComparer.Default.Equals(original.Provider, source.Provider))
+                        TryAddMethodRow(original.Provider);
+                    if (resolved) continue;
+
+                    bool TryAddMethodRow(ITypeSymbol provider)
+                    {
+                        if (ResolveMethodDataSourceMember(provider, source.Name, attribute, compilationContext.Compilation) is not { } member) return false;
+                        Add(GetDeclaredMethodDataSourceRow(member, compilationContext.MethodDataSourceRowTypes, compilationContext.Compilation)?.Type);
+                        return true;
+                    }
+                }
+                Add(DataSourceAttributeHelper.GetTypedDataSourceType(attribute.AttributeClass));
                 continue;
             }
             foreach (var argument in attribute.AttributeClass!.TypeArguments) Add(argument);

@@ -7,6 +7,46 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task InheritedPropertySourcesKeepBothTheRegistrationAndInstanceRows()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class BaseRow
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Registration : BaseRow { private new static int Rows() => 2; }
+            public class Instance : BaseRow { private new static int Rows() => 3; }
+            public class Unused : BaseRow { private new static int Rows() => 4; }
+            public class Holder<T, U> where T : BaseRow, new() where U : BaseRow, new()
+            {
+                public static T Make() => new();
+                public static U Explicit() => new();
+                [MethodDataSource(nameof(Make))] public BaseRow Child { get; set; }
+                [MethodDataSource(typeof(Tests), nameof(Explicit))] public BaseRow Control { get; set; }
+            }
+            public class Tests : Holder<Registration, Unused>
+            {
+                public new Instance Make() => new();
+                public new static BaseRow Explicit() => new();
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+
+        await Assert.That(diagnostics).IsEmpty();
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Instance\", \"Consumer\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Registration\", \"Consumer\")");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"Unused\"");
+    }
+
+    [Test]
     public async Task ClosedFixtureSourcesKeepProvidersWhenArgumentTypesStayUnchanged()
     {
         const string source = """
