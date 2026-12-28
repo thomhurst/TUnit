@@ -81,7 +81,7 @@
     <PackageVersion Include="Grpc.Core.Api" Version="2.85.0" />
     <PackageVersion Include="MassTransit" Version="9.3.1" />
     <PackageVersion Include="Serilog.Sinks.Seq" Version="9.2.0" />
-    <PackageVersion Include="AWSSDK.SQS" Version="4.1.100.1" />
+    <PackageVersion Include="AWSSDK.SQS" Version="4.1.100.2" />
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.2" />
     <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
     <!-- Public Aspire libraries retain .NET 8 support; integration tests override this to exercise Aspire 17. -->
