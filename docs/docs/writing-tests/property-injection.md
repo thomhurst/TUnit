@@ -21,6 +21,8 @@ For instance properties with nullable value types, `Create(scope, type)` receive
 
 The generator emits direct property access where possible. Virtual `init` setters use reflection so injection reaches the override even when it has its own backing field.
 
+If a derived class hides a readable, annotated base property with an unannotated `new` property, TUnit still calls the base setter. Reflection mode previously skipped the base property when the new property was writable. The base data source can now run and fail setup if it throws.
+
 When a fixture type has no generated registration, TUnit needs reflection metadata to recognize overrides of inherited getters and setters. Trimming that metadata can cause an inherited delegate to call an override marked `[Obsolete("Retired", true)]`, even on a public fixture. Preserve the fixture's public properties, for example with `[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(MyFixture))]` on a reachable factory method.
 
 For a nested object, `[MethodDataSource(nameof(Rows))]` looks for `Rows` on the object receiving the property in both modes. Generated tests previously could use the enclosing test instance. To use a static provider on the test class, specify `[MethodDataSource(typeof(MyTests), nameof(MyTests.Rows))]`.
