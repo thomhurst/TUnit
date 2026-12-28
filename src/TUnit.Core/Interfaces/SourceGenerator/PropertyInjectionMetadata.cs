@@ -1,6 +1,7 @@
 using TUnit.Core.PropertyInjection;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using TUnit.Core.Discovery;
 
 namespace TUnit.Core.Interfaces.SourceGenerator;
 
@@ -83,6 +84,22 @@ public sealed class PropertyInjectionMetadata
         };
     }
 
+    // Keep the resolved declaration with the cached delegate. A legacy registration
+    // can name a derived type even though discovery reads the base property.
+    private sealed class ReflectedGetter(PropertyInfo property)
+    {
+        internal Type? DeclaringType => property.DeclaringType;
+        internal bool IsStatic => property.GetMethod?.IsStatic == true;
+        internal object? Read(object instance) => ObjectGraphDiscoverer.ReadReflectedGetter(property, instance);
+    }
+
+    internal static Func<object, object?> CreateReflectedGetter(PropertyInfo property) => new ReflectedGetter(property).Read;
+    internal Type GetterDeclaringType => (GetOrCreateGetter()?.Target as ReflectedGetter)?.DeclaringType ?? ContainingType;
+    internal bool IsStaticGetter => GetOrCreateGetter()?.Target is ReflectedGetter getter
+        ? getter.IsStatic
+        : ContainingType.GetProperty(PropertyName, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
+            null, PropertyType, Type.EmptyTypes, null) != null;
+
     /// <summary>
     /// Returns a delegate that reads the property value from a given instance, or <c>null</c>
     /// when the property is not readable (callers should skip such properties). Uses the
@@ -106,11 +123,23 @@ public sealed class PropertyInjectionMetadata
             return ReferenceEquals(cached, s_notReadableSentinel) ? null : cached;
         }
 
-        var property = ContainingType.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
-            BindingFlags.Static | BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null) ?? ContainingType.GetProperty(PropertyName);
+        // Legacy registrations can name a derived type instead of the annotated declaration.
+        PropertyInfo? property = null;
+        for (var type = ContainingType; type != null && property == null; type = type.BaseType)
+        {
+            property = type.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+                BindingFlags.Static | BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null);
+        }
+        property ??= ContainingType.GetProperty(PropertyName);
+        // A setter-only override inherits the getter from its virtual slot. A new
+        // write-only property has its own slot and must not read the hidden property.
+        if (property is { CanRead: false, SetMethod.IsVirtual: true } &&
+            property.SetMethod.GetBaseDefinition().DeclaringType is { } origin && origin != property.DeclaringType)
+            property = origin.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+                BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null);
         var computed = property is null || !property.CanRead
             ? s_notReadableSentinel
-            : (Func<object, object?>)(obj => property.GetValue(obj));
+            : CreateReflectedGetter(property);
 
         // Benign race: both racers compute equivalent delegates; CompareExchange makes the
         // winner visible to any subsequent reader without a lock.

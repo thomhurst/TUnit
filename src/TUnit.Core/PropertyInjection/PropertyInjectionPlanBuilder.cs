@@ -238,7 +238,7 @@ internal static class PropertyInjectionPlanBuilder
 // can use a different declaration when an override provides just the setter.
 internal readonly record struct ReflectedInjection(PropertyInfo Property, PropertyInfo? Readable, Func<IDataSourceAttribute> CreateDataSource)
 {
-    internal Func<object, object?>? Getter { get; init; } = Readable == null ? null : Readable.GetValue;
+    internal Func<object, object?>? Getter { get; init; } = Readable == null ? null : PropertyInjectionMetadata.CreateReflectedGetter(Readable);
     internal Action<object, object?>? TrackedSetter { get; init; }
 }
 

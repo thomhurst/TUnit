@@ -42,4 +42,16 @@ internal sealed class ObjectGraphDiscoveryService
     {
         return _discoverer.DiscoverNestedObjectGraph(rootObject, cancellationToken);
     }
+
+    public async ValueTask VisitTestInstanceGraphAsync(object instance, TestContext context,
+        ITestInstancePropertyExecutor? executor, Func<ObjectGraph, CancellationToken, Task> visit, CancellationToken cancellationToken)
+    {
+        if (_discoverer is ObjectGraphDiscoverer discoverer)
+        {
+            await discoverer.VisitTestInstanceGraphAsync(instance, context, executor, visit, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await visit(_discoverer.DiscoverNestedObjectGraph(instance, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
 }

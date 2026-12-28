@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using NSubstitute;
+using TUnit.Core.Discovery;
 using TUnit.Core.Enums;
 using TUnit.Core.Interfaces;
 using TUnit.Core.Interfaces.SourceGenerator;
@@ -2054,6 +2056,229 @@ public class PropertyInjectorTests
         await Assert.That(context.Metadata.TestDetails.TestClassInjectedPropertyArguments).Count().IsEqualTo(1);
         await Assert.That(context.Metadata.TestDetails.TestClassInjectedPropertyArguments.Values.Single())
             .IsTypeOf<ReusedDiscoveryInstanceFixture>();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Legacy_Metadata_Without_A_Getter_Can_Inject_An_Internal_Property(bool inherited)
+    {
+        var fixture = inherited ? new DerivedFixture() : new InternalFixture();
+        PropertySourceRegistry.Register(fixture.GetType(), new LegacySource(fixture.GetType()));
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Value).IsEqualTo("injected");
+        fixture.Value = "existing";
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Value).IsEqualTo("existing");
+    }
+
+    [Test]
+    public async Task Populated_Check_Preserves_A_Lazy_Child_In_The_Boxed_Fixture()
+    {
+        object fixture = new LazyFixture();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+
+        var stored = ((LazyFixture)fixture).Stored;
+        await Assert.That(stored).IsNotNull();
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(ReferenceEquals(graph[1].Single(), stored)).IsTrue();
+    }
+
+    public struct LazyFixture
+    {
+        public ExternalObjectOwnershipTests.Initializer? Stored;
+
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer Child
+        {
+            get => Stored ??= new();
+            set => throw new InvalidOperationException("The getter has already created the child.");
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Cached_Getter_Preserves_The_Original_Exception(bool cancellation)
+    {
+        Exception failure = cancellation ? new OperationCanceledException() : new InvalidOperationException();
+        var fixture = new ThrowingFixture(failure);
+        var metadata = new PropertyInjectionMetadata
+        {
+            ContainingType = typeof(ThrowingFixture), PropertyName = nameof(ThrowingFixture.Value), PropertyType = typeof(string),
+            CreateDataSource = () => throw new NotSupportedException(),
+            SetProperty = (_, _) => throw new NotSupportedException()
+        };
+        var getter = metadata.GetOrCreateGetter()!;
+
+        var error = await Assert.That(() => getter(fixture)).ThrowsException();
+        await Assert.That(ReferenceEquals(error, failure)).IsTrue();
+    }
+
+    private class ThrowingFixture(Exception failure)
+    {
+        public string Value { protected get => throw failure; set { } }
+    }
+
+    private class InternalFixture
+    {
+        [Arguments("injected")]
+        internal string? Value { get; set; }
+    }
+
+    private sealed class DerivedFixture : InternalFixture;
+
+    [Test]
+    public async Task Legacy_Getter_Is_Read_Once_Without_Excluding_A_Hidden_Initializer()
+    {
+        var inherited = new InheritedInitializer();
+        var hidden = new HidingInitializer();
+        PropertySourceRegistry.Register(inherited.GetType(), new InitializerSource(inherited.GetType()));
+        PropertySourceRegistry.Register(hidden.GetType(), new InitializerSource(hidden.GetType()));
+        // The inherited case uses the generator's own initializer registration.
+        // Explicitly select the base getter alongside the hidden injection slot.
+        InitializerPropertyRegistry.Register(typeof(HidingInitializer),
+        [
+            new()
+            {
+                DeclaringType = typeof(InitializerBase), PropertyName = nameof(InitializerBase.Child), PropertyType = typeof(IAsyncInitializer),
+                GetValue = obj => ((InitializerBase)obj).Child
+            }
+        ]);
+
+        var discoverer = new ObjectGraphDiscoverer();
+        var inheritedGraph = discoverer.DiscoverStaticPropertyTrackableObjects(inherited, default);
+        var hiddenGraph = discoverer.DiscoverStaticPropertyTrackableObjects(hidden, default);
+
+        await Assert.That(inherited.Reads).IsEqualTo(1);
+        await Assert.That(inheritedGraph[1].Count).IsEqualTo(1);
+        await Assert.That(hidden.Reads).IsEqualTo(1);
+        await Assert.That(hiddenGraph[1].Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Legacy_Setter_Override_Keeps_The_Inherited_Initializer()
+    {
+        var fixture = new SetterOverride();
+        var source = new InitializerSource(typeof(SetterOverride));
+        PropertySourceRegistry.Register(typeof(SetterOverride), source);
+        await Assert.That(source.GetPropertyMetadata().Single().GetterDeclaringType).IsEqualTo(typeof(VirtualInitializer));
+
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        await Assert.That(ReferenceEquals(graph[1].Single(), fixture.Stored)).IsTrue();
+    }
+
+    internal class VirtualInitializer : IAsyncInitializer
+    {
+        public Task InitializeAsync() => Task.CompletedTask;
+        internal int Reads;
+        internal IAsyncInitializer Stored = new ExternalObjectOwnershipTests.Initializer();
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public virtual IAsyncInitializer Child
+        {
+            get { Reads++; return Stored; }
+            set => Stored = value;
+        }
+    }
+
+    private sealed class SetterOverride : VirtualInitializer
+    {
+        public override IAsyncInitializer Child { set => base.Child = value; }
+    }
+
+    [Test]
+    public async Task Legacy_Inherited_Static_Getter_Stays_Outside_Fixture_Dispatch()
+    {
+        var fixture = new InheritedStaticInitializer();
+        PropertySourceRegistry.Register(fixture.GetType(), new InitializerSource(fixture.GetType()));
+        var executor = Substitute.For<ITestInstancePropertyExecutor>();
+        await new ObjectGraphDiscoverer().VisitTestInstanceGraphAsync(fixture, TestContext.Current!, executor, async (graph, _) =>
+        {
+            await Assert.That(graph.GetObjectsAtDepth(1).Single()).IsSameReferenceAs(StaticInitializerBase.Child);
+        }, default);
+        await executor.DidNotReceiveWithAnyArgs().GetTestInstanceProperty(default!, default!, default);
+    }
+
+    private class StaticInitializerBase
+    {
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        internal static IAsyncInitializer Child { get; set; } = new ExternalObjectOwnershipTests.Initializer();
+    }
+
+    private sealed class InheritedStaticInitializer : StaticInitializerBase;
+
+    [Test]
+    public async Task Static_Discovery_Preserves_Cancellation_From_An_Injected_Getter()
+    {
+        var failure = new OperationCanceledException();
+        var fixture = new CancelledInitializer { Failure = failure };
+        PropertySourceRegistry.Register(fixture.GetType(), new InitializerSource(fixture.GetType()));
+
+        var error = await Assert.That(() => new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default))
+            .Throws<OperationCanceledException>();
+        await Assert.That(ReferenceEquals(error, failure)).IsTrue();
+    }
+
+    internal class InitializerBase : IAsyncInitializer
+    {
+        public Task InitializeAsync() => Task.CompletedTask;
+        internal int Reads;
+        internal Exception? Failure;
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        internal IAsyncInitializer Child
+        {
+            get
+            {
+                Reads++;
+                if (Failure != null) throw Failure;
+                return new ExternalObjectOwnershipTests.Initializer();
+            }
+            set => throw new NotSupportedException();
+        }
+    }
+
+    private sealed class InitializerSource(Type type) : IPropertySource
+    {
+        public Type Type => type;
+        public bool ShouldInitialize => true;
+        public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata() =>
+        [
+            new()
+            {
+                ContainingType = Type, PropertyName = nameof(InitializerBase.Child), PropertyType = typeof(IAsyncInitializer),
+                CreateDataSource = () => throw new NotSupportedException(),
+                SetProperty = (_, _) => throw new NotSupportedException()
+            }
+        ];
+    }
+
+    private sealed class InheritedInitializer : InitializerBase;
+    private sealed class CancelledInitializer : InitializerBase;
+
+    private sealed class HidingInitializer : InitializerBase
+    {
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        internal new IAsyncInitializer Child { get; set; } = new ExternalObjectOwnershipTests.Initializer();
+    }
+
+    private sealed class LegacySource(Type type) : IPropertySource
+    {
+        public Type Type => type;
+        public bool ShouldInitialize => true;
+        public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata() =>
+        [
+            new()
+            {
+                ContainingType = Type, PropertyName = nameof(InternalFixture.Value), PropertyType = typeof(string),
+                CreateDataSource = () => new ArgumentsAttribute("injected"),
+                SetProperty = (obj, value) => ((InternalFixture)obj).Value = (string?)value
+            }
+        ];
     }
 
     private static TestContext CreateContext<T>() where T : class

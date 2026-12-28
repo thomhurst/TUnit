@@ -164,8 +164,8 @@ public class PropertyInjectionIncrementalTests
             }
             public class Derived<T> : Base<T>
             {
-                public new Dependency Child { get => base.Child; set => base.Child = value; }
-                public new Dependency Other { get => base.Other; set => base.Other = value; }
+                public new Dependency Child { [System.Obsolete("Read the annotated getter", true)] get => base.Child ?? new Dependency(); set => base.Child = value; }
+                public new Dependency Other { [System.Obsolete("Read the protected getter", true)] get => base.Other ?? new Dependency(); set => base.Other = value; }
             }
             public class Fixture
             {

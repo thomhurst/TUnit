@@ -207,6 +207,7 @@ internal sealed class PropertyInjector
         }
         catch (Exception ex)
         {
+            events.StaticInjectionFailed?.Invoke(instance);
             throw new InvalidOperationException(
                 $"Failed to inject properties for type '{instance.GetType().Name}': {ex.Message}", ex);
         }
@@ -266,7 +267,7 @@ internal sealed class PropertyInjector
         // Preserve that contract without acquiring unreadable attribute-owned dependencies.
         if (getter == null && !IsScalar(metadata.PropertyType) && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName, metadata.PropertyType)
             .IsDefined(typeof(IDataSourceAttribute), inherit: false)) throw MissingGetter(instance, metadata.PropertyName);
-        if (!metadata.PropertyType.IsValueType && getter?.Invoke(instance) is not null)
+        if (!metadata.PropertyType.IsValueType && ReadProperty(instance, getter, events) != null)
         {
             return;
         }
@@ -302,7 +303,9 @@ internal sealed class PropertyInjector
         resolvedValue = CastHelper.CastIfNeeded(metadata.PropertyType, resolvedValue);
 
         // Set the property value
+        events.StaticPropertyAssigning?.Invoke(instance, resolvedValue, metadata.PropertyName, metadata.PropertyType, getter);
         resolvedValue = PropertyAssignment.Assign(metadata.SetProperty, instance, resolvedValue, events, skipIfSetByAnotherRow: !metadata.PropertyType.IsValueType);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
 
         // Store the converted value for potential reuse (e.g., retries).
         // Use indexer to overwrite any pre-resolved unconverted value so that
@@ -340,7 +343,7 @@ internal sealed class PropertyInjector
     {
         var property = injection.Property;
         if (injection.Getter == null && !IsScalar(property.PropertyType)) throw MissingGetter(instance, property.Name);
-        if (!property.PropertyType.IsValueType && injection.Getter?.Invoke(instance) is not null)
+        if (!property.PropertyType.IsValueType && ReadProperty(instance, injection.Getter, events) != null)
         {
             return;
         }
@@ -363,7 +366,18 @@ internal sealed class PropertyInjector
         // doesn't know the data source type (e.g., custom data sources).
         resolvedValue = CastHelper.CastIfNeeded(property.PropertyType, resolvedValue);
 
-        PropertyAssignment.Assign(propertySetter, instance, resolvedValue, events, skipIfSetByAnotherRow: !property.PropertyType.IsValueType);
+        events.StaticPropertyAssigning?.Invoke(instance, resolvedValue, property.Name, property.PropertyType, injection.Getter);
+        resolvedValue = PropertyAssignment.Assign(propertySetter, instance, resolvedValue, events, skipIfSetByAnotherRow: !property.PropertyType.IsValueType);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
+    }
+
+    private static object? ReadProperty(object instance, Func<object, object?>? getter, TestContextEvents events)
+    {
+        if (getter == null) return null;
+        using var hold = events.HoldStaticRead?.Invoke();
+        var value = getter(instance);
+        events.StaticPropertyRead?.Invoke(instance, value);
+        return value;
     }
 
     // A write-only setter can consume a scalar without hiding a dependency from cleanup.
@@ -416,7 +430,8 @@ internal sealed class PropertyInjector
                     continue;
                 }
 
-                var value = getter(instance);
+                events.StaticPropertyReading?.Invoke(instance, metadata.PropertyName);
+                var value = ReadProperty(instance, getter, events);
                 await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }
@@ -426,7 +441,8 @@ internal sealed class PropertyInjector
             {
                 var injection = plan.ReflectionProperties[i];
                 if (injection.Getter == null) continue;
-                var value = injection.Getter(instance);
+                events.StaticPropertyReading?.Invoke(instance, injection.Property.Name);
+                var value = ReadProperty(instance, injection.Getter, events);
                 await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }
@@ -572,6 +588,9 @@ internal sealed class PropertyInjector
 #if NET
                 TraceScopeRegistry.RegisterFromDataSource(dataSource, args);
 #endif
+                context.Events.StaticPropertyResolved?.Invoke(context.Instance, value,
+                    args is [var created] && ReferenceEquals(created, value) &&
+                    dataSource is ITraceScopeProvider source && source.GetSharedTypes().FirstOrDefault() == SharedType.None);
                 // EnsureInitializedAsync handles property injection and initialization.
                 // ObjectInitializer is phase-aware: during Discovery phase, only IAsyncDiscoveryInitializer
                 // objects are initialized; regular IAsyncInitializer objects are deferred to Execution phase.

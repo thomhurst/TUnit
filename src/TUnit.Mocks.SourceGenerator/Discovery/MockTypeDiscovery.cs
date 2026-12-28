@@ -608,6 +608,7 @@ internal static class MockTypeDiscovery
             IsAbstract = namedType.IsAbstract,
             IsPartialMock = isPartialMock,
             IsWrapMock = isWrapMock,
+            IsUnboundGenericType = namedType.IsUnboundGenericType,
             TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(namedType, methods, properties, constructors)),
             Methods = methods,
             Properties = properties,
