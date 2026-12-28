@@ -18,6 +18,14 @@ public class CastHelperCultureTests
     }
 
     [Test]
+    public async Task Comma_In_Numeric_String_Is_A_Group_Separator_In_Every_Culture()
+    {
+        var result = WithCulture(DecimalCommaCulture(), () => CastHelper.Cast(typeof(double), "1,5"));
+
+        await Assert.That(result).IsEqualTo(15d);
+    }
+
+    [Test]
     public async Task String_To_Single_Ignores_Decimal_Comma_Culture()
     {
         var result = WithCulture(DecimalCommaCulture(), () => CastHelper.Cast(typeof(float), "1.5"));

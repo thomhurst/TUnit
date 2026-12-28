@@ -260,7 +260,7 @@ public static class CastHelper
         {
             try
             {
-                result = Enum.ToObject(targetType, value);
+                result = value is string name ? Enum.Parse(targetType, name) : Enum.ToObject(targetType, value);
                 return true;
             }
             catch
