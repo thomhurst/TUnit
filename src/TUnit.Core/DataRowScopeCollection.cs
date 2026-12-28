@@ -16,6 +16,7 @@ internal sealed class DataRowScopeCollection
     private HashSet<ScopeOwner>? _deferredPropertyCleanup;
     private List<PropertyCleanup>? _pendingPropertyCleanup;
     private int _preparingRoots;
+    private TaskCompletionSource<bool>? _rootsPrepared;
     private List<(ScopeOwner Parent, ScopeOwner Dependency)>? _propertyCleanupEdges;
     private readonly record struct PropertyCleanup(object Instance, object[] Children, ScopeOwner[] Parents, ScopeOwner[] Dependencies, bool IsReceiver);
 
@@ -196,14 +197,15 @@ internal sealed class DataRowScopeCollection
 
     // Even roots in the failed assignment can finish injection on another branch.
     // Refresh all deferred roots after setup, before releasing even an early alias.
-    private bool PrepareDeferredRoots()
+    private ValueTask<bool> PrepareDeferredRootsAsync()
     {
         lock (_lock)
         {
             // A getter can re-enter cleanup. Let the outer call finish preparing
             // the row, while an independent release must still run afterwards.
-            if (_preparingRoots == Environment.CurrentManagedThreadId) return false;
-            while (_preparingRoots != 0) Monitor.Wait(_lock);
+            if (_preparingRoots == Environment.CurrentManagedThreadId) return new(false);
+            if (_preparingRoots != 0)
+                return new((_rootsPrepared ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task);
             _preparingRoots = Environment.CurrentManagedThreadId;
         }
         try
@@ -214,9 +216,9 @@ internal sealed class DataRowScopeCollection
                 HashSet<ScopeOwner> pending;
                 lock (_lock)
                 {
-                    if (_pendingPropertyCleanup is not { Count: > 0 }) return true;
+                    if (_pendingPropertyCleanup is not { Count: > 0 }) return new(true);
                     pending = ResolvePropertyScopes(_pendingPropertyCleanup);
-                    if (pending.Count == 0) return true;
+                    if (pending.Count == 0) return new(true);
                 }
                 // A clone may already have completed a shared owner.
                 var roots = pending.Where(owner => !owner.IsDisposed).SelectMany(owner => owner.GetRoots());
@@ -233,18 +235,27 @@ internal sealed class DataRowScopeCollection
         }
         finally
         {
+            TaskCompletionSource<bool>? ready;
             lock (_lock)
             {
                 _preparingRoots = 0;
                 _pendingPropertyCleanup = null;
-                Monitor.PulseAll(_lock);
+                ready = _rootsPrepared;
+                _rootsPrepared = null;
             }
+            ready?.TrySetResult(true);
         }
+    }
+
+    private async ValueTask<List<Exception>?> ReleaseAfterPreparationAsync(object? instance, List<Exception>? exceptions)
+    {
+        if (!await PrepareDeferredRootsAsync().ConfigureAwait(false)) return exceptions;
+        return await (instance == null ? CompleteAsync(exceptions) : ReleaseAsync(instance, exceptions)).ConfigureAwait(false);
     }
 
     internal ValueTask<List<Exception>?> ReleaseAsync(object instance, List<Exception>? exceptions = null)
     {
-        if (_pendingPropertyCleanup != null && !PrepareDeferredRoots()) return new ValueTask<List<Exception>?>(exceptions);
+        if (_pendingPropertyCleanup != null) return ReleaseAfterPreparationAsync(instance, exceptions);
         ScopeOwner[] owners;
         lock (_lock)
         {
@@ -257,7 +268,7 @@ internal sealed class DataRowScopeCollection
 
     internal ValueTask<List<Exception>?> CompleteAsync(List<Exception>? exceptions = null)
     {
-        if (_pendingPropertyCleanup != null && !PrepareDeferredRoots()) return new ValueTask<List<Exception>?>(exceptions);
+        if (_pendingPropertyCleanup != null) return ReleaseAfterPreparationAsync(null, exceptions);
         ScopeOwner[] owners;
         lock (_lock)
             owners = GetCompletionOrder();

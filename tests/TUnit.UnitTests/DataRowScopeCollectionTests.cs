@@ -57,6 +57,56 @@ public class DataRowScopeCollectionTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ConcurrentCleanupAwaitsPreparationWithoutBlockingTheCaller(bool complete)
+    {
+        var scopes = new DataRowScopeCollection();
+        var service = new Scope();
+        var parent = new ConsumerScope(service);
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        var reads = 0;
+        var child = new DeferredRoot(() =>
+        {
+            Interlocked.Increment(ref reads);
+            var reentrant = scopes.CompleteAsync();
+            entered.TrySetResult(reentrant.IsCompletedSuccessfully && parent.DisposeCount == 0 && service.DisposeCount == 0);
+            resume.Wait(TimeSpan.FromMinutes(2));
+        });
+        scopes.RegisterObject(scopes.Register(service), child);
+        scopes.RegisterObject(scopes.Register(parent), parent);
+        scopes.RegisterPropertyCleanup(null, parent, [child]);
+
+        var first = Task.Run(async () => await scopes.ReleaseAsync(child));
+        ValueTask<List<Exception>?> pending;
+        try
+        {
+            await Assert.That(await entered.Task.WaitAsync(TimeSpan.FromMinutes(2))).IsTrue();
+            pending = complete ? scopes.CompleteAsync() : scopes.ReleaseAsync(parent);
+            await Assert.That(pending.IsCompleted).IsFalse();
+            await Assert.That((parent.DisposeCount, service.DisposeCount)).IsEqualTo((0, 0));
+        }
+        finally
+        {
+            resume.Set();
+        }
+
+        await Assert.That(await first.WaitAsync(TimeSpan.FromMinutes(2))).IsNull();
+        await Assert.That(await pending.AsTask().WaitAsync(TimeSpan.FromMinutes(2))).IsNull();
+        await Assert.That((parent.DisposeCount, service.DisposeCount)).IsEqualTo((1, complete ? 1 : 0));
+        await scopes.CompleteAsync();
+        await Assert.That(reads).IsEqualTo(1);
+        await Assert.That(parent.ServiceWasAlive).IsTrue();
+        await Assert.That((parent.DisposeCount, service.DisposeCount)).IsEqualTo((1, 1));
+    }
+
+    private sealed class DeferredRoot(Action onRead)
+    {
+        public NestedInitializer? Child { get { onRead(); return null; } }
+    }
+
+    [Test]
     public async Task CyclicScopeDependenciesCloseBeforeTheirExternalService()
     {
         var scopes = new DataRowScopeCollection();
