@@ -33,7 +33,7 @@ public sealed class String_ContainsMessage_DefaultInterpolatedStringHandler_Asse
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -75,7 +75,7 @@ public sealed class String_EndsWithMessage_DefaultInterpolatedStringHandler_Asse
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)

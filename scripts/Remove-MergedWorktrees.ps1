@@ -70,7 +70,7 @@
 #   - worktrees with NO merge evidence are kept and listed; opt in to reaping old
 #     clean ones with -StaleDays <n>
 #
-# Run it once per loop iteration (cheap: ~3 gh calls in bulk, plus one association
+# Run it periodically from the shared background sweep (cheap: ~3 gh calls in bulk, plus one association
 # and at most one item-state call per unmatched leftover — a set that shrinks to
 # near-zero after the first run).
 #

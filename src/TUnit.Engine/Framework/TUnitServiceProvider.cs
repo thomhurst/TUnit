@@ -187,7 +187,6 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var testStateManager = Register(new TestStateManager());
         var testContextRestorer = Register(new TestContextRestorer());
         var testMethodInvoker = Register(new TestMethodInvoker());
-        var hashSetPool = Register(new HashSetPool());
 
         // Use the mode already determined earlier
         ITestDataCollector dataCollector;
@@ -218,7 +217,11 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
                 EventReceiverOrchestrator));
 
         var dependencyResolver = Register(new TestDependencyResolver());
-        DiscoveryService = Register(new TestDiscoveryService(TestExecutor, TestBuilderPipeline, TestFilterService, dependencyExpander, dependencyResolver));
+        DiscoveryService = Register(new TestDiscoveryService(TestExecutor, TestBuilderPipeline, TestFilterService, dependencyExpander, dependencyResolver, TestShard.FromOptions(CommandLineOptions)));
+#if NET
+        DiscoveryService.Impact = Register(new ImpactSession(CommandLineOptions, Logger));
+        MessageBus.Impact = DiscoveryService.Impact;
+#endif
 
         // Create test finder service after discovery service so it can use its cache
         TestFinder = Register<ITestFinder>(new TestFinder(DiscoveryService));
@@ -242,6 +245,9 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var sessionUid = context.Request.Session.SessionUid;
         var isFailFastEnabled = CommandLineOptions.TryGetOptionArgumentList(FailFastCommandProvider.FailFast, out _);
         FailFastCancellationSource = Register(new CancellationTokenSource());
+#if NET
+        DiscoveryService.Impact.FailFast = FailFastCancellationSource.Token;
+#endif
 
         var notInParallelLock = Register(new NotInParallelLock());
 
@@ -267,10 +273,9 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var constraintKeyScheduler = Register<IConstraintKeyScheduler>(new ConstraintKeyScheduler(
             testRunner,
             Logger,
-            hashSetPool,
             maxParallelismLimiter));
 
-        var staticPropertyHandler = Register(new StaticPropertyHandler(Logger, objectTracker, trackableObjectGraphProvider, lazyPropertyInjector, objectGraphDiscoveryService, ContextProvider.TestSessionContext));
+        var staticPropertyHandler = Register(new StaticPropertyHandler(Logger, objectTracker, trackableObjectGraphProvider, lazyPropertyInjector, ContextProvider.TestSessionContext, afterHookPairTracker.FixtureCleanup));
 
         var dynamicTestQueue = Register<IDynamicTestQueue>(new DynamicTestQueue(MessageBus));
 

@@ -35,7 +35,7 @@ public sealed class Int_IsDefault_T_Assertion<T> : Assertion<int>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value!.IsDefault<T>(_obj);

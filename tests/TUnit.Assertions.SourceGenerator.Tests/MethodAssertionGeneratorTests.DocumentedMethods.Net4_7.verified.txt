@@ -33,7 +33,7 @@ public sealed class Int_IsMultipleOf_Int_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value!.IsMultipleOf(_factor);
@@ -70,7 +70,7 @@ public sealed class Long_IsMultipleOf_Long_Assertion : Assertion<long>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value!.IsMultipleOf(_factor);
@@ -108,7 +108,7 @@ public sealed class T_IsSameValueAs_T_Assertion<T> : Assertion<T>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value!.IsSameValueAs<T>(_other);
@@ -142,7 +142,7 @@ public sealed class Int_IsOdd_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value!.IsOdd();
@@ -176,7 +176,7 @@ public sealed class Int_IsPowerOfTwo_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value > 0 && (value & (value - 1)) == 0;
@@ -266,7 +266,7 @@ public sealed class Int_IsDivisibleByThree_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value % 3 == 0;
@@ -323,7 +323,7 @@ public sealed class String_IsUpperCase_Assertion : Assertion<string>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -385,7 +385,7 @@ public sealed class String_IsTrimmed_Assertion : Assertion<string>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)

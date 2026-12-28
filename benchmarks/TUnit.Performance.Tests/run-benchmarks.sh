@@ -61,9 +61,9 @@ if [ "$FILTER" != "*" ]; then
 fi
 
 if [ "$JOB" = "Net11_0" ]; then
-    ARGS+=("--job" "Net11_0")
+    ARGS+=("--runtimes" "net11.0")
 elif [ "$JOB" = "NativeAot11_0" ]; then
-    ARGS+=("--job" "NativeAot11_0")
+    ARGS+=("--runtimes" "nativeaot11.0")
 fi
 
 if [ "$QUICK" = true ]; then

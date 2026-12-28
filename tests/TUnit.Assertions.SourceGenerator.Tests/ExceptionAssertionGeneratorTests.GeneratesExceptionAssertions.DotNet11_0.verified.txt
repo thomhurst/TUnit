@@ -30,7 +30,7 @@ public sealed class Exception_HasInnerException_Assertion : Assertion<System.Exc
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -69,7 +69,7 @@ public sealed class Exception_HasNoInnerException_Assertion : Assertion<System.E
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -108,7 +108,7 @@ public sealed class Exception_HasStackTrace_Assertion : Assertion<System.Excepti
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -147,7 +147,7 @@ public sealed class Exception_HasNoData_Assertion : Assertion<System.Exception>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -186,7 +186,7 @@ public sealed class Exception_HasHelpLink_Assertion : Assertion<System.Exception
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -225,7 +225,7 @@ public sealed class Exception_HasNoHelpLink_Assertion : Assertion<System.Excepti
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -264,7 +264,7 @@ public sealed class Exception_HasSource_Assertion : Assertion<System.Exception>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -303,7 +303,7 @@ public sealed class Exception_HasNoSource_Assertion : Assertion<System.Exception
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -343,7 +343,7 @@ public sealed class Exception_HasTargetSite_Assertion : Assertion<System.Excepti
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -383,7 +383,7 @@ public sealed class Exception_HasNoTargetSite_Assertion : Assertion<System.Excep
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)

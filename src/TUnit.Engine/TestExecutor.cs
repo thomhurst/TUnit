@@ -267,28 +267,11 @@ internal class TestExecutor
             // Class/session lifecycle spans stay on the separate TUnit.Lifecycle source.
             if (TUnitActivitySource.Source.HasListeners())
             {
-                var testDetails = executableTest.Context.Metadata.TestDetails;
-
                 // Clear ambient activity so StartActivity creates a root (new TraceId).
                 // Safe: Activity.Current is AsyncLocal, so this only affects this async context.
                 Activity.Current = null;
 
-                executableTest.Context.Activity = TUnitActivitySource.StartActivity(
-                    TUnitActivitySource.SpanTestCase,
-                    ActivityKind.Internal,
-                    parentContext: default,
-                    [
-                        new(TUnitActivitySource.TagTestCaseName, testDetails.TestName),
-                        new(TUnitActivitySource.TagTestSuiteName, testDetails.ClassType.Name),
-                        new(TUnitActivitySource.TagTestClass, testDetails.ClassType.FullName),
-                        new(TUnitActivitySource.TagClassNamespace, testDetails.ClassType.Namespace),
-                        new(TUnitActivitySource.TagTestMethod, testDetails.MethodName),
-                        new(TUnitActivitySource.TagAssemblyName, AssemblyNameCache.GetOrAdd(testAssembly, static a => a.GetName().Name)),
-                        new(TUnitActivitySource.TagSessionId, executableTest.Context.ClassContext.AssemblyContext.TestSessionContext.Id),
-                        new(TUnitActivitySource.TagTestId, executableTest.Context.Id),
-                        new(TUnitActivitySource.TagTestNodeUid, testDetails.TestId),
-                        new(TUnitActivitySource.TagTestCategories, testDetails.Categories.ToArray())
-                    ]);
+                executableTest.Context.Activity = CreateTestActivity(executableTest.Context, testAssembly);
 
                 executableTest.Context.Activity?.SetBaggage(TUnitActivitySource.TagTestId, executableTest.Context.Id);
 
@@ -297,7 +280,7 @@ internal class TestExecutor
                 {
                     TraceRegistry.Register(
                         testActivity.TraceId.ToString(),
-                        testDetails.TestId,
+                        executableTest.Context.Metadata.TestDetails.TestId,
                         executableTest.Context.Id);
                 }
             }
@@ -589,6 +572,29 @@ internal class TestExecutor
     }
 
 #if NET
+    internal static Activity? CreateTestActivity(TestContext context, Assembly testAssembly)
+    {
+        var testDetails = context.Metadata.TestDetails;
+        return TUnitActivitySource.StartActivity(
+            TUnitActivitySource.SpanTestCase,
+            ActivityKind.Internal,
+            parentContext: default,
+            [
+                new(TUnitActivitySource.TagTestCaseName, testDetails.TestName),
+                new(TUnitActivitySource.TagTestSuiteName, testDetails.ClassType.Name),
+                new(TUnitActivitySource.TagTestClass, testDetails.ClassType.FullName),
+                new(TUnitActivitySource.TagClassNamespace, testDetails.ClassType.Namespace),
+                new(TUnitActivitySource.TagTestMethod, testDetails.MethodName),
+                new(TUnitActivitySource.TagAssemblyName, AssemblyNameCache.GetOrAdd(testAssembly, static a => a.GetName().Name)),
+                new(TUnitActivitySource.TagSessionId, context.ClassContext.AssemblyContext.TestSessionContext.Id),
+                new(TUnitActivitySource.TagTestId, context.Id),
+                new(TUnitActivitySource.TagTestNodeUid, testDetails.TestId),
+                new(TUnitActivitySource.TagTestCategories, testDetails.CategoriesIfCreated is { Count: > 0 } categories
+                    ? categories.ToArray()
+                    : Array.Empty<string>())
+            ]);
+    }
+
     internal static void FinishTestActivity(AbstractExecutableTest executableTest)
     {
         var activity = executableTest.Context.Activity;

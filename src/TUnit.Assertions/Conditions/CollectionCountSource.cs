@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using TUnit.Assertions.Core;
+using TUnit.Assertions.Exceptions;
 using TUnit.Assertions.Sources;
 
 namespace TUnit.Assertions.Conditions;
@@ -222,7 +223,7 @@ public class CollectionCountEqualsAssertion<TCollection, TItem> : CollectionCond
                         await resultingAssertion.AssertAsync();
                         _actualCount++;
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (AssertionException)
                     {
                         // Item did not satisfy the assertion, don't count it
                     }

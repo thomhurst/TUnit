@@ -83,6 +83,24 @@ internal class AssertionScope : IDisposable
         CurrentScope.Value = scope;
     }
 
+    // Runs an assertion the way it runs outside Assert.Multiple, so assertions awaited inside it throw and it sees
+    // their outcome. A failure that still escapes is collected here, and resultWhenCollected is returned instead.
+    // Clearing the scope affects only this call: an async method restores its caller's AsyncLocal values on return.
+    internal async Task<T> RunAndCollectFailureAsync<T>(Func<Task<T>> assertion, T resultWhenCollected)
+    {
+        SetCurrentAssertionScope(null);
+
+        try
+        {
+            return await assertion();
+        }
+        catch (AssertionException exception)
+        {
+            AddException(exception);
+            return resultWhenCollected;
+        }
+    }
+
     internal void AddException(AssertionException exception)
     {
         lock (_exceptionsLock)

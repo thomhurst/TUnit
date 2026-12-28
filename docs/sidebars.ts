@@ -160,6 +160,7 @@ const sidebars: SidebarsConfig = {
       collapsed: true,
       items: [
         'execution/test-filters',
+        'execution/impact',
         'execution/parameters',
         'execution/cancellation',
         'execution/timeouts',

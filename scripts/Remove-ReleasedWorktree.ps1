@@ -9,19 +9,20 @@ function Remove-ReleasedWorktree {
     )
 
     if (-not (Test-Path -LiteralPath $Worktree)) { return }
-    $target = (Resolve-Path -LiteralPath $Worktree).Path.TrimEnd('\', '/')
+    . (Join-Path $PSScriptRoot 'FilesystemPath.ps1')
+    $target = Get-NormalizedFilesystemPath -Path $Worktree
     $common = git rev-parse --path-format=absolute --git-common-dir 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the calling repository.' }
     $targetCommon = git -C $target rev-parse --path-format=absolute --git-common-dir 2>$null
-    if ($LASTEXITCODE -ne 0 -or $targetCommon -ne $common) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-SameFilesystemPath -Left $targetCommon -Right $common)) {
         throw "Worktree belongs to another repository: $target"
     }
     $top = git -C $target rev-parse --show-toplevel 2>$null
-    if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($top) -ne $target) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-SameFilesystemPath -Left $top -Right $target)) {
         throw "Not a worktree root: $target"
     }
     $gitDirectory = git -C $target rev-parse --absolute-git-dir 2>$null
-    if ($LASTEXITCODE -ne 0 -or $gitDirectory -eq $common -or
+    if ($LASTEXITCODE -ne 0 -or (Test-SameFilesystemPath -Left $gitDirectory -Right $common) -or
         (Test-Path -LiteralPath (Join-Path $gitDirectory 'locked'))) {
         Write-Host "Preserving main or Git-locked worktree: $target"
         return
@@ -30,14 +31,14 @@ function Remove-ReleasedWorktree {
     $markerOwner = git -C $target config --worktree --get agent.lockWorktree 2>$null
     # A marker copied in by `git worktree add` names another checkout's path.
     if ($marker -cne $LockName -or -not $markerOwner -or
-        [IO.Path]::GetFullPath($markerOwner.Trim()).TrimEnd('\', '/') -ne $target) {
+        -not (Test-SameFilesystemPath -Left $markerOwner.Trim() -Right $target)) {
         Write-Host "Preserving worktree without a matching lock marker: $target"
         return
     }
     $entries = @(git worktree list --porcelain)
     if ($LASTEXITCODE -ne 0) { throw 'Cannot list registered worktrees.' }
     $paths = @($entries | Where-Object { $_.StartsWith('worktree ') } |
-        ForEach-Object { [IO.Path]::GetFullPath($_.Substring(9)).TrimEnd('\', '/') })
+        ForEach-Object { Get-NormalizedFilesystemPath -Path $_.Substring(9) })
     if ($target -notin $paths -or $paths.Count -eq 0) { throw "Unregistered worktree: $target" }
     $repo = $paths[0]
     $relative = [IO.Path]::GetRelativePath($repo, $target)

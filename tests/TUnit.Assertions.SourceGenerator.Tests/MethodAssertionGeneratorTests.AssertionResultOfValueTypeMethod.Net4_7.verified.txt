@@ -30,7 +30,7 @@ public sealed class String_ParsesAsInt_Assertion : Assertion<string>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -94,7 +94,7 @@ public sealed class String_ParsesAsIntAsync_Assertion : Assertion<string>
 
         if (exception != null)
         {
-            return AssertionResult.Failed($"threw {exception.GetType().FullName}");
+            return AssertionResult.Failed($"threw {exception.GetType().FullName}", exception);
         }
 
         if (value is null)
@@ -158,7 +158,7 @@ public sealed class String_MaybeLength_Assertion : Assertion<string>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -224,7 +224,7 @@ public sealed class T_IsPositiveValue_Assertion<T> : Assertion<T>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var typedResult = value!.IsPositiveValue<T>();

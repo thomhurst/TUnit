@@ -77,5 +77,5 @@ public class NotEquivalentToAssertion<TCollection, TItem> : CollectionComparerBa
     }
 
     protected override string GetExpectation() =>
-        $"to not be equivalent to [{string.Join(", ", _notExpected)}]";
+        $"to not be equivalent to [{MessageValue.FormatItems(_notExpected)}]";
 }

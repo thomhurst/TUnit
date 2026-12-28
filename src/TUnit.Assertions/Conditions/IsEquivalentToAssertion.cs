@@ -78,5 +78,5 @@ public class IsEquivalentToAssertion<TCollection, TItem> : CollectionComparerBas
     }
 
     protected override string GetExpectation() =>
-        $"to be equivalent to [{_cachedExpectedFormat ??= string.Join(", ", _expected)}]";
+        $"to be equivalent to [{_cachedExpectedFormat ??= MessageValue.FormatItems(_expected)}]";
 }

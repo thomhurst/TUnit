@@ -95,6 +95,13 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
     public string? AutoMockFactoryMethod { get; init; }
 
     /// <summary>
+    /// Type parameters of the mocked type that <see cref="AutoMockFactoryMethod"/> passes to a
+    /// returned interface that takes them by value. That interface's generated factory drops
+    /// <c>allows ref struct</c>, so the factory is removed when the mocked type keeps it (#8170).
+    /// </summary>
+    public EquatableArray<string> AutoMockByValueTypeParameters { get; init; } = EquatableArray<string>.Empty;
+
+    /// <summary>
     /// Whether non-derived generated code in the consumer assembly can name every type in this
     /// member's signature. Inaccessible members still need an override when abstract, but cannot
     /// have setup or verification extensions generated for them.
@@ -205,6 +212,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             && IsRefStructReturn == other.IsRefStructReturn
             && IsStaticAbstract == other.IsStaticAbstract
             && AutoMockFactoryMethod == other.AutoMockFactoryMethod
+            && AutoMockByValueTypeParameters.Equals(other.AutoMockByValueTypeParameters)
             && IsSignatureAccessibleFromAssembly == other.IsSignatureAccessibleFromAssembly
             && OwnerTypeIndex == other.OwnerTypeIndex
             && IsReturnTypeStaticAbstractInterface == other.IsReturnTypeStaticAbstractInterface
@@ -229,6 +237,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             hash = hash * 31 + GetterAccessModifier.GetHashCode();
             hash = hash * 31 + SetterAccessModifier.GetHashCode();
             hash = hash * 31 + (AutoMockFactoryMethod?.GetHashCode() ?? 0);
+            hash = hash * 31 + AutoMockByValueTypeParameters.GetHashCode();
             hash = hash * 31 + IsSignatureAccessibleFromAssembly.GetHashCode();
             hash = hash * 31 + OwnerTypeIndex;
             hash = hash * 31 + IsReturnTypeStaticAbstractInterface.GetHashCode();

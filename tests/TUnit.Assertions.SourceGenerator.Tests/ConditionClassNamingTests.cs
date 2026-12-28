@@ -115,7 +115,7 @@ internal class ConditionClassNamingTests
         await Assert.That(names).IsEquivalentTo(new[]
         {
             @"StringMethodsSharedWithStringAssertion: $""to {(_negated ? ""not "" : """")}be first""",
-            @"StringMethodsSharedWithStringFCB89BCBAssertion: $""to {(_negated ? ""not "" : """")}be second""",
+            @"StringMethodsSharedWithStringBABD6E9AAssertion: $""to {(_negated ? ""not "" : """")}be second""",
         });
         await Assert.That(overloadNames).IsEquivalentTo(new[] { "StringOverloadsMatchesWithStringAnd1MoreAssertion", "StringOverloadsMatchesWithStringAnd1More93A8D49CAssertion" });
     }

@@ -247,7 +247,7 @@ internal static class TestContextExtensions
 
         // The same fixture can be supplied by constructor data, method data and injected
         // properties. Receiver callbacks belong to the instance, not each argument occurrence.
-        var visited = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer.Instance);
+        var visited = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
         var uniqueCount = 0;
         foreach (var item in result)
         {

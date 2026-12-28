@@ -9,7 +9,7 @@ sidebar_position: 6
 > Combinatorial test generation and execution
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-12-13** from the latest CI run.
+This benchmark was automatically generated on **2026-12-27** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
@@ -18,12 +18,12 @@ This benchmark was automatically generated on **2026-12-13** from the latest CI 
 
 | Framework | Version | Mean | Median | StdDev |
 |-----------|---------|------|--------|--------|
-| **TUnit** | 1.92.1 | 421.5 ms | 421.3 ms | 22.65 ms |
-| NUnit | 5.0.0 | 1,365.8 ms | 1,362.8 ms | 39.06 ms |
-| MSTest | 4.5.3 | 1,314.9 ms | 1,313.3 ms | 31.60 ms |
-| xUnit3 | 4.0.4 | 684.2 ms | 689.2 ms | 22.15 ms |
-| **TUnit (AOT)** | 1.92.1 | 163.2 ms | 163.3 ms | 0.69 ms |
-| xUnit3_AOT | 4.0.4 | 267.6 ms | 267.7 ms | 0.82 ms |
+| **TUnit** | 1.95.10 | 426.3 ms | 427.5 ms | 14.65 ms |
+| NUnit | 5.0.0 | 1,396.9 ms | 1,392.8 ms | 37.29 ms |
+| MSTest | 4.5.3 | 1,300.5 ms | 1,302.0 ms | 23.58 ms |
+| xUnit3 | 4.0.4 | 670.9 ms | 669.8 ms | 28.68 ms |
+| **TUnit (AOT)** | 1.95.10 | 161.2 ms | 161.1 ms | 0.39 ms |
+| xUnit3_AOT | 4.0.4 | 264.6 ms | 264.5 ms | 0.59 ms |
 
 ## 📈 Visual Comparison
 
@@ -61,8 +61,8 @@ This benchmark was automatically generated on **2026-12-13** from the latest CI 
 xychart-beta
   title "MatrixTests Performance Comparison"
   x-axis ["TUnit", "NUnit", "MSTest", "xUnit3", "TUnit_AOT", "xUnit3_AOT"]
-  y-axis "Time (ms)" 0 --> 1639
-  bar [421.5, 1365.8, 1314.9, 684.2, 163.2, 267.6]
+  y-axis "Time (ms)" 0 --> 1677
+  bar [426.3, 1396.9, 1300.5, 670.9, 161.2, 264.6]
 ```
 
 ## 🎯 Key Insights
@@ -75,4 +75,4 @@ This benchmark compares TUnit's performance against NUnit, MSTest, xUnit3, xUnit
 View the [benchmarks overview](/docs/benchmarks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-12-13T00:26:23.033Z*
+*Last generated: 2026-12-27T00:27:43.183Z*

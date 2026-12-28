@@ -43,6 +43,8 @@
 #   defer    -LockName pr-1234 -Fingerprint <text> [-DeferSeconds n]
 #              exit 0                    -> records that the item was deferred while its
 #                                           GitHub state matched <text>; expires after n s
+#   undefer  -LockName pr-1234            -> drops the item's deferral record; exit 0
+#   held -LockName pr-1234[,issue-56,...] -> occupied names only
 #   deferred -LockName pr-1234[,issue-56,...]
 #              stdout = one `<lock name>=<fingerprint>` line per recorded deferral; exit 0
 #   Deferral records are advisory. Start-IssuePrLoop.ps1 skips an item while its current
@@ -77,7 +79,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('acquire', 'release', 'renew', 'status', 'ping', 'defer', 'deferred')]
+    [ValidateSet('acquire', 'release', 'renew', 'status', 'ping', 'defer', 'undefer', 'deferred', 'held')]
     [string]$Verb,
 
     [string]$LockName = '',
@@ -103,8 +105,6 @@ $stateRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'tunit-agent-locks'
 
 function Die([int]$code, [string]$msg) { if ($msg) { [Console]::Error.WriteLine($msg) }; exit $code }
 
-function Get-MarkerPath([string]$Path) { return [IO.Path]::GetFullPath($Path.Trim()).TrimEnd('\', '/') }
-
 function Set-WorktreeLockMarker([string]$Path) {
     # The main checkout is shared, never a work item's worktree, and new worktrees
     # inherit its config.worktree, so it never receives a marker.
@@ -113,7 +113,7 @@ function Set-WorktreeLockMarker([string]$Path) {
     $commonDirectory = git -C $Path rev-parse --path-format=absolute --git-common-dir 2>$null
     if ($LASTEXITCODE -ne 0) { return }
     $top = git -C $Path rev-parse --show-toplevel 2>$null
-    if ($LASTEXITCODE -ne 0 -or -not $top -or $gitDirectory -eq $commonDirectory) {
+    if ($LASTEXITCODE -ne 0 -or -not $top -or (Test-SameFilesystemPath -Left $gitDirectory -Right $commonDirectory)) {
         [Console]::Error.WriteLine("not writing lock marker: $Path is not a linked worktree")
         return
     }
@@ -122,7 +122,7 @@ function Set-WorktreeLockMarker([string]$Path) {
     git -C $Path config --local extensions.worktreeConfig true 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) { return }
     git -C $Path config --worktree agent.lockName $LockName 2>$null | Out-Null
-    git -C $Path config --worktree agent.lockWorktree (Get-MarkerPath $top) 2>$null | Out-Null
+    git -C $Path config --worktree agent.lockWorktree (Get-NormalizedFilesystemPath -Path $top.Trim()) 2>$null | Out-Null
 }
 
 function Resolve-OwnerIdentity([string]$Explicit) {
@@ -164,6 +164,24 @@ $lockKey = "tunit:agent-lock:$LockName"
 $metaKey = "tunit:agent-lock-meta:$LockName"
 $deferKey = "tunit:agent-defer:$LockName"
 
+# Stop Redis after ten minutes with no caller and no held lock: one always-running
+# container keeps Docker's whole VM in memory. Every verb starts it again, and the
+# append-only file keeps locks and deferrals. The watcher opens one connection per
+# check, so any larger step in the count means a caller used Redis.
+$redisCommand = @'
+(
+  idle=0 last=0
+  while sleep 60; do
+    set -- $(printf 'INFO stats\nKEYS *:agent-lock:*\n' | redis-cli | tr -d '\r' |
+      awk -F: '/^total_connections_received:/ { seen = $2 } /:agent-lock:/ { held = 1 } END { print seen + 0, held + 0 }')
+    if [ $1 -eq $((last + 1)) ] && [ $2 -eq 0 ]; then idle=$((idle + 1)); else idle=0; fi
+    last=$1
+    [ $idle -lt 10 ] || redis-cli shutdown
+  done
+) &
+exec docker-entrypoint.sh redis-server --save '' --appendonly yes --appendfsync everysec
+'@.Replace("`r", '')
+
 function Ensure-AgentRedis {
     # One inspect tells missing vs stopped vs running: error exit = missing,
     # 'false' = stopped, 'true' = running. Warm path (the common loop case) costs
@@ -183,8 +201,8 @@ function Ensure-AgentRedis {
         $found = $LASTEXITCODE -eq 0
     }
     if (-not $found) {
-        docker run -d --name $redisContainer --restart unless-stopped -v "${redisContainer}-data:/data" redis:7-alpine `
-            redis-server --save '' --appendonly yes --appendfsync everysec 2>$null | Out-Null
+        docker run -d --name $redisContainer --restart no -v "${redisContainer}-data:/data" redis:7-alpine `
+            sh -c $redisCommand 2>$null | Out-Null
     }
     else {
         docker start $redisContainer | Out-Null
@@ -219,7 +237,7 @@ function Read-Token {
     if ($t) { $t.Trim() } else { $null }
 }
 
-if ($Verb -ne 'status') { Ensure-AgentRedis }
+Ensure-AgentRedis
 
 switch ($Verb) {
 
@@ -300,6 +318,19 @@ switch ($Verb) {
         exit 0
     }
 
+    'undefer' {
+        $null = Redis DEL $deferKey
+        exit 0
+    }
+
+    'held' {
+        # Read only occupancy, never ownership tokens.
+        $names = @($LockName -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if (-not $names.Count) { exit 0 }
+        $keys = @($names | ForEach-Object { "tunit:agent-lock:$_" })
+        Redis EVAL "local r = {}; for i,k in ipairs(KEYS) do if redis.call('EXISTS',k)==1 then r[#r+1]=ARGV[i] end end return r" $keys.Count @keys @names
+        exit 0
+    }
     'deferred' {
         # Accepts a comma-separated list so a survey checks every candidate in one call.
         # Prints one `<lock name>=<fingerprint>` line per recorded deferral.

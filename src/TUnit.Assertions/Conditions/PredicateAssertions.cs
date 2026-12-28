@@ -38,7 +38,7 @@ public class SatisfiesAssertion<TValue> : Assertion<TValue>
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"received {value}"));
+        return Task.FromResult(AssertionResult.Failed($"received {MessageValue.Format(value)}"));
     }
 
     protected override string GetExpectation() => $"to satisfy {_predicateDescription}";
@@ -90,8 +90,8 @@ public class IsEquatableOrEqualToAssertion<TValue> : ComparerBasedAssertion<TVal
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"received {value}"));
+        return Task.FromResult(AssertionResult.Failed($"received {MessageValue.Format(value)}"));
     }
 
-    protected override string GetExpectation() => $"to be equal to {_expected}";
+    protected override string GetExpectation() => $"to be equal to {MessageValue.Format(_expected)}";
 }

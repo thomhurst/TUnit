@@ -18,7 +18,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
 {
     private readonly TValue? _expected;
     private readonly IEqualityComparer<TValue>? _comparer;
-    private readonly HashSet<Type> _ignoredTypes = new();
+    private HashSet<Type>? _ignoredTypes;
     private string? _cachedExpectedFormat;
 
     // Cache reflection results for better performance in deep comparison
@@ -34,7 +34,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
     /// The member types excluded via <see cref="IgnoringType{TIgnore}"/>, for assertions that delegate
     /// their comparison to another <see cref="EqualsAssertion{T}"/>.
     /// </summary>
-    internal IReadOnlyCollection<Type> IgnoredTypes => _ignoredTypes;
+    internal IReadOnlyCollection<Type> IgnoredTypes => _ignoredTypes ?? (IReadOnlyCollection<Type>)Array.Empty<Type>();
 
     // Constructor 1: Just expected value
     public EqualsAssertion(
@@ -63,7 +63,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
     /// </summary>
     public EqualsAssertion<TValue> IgnoringType<TIgnore>()
     {
-        _ignoredTypes.Add(typeof(TIgnore));
+        (_ignoredTypes ??= new()).Add(typeof(TIgnore));
         Context.ExpressionBuilder.Append($".IgnoringType<{typeof(TIgnore).Name}>()");
         return this;
     }
@@ -74,7 +74,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
     /// </summary>
     public EqualsAssertion<TValue> IgnoringType(Type type)
     {
-        _ignoredTypes.Add(type);
+        (_ignoredTypes ??= new()).Add(type);
         Context.ExpressionBuilder.Append($".IgnoringType(typeof({type.Name}))");
         return this;
     }
@@ -94,7 +94,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
         // knowledge of the ignored-type set, so any "differs at member X" hint it produced
         // could falsely flag a member the user explicitly opted out of comparing. DeepEquals
         // already produces a member-aware failure message that respects _ignoredTypes.
-        if (_ignoredTypes.Count > 0)
+        if (_ignoredTypes is { Count: > 0 })
         {
             // Use reference-based tracking to detect cycles
             var visited = new HashSet<object>(ReferenceEqualityComparer<object>.Instance);
@@ -104,7 +104,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
                 return AssertionResult._passedTask;
             }
 
-            return Task.FromResult(AssertionResult.Failed(result.Message ?? $"received {value}"));
+            return Task.FromResult(AssertionResult.Failed(result.Message ?? $"received {MessageValue.Format(value)}"));
         }
 
         // Standard equality comparison
@@ -144,7 +144,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
             return Task.FromResult(AssertionResult.Failed(diffMessage));
         }
 
-        return Task.FromResult(AssertionResult.Failed($"received {value}"));
+        return Task.FromResult(AssertionResult.Failed($"received {MessageValue.Format(value)}"));
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Structural diff is best-effort; gracefully degrades when reflection is unavailable")]
@@ -172,7 +172,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
             return false;
         }
 
-        message = $"received {actual} ({formatted})";
+        message = $"received {MessageValue.Format(actual)} ({formatted})";
         return true;
     }
 
@@ -264,7 +264,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
 
         if (actual == null || expected == null)
         {
-            return (false, $"one value is null: actual={actual}, expected={expected}");
+            return (false, $"one value is null: actual={MessageValue.Format(actual)}, expected={MessageValue.Format(expected)}");
         }
 
         var type = actual.GetType();
@@ -284,7 +284,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
         {
             if (!Equals(actual, expected))
             {
-                return (false, $"values differ: {actual} vs {expected}");
+                return (false, $"values differ: {MessageValue.Format(actual)} vs {MessageValue.Format(expected)}");
             }
 
             return (true, null);
@@ -318,7 +318,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
             {
                 if (!Equals(actualValue, expectedValue))
                 {
-                    return (false, $"property {prop.Name} differs: {actualValue} vs {expectedValue}");
+                    return (false, $"property {prop.Name} differs: {MessageValue.Format(actualValue)} vs {MessageValue.Format(expectedValue)}");
                 }
             }
         }
@@ -351,7 +351,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
             {
                 if (!Equals(actualValue, expectedValue))
                 {
-                    return (false, $"field {field.Name} differs: {actualValue} vs {expectedValue}");
+                    return (false, $"field {field.Name} differs: {MessageValue.Format(actualValue)} vs {MessageValue.Format(expectedValue)}");
                 }
             }
         }

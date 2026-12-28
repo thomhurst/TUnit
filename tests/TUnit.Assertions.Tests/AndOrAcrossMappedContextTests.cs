@@ -300,13 +300,14 @@ public class AndOrAcrossMappedContextTests
     public async Task Pre_Work_Queued_Before_A_Map_Fails_The_Chain_Outside_An_Or_Across_The_Map()
     {
         Dictionary<string, int> ints = new() { ["a"] = 1 };
+        Dictionary<string, string> texts = new() { ["a"] = "1" };
 
         await Assert.That(async () => await Assert.That(ints).ContainsKey("x").And.Value.IsGreaterThan(5).Or.IsEqualTo(0L))
             .Throws<AssertionException>()
             .And.HasMessageContaining("to contain key");
-        await Assert.That(async () => await Assert.That("1").IsEmpty().And.WhenParsedInto<int>().IsGreaterThan(5).Or.IsEqualTo(1L))
+        await Assert.That(async () => await Assert.That(texts).ContainsKey("x").And.Value.WhenParsedInto<int>().IsGreaterThan(5).Or.IsEqualTo(1L))
             .Throws<AssertionException>()
-            .And.HasMessageContaining("to be empty");
+            .And.HasMessageContaining("to contain key");
         await Assert.That(async () => await Assert.That(Widget).HasProperty(x => x.Size).IsEqualTo(2).HasKindUnmapped("z").Or.HasSize(1))
             .Throws<AssertionException>()
             .And.HasMessageContaining("to be equal to 2");
@@ -601,9 +602,10 @@ public class AndOrAcrossMappedContextTests
     }
 
     [Test]
-    public async Task Failed_Key_Check_Without_The_Skip_Flag_Still_Runs_The_Linked_Assertion()
+    public async Task Failed_Key_Check_Skips_The_Linked_Assertion_Like_Item()
     {
-        // The .Value drill-in does not skip what follows a failed ContainsKey inside Assert.Multiple.
+        // The .Value drill-in skips what follows a failed ContainsKey inside Assert.Multiple, as .Item does after a
+        // failed HasSingleItem: there is no value to check.
         Dictionary<string, ChainWidget> none = [];
         var counter = new CheckCounter();
 
@@ -616,7 +618,7 @@ public class AndOrAcrossMappedContextTests
             }
         }).Throws<AssertionException>();
 
-        await Assert.That(counter.Checks).IsEqualTo(1);
+        await Assert.That(counter.Checks).IsEqualTo(0);
     }
 
     private static async Task AssertTwoPartChainsMatchUnmappedAsync(SizeAssertion mapped)

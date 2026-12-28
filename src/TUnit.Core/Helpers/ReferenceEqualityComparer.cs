@@ -6,6 +6,7 @@ namespace TUnit.Core.Helpers;
 /// Compares objects by reference identity, not value equality.
 /// Uses RuntimeHelpers.GetHashCode to get identity-based hash codes.
 /// </summary>
+[Obsolete("Use System.Collections.Generic.ReferenceEqualityComparer.Instance on .NET 5+ or a custom reference comparer on older targets.")]
 public sealed class ReferenceEqualityComparer : IEqualityComparer<object>
 {
     /// <summary>

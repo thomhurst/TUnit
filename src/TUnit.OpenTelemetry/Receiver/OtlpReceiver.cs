@@ -396,7 +396,7 @@ internal sealed class OtlpReceiver : IAsyncDisposable
     private static void ProcessTraces(byte[] body, OtlpReceiverDiagnostics diag)
     {
         var sink = ExternalSpanSink.Current;
-        if (sink is null)
+        if (sink is null && TraceRegistry.ImpactService is null)
         {
             Interlocked.Increment(ref diag.TracesNoSink);
             return;
@@ -416,35 +416,54 @@ internal sealed class OtlpReceiver : IAsyncDisposable
 
         Interlocked.Add(ref diag.TracesSpansParsed, spans.Count);
 
-        // Dedupe registration attempts per batch — without this, every span in an
-        // already-known trace would bump the diagnostic counter, making
-        // "50 spans, all in a known trace" indistinguishable from "50 spans, 50 misses".
-        var registrationAttempted = spans.Count > 1
-            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            : null;
+        // A link can be carried by any span, including the last one in the batch.
+        // Resolve the entire trace before publishing its first observation.
+        if (spans.Count == 1)
+        {
+            RegisterDerivedTrace(spans[0].TraceId, spans[0].Links, diag);
+        }
+        else
+        {
+            foreach (var trace in spans.GroupBy(s => s.TraceId, StringComparer.OrdinalIgnoreCase))
+            {
+                RegisterDerivedTrace(trace.Key, trace.SelectMany(s => s.Links), diag);
+            }
+        }
 
         foreach (var span in spans)
         {
-            if (registrationAttempted is null || registrationAttempted.Add(span.TraceId))
+            if (TraceRegistry.ImpactService is { } observe)
             {
-                RegisterDerivedTrace(span, diag);
+                foreach (var link in span.Links)
+                {
+                    TraceRegistry.ImpactLink?.Invoke(span.TraceId, link.TraceId);
+                }
+
+                observe(span.TraceId, span.ResourceName);
+                foreach (var attribute in span.Attributes)
+                {
+                    if (TraceRegistry.ImpactTags.Contains(attribute.Key))
+                    {
+                        observe(span.TraceId, attribute.Value);
+                    }
+                }
             }
 
-            sink(ToSpanData(span));
+            sink?.Invoke(ToSpanData(span));
         }
     }
 
-    private static void RegisterDerivedTrace(OtlpSpanRecord span, OtlpReceiverDiagnostics diag)
+    private static void RegisterDerivedTrace(string traceId, IEnumerable<OtlpSpanLink> links, OtlpReceiverDiagnostics diag)
     {
-        if (TraceRegistry.IsRegistered(span.TraceId))
+        if (TraceRegistry.IsRegistered(traceId))
         {
             Interlocked.Increment(ref diag.TracesAlreadyRegistered);
             return;
         }
 
-        foreach (var link in span.Links)
+        foreach (var link in links)
         {
-            if (TraceRegistry.TryRegisterDerivedTrace(span.TraceId, link.TraceId))
+            if (TraceRegistry.TryRegisterDerivedTrace(traceId, link.TraceId))
             {
                 Interlocked.Increment(ref diag.TracesRegisteredViaLink);
                 return;

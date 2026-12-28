@@ -17,69 +17,6 @@ internal static class TUnit_TestProject_ClassTupleDataSourceDrivenTests__TestSou
     [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Property4>k__BackingField")]
     private static extern ref global::System.ValueTuple<int, string, bool> GetProperty4BackingField(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests instance);
     #endif
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.ClassTupleDataSourceDrivenTests", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests)),
-        Name = "ClassTupleDataSourceDrivenTests",
-        Namespace = "TUnit.TestProject",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::TUnit.Core.ParameterMetadataFactory.ForConstructor(typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests), false, new global::TUnit.Core.ParameterMetadata[]
-        {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value2", new global::TUnit.Core.ConcreteType(typeof(string)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "value3", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
-        }),
-        Properties = new global::TUnit.Core.PropertyMetadata[]
-        {
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests).GetProperty("Property1", typeof(global::System.ValueTuple<int, string, bool>)),
-                Type = typeof(global::System.ValueTuple<int, string, bool>),
-                Name = "Property1",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.ClassTupleDataSourceDrivenTests)o).Property1,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests).GetProperty("Property2", typeof(global::System.ValueTuple<int, string, bool>)),
-                Type = typeof(global::System.ValueTuple<int, string, bool>),
-                Name = "Property2",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.ClassTupleDataSourceDrivenTests)o).Property2,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests).GetProperty("Property3", typeof(global::System.ValueTuple<int, string, bool>)),
-                Type = typeof(global::System.ValueTuple<int, string, bool>),
-                Name = "Property3",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.ClassTupleDataSourceDrivenTests)o).Property3,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests).GetProperty("Property4", typeof(global::System.ValueTuple<int, string, bool>)),
-                Type = typeof(global::System.ValueTuple<int, string, bool>),
-                Name = "Property4",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.ClassTupleDataSourceDrivenTests)o).Property4,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            }
-        },
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests);
     private static global::TUnit.TestProject.ClassTupleDataSourceDrivenTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         if (args.Length < 3)
@@ -140,52 +77,115 @@ internal static class TUnit_TestProject_ClassTupleDataSourceDrivenTests__TestSou
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.ClassTupleDataSourceDrivenTests> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.ClassTupleDataSourceDrivenTests, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.ClassTupleDataSourceDrivenTests>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.ClassTupleDataSourceDrivenTests>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.ClassTupleDataSourceDrivenTests>[] Entries;
+    static TUnit_TestProject_ClassTupleDataSourceDrivenTests__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ClassTupleDataSourceDrivenTests>(
-            methodName: "DataSource_TupleMethod",
-            fullyQualifiedName: "TUnit.TestProject.ClassTupleDataSourceDrivenTests.DataSource_TupleMethod",
-            filePath: "",
-            lineNumber: 27,
-            hasDataSource: true,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TupleMethod")
-    {
-        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.ClassTupleDataSourceDrivenTests.TupleMethod()),
-    },
-    new global::TUnit.Core.MethodDataSourceAttribute("NamedTupleMethod")
-    {
-        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.ClassTupleDataSourceDrivenTests.NamedTupleMethod()),
-    },
-},
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TupleMethod")
-    {
-        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.ClassTupleDataSourceDrivenTests.TupleMethod()),
-    },
-    new global::TUnit.Core.MethodDataSourceAttribute("NamedTupleMethod")
-    {
-        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.ClassTupleDataSourceDrivenTests.NamedTupleMethod()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests), "DataSource_TupleMethod", false, new global::TUnit.Core.ParameterMetadata[]
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.ClassTupleDataSourceDrivenTests>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.ClassTupleDataSourceDrivenTests", new global::TUnit.Core.ClassMetadata
             {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value2", new global::TUnit.Core.ConcreteType(typeof(string)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "value3", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
+                Type = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests)),
+                Name = "ClassTupleDataSourceDrivenTests",
+                Namespace = "TUnit.TestProject",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::TUnit.Core.ParameterMetadataFactory.ForConstructor(typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests), false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+                    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value2", new global::TUnit.Core.ConcreteType(typeof(string)), false),
+                    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "value3", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
+                }),
+                Properties = new global::TUnit.Core.PropertyMetadata[]
+                {
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests).GetProperty("Property1", typeof(global::System.ValueTuple<int, string, bool>)),
+                        Type = typeof(global::System.ValueTuple<int, string, bool>),
+                        Name = "Property1",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.ClassTupleDataSourceDrivenTests)o).Property1,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests).GetProperty("Property2", typeof(global::System.ValueTuple<int, string, bool>)),
+                        Type = typeof(global::System.ValueTuple<int, string, bool>),
+                        Name = "Property2",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.ClassTupleDataSourceDrivenTests)o).Property2,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests).GetProperty("Property3", typeof(global::System.ValueTuple<int, string, bool>)),
+                        Type = typeof(global::System.ValueTuple<int, string, bool>),
+                        Name = "Property3",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.ClassTupleDataSourceDrivenTests)o).Property3,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests).GetProperty("Property4", typeof(global::System.ValueTuple<int, string, bool>)),
+                        Type = typeof(global::System.ValueTuple<int, string, bool>),
+                        Name = "Property4",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.ClassTupleDataSourceDrivenTests)o).Property4,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    }
+                },
+                Parent = null
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
+            {
+                new global::TUnit.Core.MethodDataSourceAttribute("TupleMethod")
+                {
+                    Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.ClassTupleDataSourceDrivenTests.TupleMethod()),
+                },
+                new global::TUnit.Core.MethodDataSourceAttribute("NamedTupleMethod")
+                {
+                    Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.ClassTupleDataSourceDrivenTests.NamedTupleMethod()),
+                },
+            },
+            filePath: "");
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.ClassTupleDataSourceDrivenTests>[]
+        {
+            __builder.Create(
+                methodName: "DataSource_TupleMethod",
+                fullyQualifiedName: "TUnit.TestProject.ClassTupleDataSourceDrivenTests.DataSource_TupleMethod",
+                lineNumber: 27,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+{
+    new global::TUnit.Core.MethodDataSourceAttribute("TupleMethod")
+    {
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.ClassTupleDataSourceDrivenTests.TupleMethod()),
+    },
+    new global::TUnit.Core.MethodDataSourceAttribute("NamedTupleMethod")
+    {
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.ClassTupleDataSourceDrivenTests.NamedTupleMethod()),
+    },
+},
+                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests), "DataSource_TupleMethod", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value2", new global::TUnit.Core.ConcreteType(typeof(string)), false),
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "value3", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
+                }),
+                methodIndex: 0,
+                attributeGroupIndex: 0),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {

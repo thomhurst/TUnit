@@ -1,3 +1,4 @@
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
 using TUnit.Assertions.Sources;
 
@@ -79,8 +80,8 @@ public class AsyncEnumerableIsEmptyAssertion<TItem> : AsyncEnumerableAssertionCo
             }
 
             var preview = items.Count <= 10
-                ? string.Join(", ", items)
-                : string.Join(", ", items.Take(10)) + $", and {items.Count - 10} more...";
+                ? MessageValue.FormatItems(items)
+                : MessageValue.FormatItems(items.Take(10)) + $", and {items.Count - 10} more...";
             return AssertionResult.Failed($"async enumerable contains items: [{preview}]");
         }
         else
@@ -228,18 +229,18 @@ public class AsyncEnumerableContainsAssertion<TItem> : AsyncEnumerableAssertionC
         {
             return contains
                 ? AssertionResult.Passed
-                : AssertionResult.Failed($"{_expected} was not found in the collection");
+                : AssertionResult.Failed($"{MessageValue.Format(_expected)} was not found in the collection");
         }
         else
         {
             return contains
-                ? AssertionResult.Failed($"{_expected} was found in the collection")
+                ? AssertionResult.Failed($"{MessageValue.Format(_expected)} was found in the collection")
                 : AssertionResult.Passed;
         }
     }
 
     protected override string GetExpectation() =>
-        _expectContains ? $"to contain {_expected}" : $"to not contain {_expected}";
+        _expectContains ? $"to contain {MessageValue.Format(_expected)}" : $"to not contain {MessageValue.Format(_expected)}";
 }
 
 /// <summary>
@@ -267,8 +268,8 @@ public class AsyncEnumerableAllAssertion<TItem> : AsyncEnumerableAssertionCondit
         }
 
         var preview = failingItems.Count <= 5
-            ? string.Join(", ", failingItems)
-            : string.Join(", ", failingItems.Take(5)) + $", and {failingItems.Count - 5} more...";
+            ? MessageValue.FormatItems(failingItems)
+            : MessageValue.FormatItems(failingItems.Take(5)) + $", and {failingItems.Count - 5} more...";
         return AssertionResult.Failed($"{failingItems.Count} items did not satisfy the predicate: [{preview}]");
     }
 

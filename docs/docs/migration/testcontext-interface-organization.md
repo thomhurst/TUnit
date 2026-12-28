@@ -344,7 +344,7 @@ public interface ITestEvents
 }
 ```
 
-**Important:** All event properties are nullable to enable lazy initialization. Events are only allocated when subscribers are added, avoiding unnecessary allocations for unused events.
+**Important:** All event properties are nullable to enable lazy initialization. On `TestContext.Events`, an event is only allocated when it is first read, for example to add a subscriber, avoiding unnecessary allocations for unused events.
 
 ### Other Interfaces
 

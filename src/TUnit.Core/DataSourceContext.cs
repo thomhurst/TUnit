@@ -5,6 +5,7 @@ namespace TUnit.Core;
 /// <summary>
 /// Context object providing information about where data is being requested from
 /// </summary>
+[Obsolete("Use the DataGeneratorMetadata passed to IDataSourceAttribute.GetDataRowsAsync. This type will be removed in TUnit v2.")]
 public sealed class DataSourceContext
 {
     /// <summary>
@@ -58,6 +59,7 @@ public sealed class DataSourceContext
 /// <summary>
 /// Indicates the level at which a data source is being applied
 /// </summary>
+[Obsolete("Use the DataGeneratorMetadata passed to IDataSourceAttribute.GetDataRowsAsync. This type will be removed in TUnit v2.")]
 public enum DataSourceLevel
 {
     /// <summary>

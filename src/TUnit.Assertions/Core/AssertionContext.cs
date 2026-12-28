@@ -17,9 +17,63 @@ public sealed class AssertionContext<TValue>
 
     /// <summary>
     /// Builds the assertion chain expression for error messages.
-    /// Mutated as assertions are chained together.
+    /// Build and mutate the chain on one thread at a time. The builder is shared across calls.
     /// </summary>
-    public StringBuilder ExpressionBuilder { get; }
+    public StringBuilder ExpressionBuilder => _builder ??= BuildExpression();
+
+    private StringBuilder? _builder;
+    private readonly string? _expression;
+    private string? _method;
+    private string? _argument;
+    private string? _secondArgument;
+
+    internal AssertionContext(TValue? value, string? expression)
+    {
+        Evaluation = new EvaluationContext<TValue>(value);
+        _expression = expression;
+    }
+
+    // Keep the first call inline. Once a chain or custom assertion asks for the mutable
+    // builder, all further writes must go directly to that same instance.
+    internal void AppendCall(string method, string? argument = null, string? secondArgument = null)
+    {
+        if (_builder == null && _method == null)
+        {
+            _method = method;
+            _argument = argument;
+            _secondArgument = secondArgument;
+            return;
+        }
+
+        AppendCallTo(ExpressionBuilder, method, argument, secondArgument);
+    }
+
+    private StringBuilder BuildExpression()
+    {
+        var builder = Sources.AssertionExpressionBuilder.Create(_expression, extraCapacity: 32);
+        if (_method != null)
+        {
+            AppendCallTo(builder, _method, _argument, _secondArgument);
+        }
+
+        return builder;
+    }
+
+    private static void AppendCallTo(StringBuilder builder, string method, string? argument, string? secondArgument)
+    {
+        builder.Append('.').Append(method).Append('(').Append(argument);
+        if (secondArgument != null)
+        {
+            if (argument != null)
+            {
+                builder.Append(", ");
+            }
+
+            builder.Append(secondArgument);
+        }
+
+        builder.Append(')');
+    }
 
     /// <summary>
     /// Creates a new assertion context with the given evaluation context and expression builder.
@@ -27,7 +81,7 @@ public sealed class AssertionContext<TValue>
     public AssertionContext(EvaluationContext<TValue> evaluation, StringBuilder expressionBuilder)
     {
         Evaluation = evaluation ?? throw new ArgumentNullException(nameof(evaluation));
-        ExpressionBuilder = expressionBuilder ?? throw new ArgumentNullException(nameof(expressionBuilder));
+        _builder = expressionBuilder ?? throw new ArgumentNullException(nameof(expressionBuilder));
     }
 
     /// <summary>
@@ -36,7 +90,7 @@ public sealed class AssertionContext<TValue>
     public AssertionContext(TValue? value, StringBuilder expressionBuilder)
     {
         Evaluation = new EvaluationContext<TValue>(value);
-        ExpressionBuilder = expressionBuilder ?? throw new ArgumentNullException(nameof(expressionBuilder));
+        _builder = expressionBuilder ?? throw new ArgumentNullException(nameof(expressionBuilder));
     }
 
     /// <summary>
@@ -57,7 +111,15 @@ public sealed class AssertionContext<TValue>
     /// <returns>A new assertion context with pending links properly transferred</returns>
     public AssertionContext<TNew> Map<TNew>(Func<EvaluationContext<TValue>, EvaluationContext<TNew>> evaluationFactory)
     {
-        var newEvaluation = evaluationFactory(Evaluation);
+        return MapTo(evaluationFactory(Evaluation));
+    }
+
+    /// <summary>
+    /// Maps like <see cref="Map{TNew}(Func{EvaluationContext{TValue}, EvaluationContext{TNew}})"/>, for a caller that
+    /// has built the new evaluation already (<c>WhenParsedInto</c>), so it needs no factory delegate.
+    /// </summary>
+    internal AssertionContext<TNew> MapTo<TNew>(EvaluationContext<TNew> newEvaluation)
+    {
         var newContext = new AssertionContext<TNew>(newEvaluation, ExpressionBuilder);
 
         // Transfer pending links from source context to handle cross-type chaining
@@ -66,8 +128,7 @@ public sealed class AssertionContext<TValue>
         var (previousLink, combinerType) = TakeLinkForMap();
         if (previousLink != null && combinerType is { } combiner)
         {
-            newContext._mappedLink = () =>
-                new Chaining.MappedLinkAssertion<TValue, TNew>(previousLink(), newEvaluation, ExpressionBuilder);
+            newContext._mappedLink = CreateMappedLink(previousLink, newEvaluation, ExpressionBuilder);
             newContext._mappedLinkType = combiner;
         }
 
@@ -76,6 +137,18 @@ public sealed class AssertionContext<TValue>
         MovePendingPreWorkTo(newContext);
 
         return newContext;
+    }
+
+    /// <summary>
+    /// Creates the factory for a link carried over by Map. A separate method, so the closure is only allocated when
+    /// there is a link to carry, not on every Map.
+    /// </summary>
+    private static Func<Assertion<TNew>> CreateMappedLink<TNew>(
+        Func<Assertion<TValue>> previousLink,
+        EvaluationContext<TNew> newEvaluation,
+        StringBuilder expressionBuilder)
+    {
+        return () => new Chaining.MappedLinkAssertion<TValue, TNew>(previousLink(), newEvaluation, expressionBuilder);
     }
 
     /// <summary>
@@ -138,13 +211,14 @@ public sealed class AssertionContext<TValue>
     /// <summary>
     /// Maps like <see cref="Map{TNew}(Func{TValue, TNew})"/>, but runs a pending And/Or link as pre-work instead
     /// of combining with it. Used by drill-ins (<c>HasSingleItem().Item</c>, <c>ContainsKey(key).And.Value</c>)
-    /// whose mapped value only exists once the previous assertion has passed, and by <c>HasProperty</c>, whose
-    /// property assertion also runs as pre-work of the parent context.
+    /// whose mapped value only exists once the previous assertion has passed. With <paramref name="readsSourceAgain"/>
+    /// <see langword="false"/>, the mapper returns a value the previous assertion captured (<c>HasSingleItem().Item</c>),
+    /// so re-evaluating the new context, as <c>WaitsFor</c> does, returns that value without reading the source again.
     /// </summary>
-    internal AssertionContext<TNew> MapWithPendingLinkAsPreWork<TNew>(Func<TValue?, TNew?> mapper)
+    internal AssertionContext<TNew> MapWithPendingLinkAsPreWork<TNew>(Func<TValue?, TNew?> mapper, bool readsSourceAgain = true)
     {
         var (pendingAssertion, _) = TakeLink();
-        var mapped = Map(mapper);
+        var mapped = readsSourceAgain ? Map(mapper) : Map(evaluation => evaluation.MapCaptured(mapper));
         if (pendingAssertion != null)
         {
             // Pre-work that Map carried over still runs first.
@@ -290,12 +364,13 @@ public sealed class AssertionContext<TValue>
     /// <summary>
     /// Whether the link carried over by Map has been taken. Only read while the link is still carried,
     /// which is after an assertion built on this context took it (<see cref="TakeLink"/> clears the link).
+    /// <see cref="ReleaseMappedLink"/> clears it for an assertion that is also a source.
     /// </summary>
     private bool _mappedLinkTaken;
 
     /// <summary>
     /// Pre-work to execute before evaluating assertions in this context.
-    /// Used for cross-type assertion chaining (e.g., string assertions before WhenParsedInto&lt;int&gt;).
+    /// Used for cross-type assertion chaining (e.g., the <c>ContainsKey</c> check before <c>.Value</c>).
     /// </summary>
     internal Func<Task>? PendingPreWork { get; set; }
 
@@ -351,8 +426,8 @@ public sealed class AssertionContext<TValue>
     }
 
     /// <summary>
-    /// Takes the link for anything other than an assertion built on this context (<c>Member</c>,
-    /// <c>WhenParsedInto</c>, a drill-in, a further Map). A link carried over by Map is consumed as well.
+    /// Takes the link for anything other than an assertion built on this context (<c>Member</c>, a drill-in,
+    /// a further Map). A link carried over by Map is consumed as well.
     /// </summary>
     internal (Assertion<TValue>? previous, CombinerType? type) TakeLink()
     {
@@ -360,6 +435,14 @@ public sealed class AssertionContext<TValue>
         _mappedLink = null;
         return link;
     }
+
+    /// <summary>
+    /// Lets a further Map carry the link from Map again after an assertion on this context took it. For an assertion
+    /// that is also a source (<c>WhenParsedInto</c>): the chain can continue on it, and the next assertion then replaces
+    /// it, so a map that follows (<c>IsTypeOf</c>, <c>HasProperty</c>, a generated assertion on a non-sealed type) must
+    /// still be able to carry the link.
+    /// </summary>
+    internal void ReleaseMappedLink() => _mappedLinkTaken = false;
 
     /// <summary>
     /// Takes the link a further Map carries over: the pending link, or a link carried over by an earlier

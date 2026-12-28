@@ -10,7 +10,21 @@ namespace TUnit.Engine.Tests;
 [NotInParallel]
 public class GitHubReporterTests
 {
+    private static readonly string[] EnvironmentVariableNames =
+    [
+        "TUNIT_DISABLE_GITHUB_REPORTER",
+        "DISABLE_GITHUB_REPORTER",
+        "TUNIT_GITHUB_REPORTER_STYLE",
+        "GITHUB_ACTIONS",
+        "GITHUB_STEP_SUMMARY",
+        "GITHUB_REPOSITORY",
+        "GITHUB_SHA",
+        "GITHUB_WORKSPACE",
+        "GITHUB_SERVER_URL",
+    ];
+
     private readonly List<string> _tempFiles = [];
+    private readonly Dictionary<string, string?> _originalEnvironment = [];
 
     [Before(Test)]
     public void ResetEnvironmentBeforeTest()
@@ -20,19 +34,21 @@ public class GitHubReporterTests
         // GitHubReporter from writing to the step summary.  Clear ALL reporter-
         // related env vars before every test so each test starts from a known
         // clean state regardless of execution order.
-        Environment.SetEnvironmentVariable("TUNIT_DISABLE_GITHUB_REPORTER", null);
-        Environment.SetEnvironmentVariable("DISABLE_GITHUB_REPORTER", null);
-        Environment.SetEnvironmentVariable("TUNIT_GITHUB_REPORTER_STYLE", null);
-        Environment.SetEnvironmentVariable("GITHUB_ACTIONS", null);
-        Environment.SetEnvironmentVariable("GITHUB_STEP_SUMMARY", null);
-        Environment.SetEnvironmentVariable("GITHUB_REPOSITORY", null);
-        Environment.SetEnvironmentVariable("GITHUB_SHA", null);
+        foreach (var name in EnvironmentVariableNames)
+        {
+            _originalEnvironment[name] = Environment.GetEnvironmentVariable(name);
+            Environment.SetEnvironmentVariable(name, null);
+        }
     }
 
     [After(Test)]
     public void CleanupAfterTest()
     {
-        ResetEnvironmentBeforeTest();
+        // This suite's own reporters read these at the end of the run to upload its report.
+        foreach (var (name, value) in _originalEnvironment)
+        {
+            Environment.SetEnvironmentVariable(name, value);
+        }
 
         foreach (var file in _tempFiles)
         {

@@ -29,7 +29,7 @@ public sealed class Int_IsPositiveGlobal_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value!.IsPositiveGlobal();

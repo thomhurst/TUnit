@@ -30,7 +30,7 @@ public sealed class DateTimeOffset_IsToday_Assertion : Assertion<System.DateTime
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value.Date == global::System.DateTimeOffset.Now.Date;
@@ -64,7 +64,7 @@ public sealed class DateTimeOffset_IsNotToday_Assertion : Assertion<System.DateT
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value.Date != global::System.DateTimeOffset.Now.Date;
@@ -98,7 +98,7 @@ public sealed class DateTimeOffset_IsUtc_Assertion : Assertion<System.DateTimeOf
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value.Offset == global::System.TimeSpan.Zero;
@@ -132,7 +132,7 @@ public sealed class DateTimeOffset_IsNotUtc_Assertion : Assertion<System.DateTim
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value.Offset != global::System.TimeSpan.Zero;
@@ -166,7 +166,7 @@ public sealed class DateTimeOffset_IsLeapYear_Assertion : Assertion<System.DateT
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = global::System.DateTime.IsLeapYear(value.Year);
@@ -200,7 +200,7 @@ public sealed class DateTimeOffset_IsNotLeapYear_Assertion : Assertion<System.Da
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = !global::System.DateTime.IsLeapYear(value.Year);
@@ -234,7 +234,7 @@ public sealed class DateTimeOffset_IsInFuture_Assertion : Assertion<System.DateT
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value > global::System.DateTimeOffset.Now;
@@ -268,7 +268,7 @@ public sealed class DateTimeOffset_IsInPast_Assertion : Assertion<System.DateTim
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value < global::System.DateTimeOffset.Now;
@@ -302,7 +302,7 @@ public sealed class DateTimeOffset_IsInFutureUtc_Assertion : Assertion<System.Da
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value > global::System.DateTimeOffset.UtcNow;
@@ -336,7 +336,7 @@ public sealed class DateTimeOffset_IsInPastUtc_Assertion : Assertion<System.Date
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value < global::System.DateTimeOffset.UtcNow;
@@ -370,7 +370,7 @@ public sealed class DateTimeOffset_IsOnWeekend_Assertion : Assertion<System.Date
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value.DayOfWeek == global::System.DayOfWeek.Saturday || value.DayOfWeek == global::System.DayOfWeek.Sunday;
@@ -404,7 +404,7 @@ public sealed class DateTimeOffset_IsOnWeekday_Assertion : Assertion<System.Date
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value.DayOfWeek != global::System.DayOfWeek.Saturday && value.DayOfWeek != global::System.DayOfWeek.Sunday;

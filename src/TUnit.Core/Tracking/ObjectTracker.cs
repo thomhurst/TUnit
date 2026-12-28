@@ -17,13 +17,13 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
 {
     // Use ReferenceEqualityComparer to prevent objects with custom Equals from sharing state
     private static readonly ConcurrentDictionary<object, Counter> s_trackedObjects =
-        new(Helpers.ReferenceEqualityComparer.Instance);
+        new(Helpers.ReferenceEqualityComparer<object>.Instance);
 
     // Each active context retains its own handles, including handles shared by cloned rows.
     // Removing one context cannot release another context's ownership.
     private readonly Dictionary<TestContext, DataRowScopeCollection.ScopeOwner[]> _externalOwners = [];
 
-    private readonly Dictionary<object, int> _sessionReferences = new(Helpers.ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, int> _sessionReferences = new(Helpers.ReferenceEqualityComparer<object>.Instance);
 
     // Keeps session ownership and global counts atomic with retirement and shared-instance holds.
     private static readonly object s_sharedInstanceLock = new();
@@ -134,7 +134,7 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
             return null;
         }
 
-        var snapshot = new HashSet<object>(Helpers.ReferenceEqualityComparer.Instance);
+        var snapshot = new HashSet<object>(Helpers.ReferenceEqualityComparer<object>.Instance);
         foreach (var kvp in trackedObjects!)
         {
             foreach (var obj in kvp.Value)
@@ -162,7 +162,7 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
                 if (instance is null) return;
                 var registeredOwners = ExternalObjectOwnership.FindOwners(instance);
                 if (registeredOwners.Count > 0
-                    && (refreshed ??= new(Helpers.ReferenceEqualityComparer.Instance)).Add(instance))
+                    && (refreshed ??= new(Helpers.ReferenceEqualityComparer<object>.Instance)).Add(instance))
                 {
                     foreach (var owner in registeredOwners)
                     {
@@ -370,16 +370,66 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
     private sealed class StaticLease
     {
         public int Count;
+        public int OwnershipScans;
+        public TaskCompletionSource<bool>? OwnershipPublished;
         public List<Func<ValueTask>>? OnReleased;
     }
 
-    internal void TrackStaticLeaseObject(object obj)
+    private static int s_activeOwnershipScans;
+
+    internal sealed class ScopeSnapshotHold : IDisposable
+    {
+        private readonly HashSet<object> _candidates = new(Helpers.ReferenceEqualityComparer<object>.Instance);
+        private bool _released;
+
+        internal IEnumerable<object> Candidates => _candidates;
+
+        // A later getter can release a dependency from a previously visited scope.
+        internal void Protect(object value)
+        {
+            if (Discovery.ObjectGraphDiscoverer.IsSimpleValue(value.GetType()) || !_candidates.Add(value)) return;
+            lock (s_sharedInstanceLock)
+            {
+                if (_candidates.Count == 1) s_activeOwnershipScans++;
+                s_staticLeaseObjects.GetValue(value, static _ => new()).OwnershipScans++;
+            }
+        }
+
+        public void Dispose()
+        {
+            List<TaskCompletionSource<bool>>? waiting = null;
+            lock (s_sharedInstanceLock)
+            {
+                if (_released || _candidates.Count == 0) return;
+                _released = true;
+                s_activeOwnershipScans--;
+                foreach (var item in _candidates)
+                {
+                    if (!s_staticLeaseObjects.TryGetValue(item, out var lease)) continue;
+                    if (--lease.OwnershipScans != 0 || lease.OwnershipPublished == null) continue;
+                    (waiting ??= []).Add(lease.OwnershipPublished);
+                    lease.OwnershipPublished = null;
+                }
+            }
+
+            if (waiting == null) return;
+            foreach (var signal in waiting) signal.SetResult(true);
+        }
+    }
+
+    internal bool TrackStaticLeaseObject(object obj, bool onlyIfTracked = false)
     {
         lock (s_sharedInstanceLock)
         {
+            // Non-disposable dependencies can still pin a static scope. For disposables,
+            // a lease alone can outlast the counter while DisposeAsync is in progress.
+            if (onlyIfTracked && (ShouldSkipTracking(obj)
+                ? !s_staticLeaseObjects.TryGetValue(obj, out var lease) || lease.Count == 0
+                : !s_trackedObjects.TryGetValue(obj, out var counter) || counter.CurrentCount == 0)) return false;
             s_staticLeaseObjects.GetValue(obj, static _ => new()).Count++;
             // The final static-property owner releases this lease, which may outlive this session.
             TrackObject(obj, sessionReference: false);
+            return true;
         }
     }
 
@@ -397,18 +447,30 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
         }
 
         List<Func<ValueTask>>? callbacks = null;
-        lock (s_sharedInstanceLock)
+        while (true)
         {
-            if (!s_staticLeaseObjects.TryGetValue(obj, out var lease) || lease.Count <= 0)
+            Task pending;
+            lock (s_sharedInstanceLock)
             {
-                throw new InvalidOperationException("Static lease release has no matching acquisition.");
+                if (!s_staticLeaseObjects.TryGetValue(obj, out var lease) || lease.Count <= 0)
+                    throw new InvalidOperationException("Static lease release has no matching acquisition.");
+
+                // A scope can outlive the last disposable reference, or have none.
+                // Let an overlapping walk publish its own leases before closing it.
+                if (lease.Count == 1 && lease.OwnershipScans != 0)
+                    pending = (lease.OwnershipPublished ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+                else
+                {
+                    if (onFinalRelease is not null) (lease.OnReleased ??= []).Add(onFinalRelease);
+                    if (--lease.Count == 0)
+                    {
+                        callbacks = lease.OnReleased;
+                        lease.OnReleased = null;
+                    }
+                    break;
+                }
             }
-            if (onFinalRelease is not null) (lease.OnReleased ??= []).Add(onFinalRelease);
-            if (--lease.Count == 0)
-            {
-                callbacks = lease.OnReleased;
-                lease.OnReleased = null;
-            }
+            await pending.ConfigureAwait(false);
         }
 
         if (callbacks is not null)
@@ -532,39 +594,56 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
             return;
         }
 
-        // A count callback may release the last strong owner handle during Decrement. Keep the
-        // handle through the disposal decision, including after its originating session ended.
-        var externalOwner = ExternalObjectOwnership.FindOwner(obj);
+        DataRowScopeCollection.ScopeOwner? externalOwner;
         var shouldDispose = false;
 
-        lock (s_sharedInstanceLock)
+        while (true)
         {
-            if (sessionReference)
+            Task pending;
+            lock (s_sharedInstanceLock)
             {
-                if (!sessionReferences!.TryGetValue(obj, out var ownedCount)) return;
-                if (ownedCount == 1) sessionReferences!.Remove(obj);
-                else sessionReferences![obj] = ownedCount - 1;
-            }
-            if (s_trackedObjects.TryGetValue(obj, out var counter))
-            {
-                int count;
-                try { count = counter.Decrement(); }
-                catch { s_trackedObjects.TryRemove(obj, out _); throw; }
-
-                if (count < 0)
+                if (sessionReference)
                 {
-                    throw new InvalidOperationException("Reference count for object went below zero. This indicates a bug in the reference counting logic.");
+                    if (!sessionReferences!.TryGetValue(obj, out var ownedCount)) return;
+                    if (ownedCount == 1) sessionReferences!.Remove(obj);
+                    else sessionReferences![obj] = ownedCount - 1;
+                    sessionReference = false;
                 }
+                if (!s_trackedObjects.TryGetValue(obj, out var counter)) return;
 
-                // A zero-count subscriber may synchronously acquire another reference.
-                // Retire only if the counter is still empty after callbacks complete.
-                if (count == 0 && counter.CurrentCount == 0)
+                // Keep the last reference with its caller until the fixture has revealed its
+                // injected aliases. This preserves parent-first teardown and error attribution.
+                if (s_activeOwnershipScans != 0 && counter.CurrentCount == 1
+                    && s_staticLeaseObjects.TryGetValue(obj, out var lease) && lease.OwnershipScans != 0)
                 {
-                    shouldDispose = TestDataContainer.IsCached(obj)
-                        ? TryRetireSharedInstance(obj, counter)
-                        : RemoveCounter(obj, counter);
+                    pending = (lease.OwnershipPublished ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+                }
+                else
+                {
+                    // A count callback may release the last strong owner handle during Decrement.
+                    // Read it after any wait and keep it through the disposal decision.
+                    externalOwner = ExternalObjectOwnership.FindOwner(obj);
+                    int count;
+                    try { count = counter.Decrement(); }
+                    catch { s_trackedObjects.TryRemove(obj, out _); throw; }
+
+                    if (count < 0)
+                    {
+                        throw new InvalidOperationException("Reference count for object went below zero. This indicates a bug in the reference counting logic.");
+                    }
+
+                    // A zero-count subscriber may synchronously acquire another reference.
+                    // Retire only if the counter is still empty after callbacks complete.
+                    if (count == 0 && counter.CurrentCount == 0)
+                    {
+                        shouldDispose = TestDataContainer.IsCached(obj)
+                            ? TryRetireSharedInstance(obj, counter)
+                            : RemoveCounter(obj, counter);
+                    }
+                    break;
                 }
             }
+            await pending.ConfigureAwait(false);
         }
 
         if (shouldDispose && externalOwner is null && !ExternalObjectOwnership.IsOwned(obj))
@@ -719,7 +798,7 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
     /// </summary>
     internal sealed class RegistrationHolds
     {
-        internal readonly HashSet<object> Instances = new(Helpers.ReferenceEqualityComparer.Instance);
+        internal readonly HashSet<object> Instances = new(Helpers.ReferenceEqualityComparer<object>.Instance);
 
         internal bool Released;
     }

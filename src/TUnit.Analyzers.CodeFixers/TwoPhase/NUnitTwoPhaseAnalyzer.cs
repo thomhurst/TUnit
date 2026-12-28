@@ -1799,7 +1799,7 @@ public class NUnitTwoPhaseAnalyzer : MigrationAnalyzer
         {
             "win" or "windows" or "win32" or "win64" => "OS.Windows",
             "linux" or "unix" => "OS.Linux",
-            "macos" or "osx" or "macosx" => "OS.MacOs",
+            "macos" or "osx" or "macosx" => "OS.MacOS",
             "browser" or "wasm" or "webassembly" => "OS.Browser",
             // Unsupported platforms - return null to indicate no direct equivalent
             _ => null

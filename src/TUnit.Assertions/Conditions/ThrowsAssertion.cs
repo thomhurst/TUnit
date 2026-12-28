@@ -425,7 +425,7 @@ public class ThrowsNothingAssertion<TValue> : Assertion<TValue>
         if (exception != null)
         {
             return Task.FromResult(AssertionResult.Failed(
-                $"threw {exception.GetType().FullName}: {exception.Message}"));
+                $"threw {exception.GetType().FullName}: {exception.Message}", exception));
         }
 
         return AssertionResult._passedTask;
@@ -457,6 +457,11 @@ public class HasMessageEqualToAssertion<TValue> : Assertion<TValue>
     {
         var value = metadata.Value;
         var exception = metadata.Exception;
+
+        if (TypeConversionException.FailedCheck(exception) is { } failed)
+        {
+            return Task.FromResult(failed);
+        }
 
         Exception? exceptionToCheck = null;
 
@@ -514,6 +519,11 @@ public class HasMessageStartingWithAssertion<TValue> : Assertion<TValue>
         var value = metadata.Value;
         var exception = metadata.Exception;
 
+        if (TypeConversionException.FailedCheck(exception) is { } failed)
+        {
+            return Task.FromResult(failed);
+        }
+
         Exception? exceptionToCheck = null;
 
         // If we have an exception parameter (from Throws/ThrowsExactly), use that
@@ -569,6 +579,11 @@ public class HasMessageContainingAssertion<TValue> : Assertion<TValue>
     {
         var value = metadata.Value;
         var exception = metadata.Exception;
+
+        if (TypeConversionException.FailedCheck(exception) is { } failed)
+        {
+            return Task.FromResult(failed);
+        }
 
         Exception? exceptionToCheck = null;
 

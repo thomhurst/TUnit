@@ -35,7 +35,7 @@ public sealed class String_IsNullOrDefault_T_Assertion<T> : Assertion<string>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)

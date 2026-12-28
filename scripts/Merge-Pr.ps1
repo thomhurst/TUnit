@@ -69,7 +69,7 @@ if (-not $Worktree) {
     foreach ($line in (git -C $mainRepo worktree list --porcelain)) {
         if ($line -like 'worktree *') { $cur = $line.Substring(9) }
         elseif ($line -eq "branch refs/heads/$headRef" -and
-            [IO.Path]::GetFullPath($cur) -ne [IO.Path]::GetFullPath($mainRepo)) {
+            -not (Test-SameFilesystemPath -Left $cur -Right $mainRepo)) {
             $Worktree = $cur
             break
         }

@@ -312,7 +312,7 @@ internal static class HtmlReportGenerator
 
         w.WritePropertyName("globalSpans");
         w.WriteStartArray();
-        foreach (var s in globalSpans) WriteSpan(w, s, runStartMs);
+        WriteSpans(w, globalSpans, runStartMs);
         w.WriteEndArray();
 
         // Per-class timeline: classes that opted in via [ClassTimeline] carry the
@@ -359,7 +359,7 @@ internal static class HtmlReportGenerator
             w.WriteString("mode", kv.Value);
             w.WritePropertyName("spans");
             w.WriteStartArray();
-            foreach (var s in classSpans) WriteSpan(w, s, runStartMs);
+            WriteSpans(w, classSpans, runStartMs);
             w.WriteEndArray();
             w.WriteEndObject();
         }
@@ -648,16 +648,22 @@ internal static class HtmlReportGenerator
     {
         if (string.IsNullOrEmpty(traceId)) return;
         if (!spansByTrace.TryGetValue(traceId!, out var list)) return;
+        WriteSpans(w, list, runStartMs, linked);
+    }
+
+    private static void WriteSpans(Utf8JsonWriter w, List<SpanData> list, long runStartMs, bool linked = false)
+    {
+        string? previousInput = null;
         foreach (var s in list)
         {
-            WriteSpan(w, s, runStartMs, linked);
+            WriteSpan(w, s, runStartMs, ref previousInput, linked);
         }
     }
 
     #if NET
     [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
 #endif
-    private static void WriteSpan(Utf8JsonWriter w, SpanData s, long runStartMs, bool linked = false)
+    private static void WriteSpan(Utf8JsonWriter w, SpanData s, long runStartMs, ref string? previousInput, bool linked)
     {
         w.WriteStartObject();
         w.WriteString("id", s.SpanId);
@@ -681,7 +687,7 @@ internal static class HtmlReportGenerator
             for (var i = 0; i < tags.Length; i++)
             {
                 if (IsDuplicateKey(tags, i, tags[i].Key)) continue;
-                w.WriteString(tags[i].Key, tags[i].Value);
+                WriteAttribute(w, tags[i], ref previousInput);
             }
         }
         w.WriteEndObject();
@@ -705,7 +711,7 @@ internal static class HtmlReportGenerator
                     for (var i = 0; i < evTags.Length; i++)
                     {
                         if (IsDuplicateKey(evTags, i, evTags[i].Key)) continue;
-                        w.WriteString(evTags[i].Key, evTags[i].Value);
+                        WriteAttribute(w, evTags[i], ref previousInput);
                     }
                     w.WriteEndObject();
                 }
@@ -715,6 +721,33 @@ internal static class HtmlReportGenerator
         }
         if (linked) w.WriteBoolean("linked", true);
         w.WriteEndObject();
+    }
+
+    // Model calls repeat the conversation beyond gzip's 32 KiB window. Encode a shared
+    // prefix as [UTF-16 length, suffix] in wire order (span, then events). The first
+    // input of each trace stays literal, so parallel test writers share no state.
+    private static void WriteAttribute(Utf8JsonWriter w, ReportKeyValue tag, ref string? previousInput)
+    {
+        if (tag.Key == "gen_ai.input.messages")
+        {
+            var previous = previousInput;
+            previousInput = tag.Value;
+            if (previous is not null)
+            {
+                var prefix = previous.AsSpan().CommonPrefixLength(tag.Value.AsSpan());
+                // Two different supplementary characters may share a high surrogate.
+                if (prefix > 0 && char.IsHighSurrogate(previous[prefix - 1])) prefix--;
+                if (prefix >= 16)
+                {
+                    w.WriteStartArray(tag.Key);
+                    w.WriteNumberValue(prefix);
+                    w.WriteStringValue(tag.Value.AsSpan(prefix));
+                    w.WriteEndArray();
+                    return;
+                }
+            }
+        }
+        w.WriteString(tag.Key, tag.Value);
     }
 
     private static void WriteException(Utf8JsonWriter w, ReportExceptionData ex)

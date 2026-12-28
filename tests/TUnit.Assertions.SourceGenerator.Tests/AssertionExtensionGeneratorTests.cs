@@ -163,6 +163,100 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
             await Assert.That(extensionFile!).Contains("where TValue : System.IComparable<TValue>");
         });
 
+    private static string ObsoleteTestData => Path.Combine(Git.TestsDirectory.FullName,
+        "TUnit.Assertions.SourceGenerator.Tests",
+        "TestData",
+        "ObsoleteAssertionExtension.cs");
+
+    [Test]
+    public Task AssertionWithObsolete() => RunTest(
+        ObsoleteTestData,
+        async generatedFiles =>
+        {
+            var constructorLevel = generatedFiles.Single(f => f.Contains("IsReproValueAssertionExtensions"));
+            var classLevel = generatedFiles.Single(f => f.Contains("IsLegacyReproValueAssertionExtensions"));
+
+            await Assert.That(constructorLevel).Contains("[global::System.Obsolete(\"Use the parameterless overload.\")]");
+            // The obsolete constructor and its negated form, not the other constructor.
+            await Assert.That(System.Text.RegularExpressions.Regex.Matches(constructorLevel, "Obsolete").Count).IsEqualTo(2);
+            await Assert.That(constructorLevel).Contains("IsNotReproValue(this IAssertionSource<int> source, int legacy");
+
+            var mixed = generatedFiles.Single(f => f.Contains("IsMixedReproValueAssertionExtensions"));
+            await Assert.That(mixed).Contains("[global::System.Obsolete(\"Retired.\", true)]");
+            await Assert.That(mixed).DoesNotContain("Use the other constructor.");
+            await Assert.That(classLevel).Contains("[global::System.Obsolete(\"Use IsReproValue instead.\", true)]");
+
+            var both = generatedFiles.Single(f => f.Contains("IsReflectedReproValueAssertionExtensions"));
+            await Assert.That(both).Contains("[global::System.Obsolete(\"Use IsReproValue instead.\")]");
+            await Assert.That(both).Contains("[global::System.ComponentModel.EditorBrowsable((global::System.ComponentModel.EditorBrowsableState)1)]");
+#if NET
+            // .NET Framework has no RequiresUnreferencedCode and RequiresDynamicCode to read.
+            await Assert.That(both).Contains("[global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"Reads members by reflection.\", Url = \"https://example.com/trim\")]");
+            await Assert.That(both).Contains("[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode(\"Builds a type at run time.\", Url = \"https://example.com/aot\")]");
+#endif
+
+            var messageless = generatedFiles.Single(f => f.Contains("IsMessagelessObsoleteReproValueAssertionExtensions"));
+            await Assert.That(messageless).Contains("[global::System.Obsolete(null, true)]");
+
+            await CompileChecker.AssertNoErrors(generatedFiles);
+
+            const string caller = """
+                using TUnit.Assertions.Core;
+                using TUnit.Assertions.Extensions;
+
+                namespace TUnit.Assertions.Tests.TestData;
+
+                public static class Callers
+                {
+                    public static void Call(IAssertionSource<int> source)
+                    {
+                        _ = source.IsReproValue();
+                        _ = source.IsReproValue(1);
+                        _ = source.IsNotReproValue(1);
+                        _ = source.IsLegacyReproValue();
+                        _ = source.IsMixedReproValue(1);
+                    }
+                }
+                """;
+
+            var diagnostics = CompileChecker.Diagnostics([File.ReadAllText(ObsoleteTestData), .. generatedFiles, caller]);
+            var obsolete = diagnostics
+                .Where(d => d.Id is "CS0612" or "CS0618" or "CS0619")
+                .Select(d => $"{d.Id} at line {d.Location.GetLineSpan().StartLinePosition.Line + 1} of {(d.Location.SourceTree?.ToString().Contains("class Callers") == true ? "the caller" : "other code")}")
+                .ToArray();
+
+            // The obsolete constructor warns its caller (also of the negated form), a class marked as an error fails its
+            // caller, also where a constructor only warns, and the generated code itself compiles.
+            await Assert.That(obsolete).IsEquivalentTo(["CS0618 at line 11 of the caller", "CS0618 at line 12 of the caller", "CS0619 at line 13 of the caller", "CS0619 at line 14 of the caller"]);
+
+            var unexpectedErrors = CompileChecker.UnexpectedErrors(diagnostics, static d =>
+            {
+                var line = d.Location.GetLineSpan().StartLinePosition.Line + 1;
+                var inCaller = d.Location.SourceTree?.ToString().Contains("class Callers", StringComparison.Ordinal) == true;
+                return inCaller && d.Id == "CS0619" && line is 13 or 14;
+            });
+
+            await Assert.That(unexpectedErrors).IsEmpty();
+        });
+
+#if NET
+    [Test]
+    public Task AssertionWithObsoleteNamedArgs() => RunTest(
+        Path.Combine(Git.TestsDirectory.FullName,
+            "TUnit.Assertions.SourceGenerator.Tests",
+            "TestData",
+            "ObsoleteAssertionExtensionNamedArgs.cs"),
+        new RunTestOptions { PreprocessorSymbols = ["NET"] },
+        async generatedFiles =>
+        {
+            await Assert.That(generatedFiles.Single(f => f.Contains("IsDiagnosticIdObsoleteReproValueAssertionExtensions")))
+                .Contains("[global::System.Obsolete(DiagnosticId = \"ASSERT001\")]");
+            await Assert.That(generatedFiles.Single(f => f.Contains("IsUrlFormatObsoleteReproValueAssertionExtensions")))
+                .Contains("[global::System.Obsolete(UrlFormat = \"https://example.com/{0}\")]");
+            await CompileChecker.AssertNoErrors(generatedFiles);
+        });
+#endif
+
     [Test]
     public Task AssertionWithMultipleConstructors() => RunTest(
         Path.Combine(Git.TestsDirectory.FullName,

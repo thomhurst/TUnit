@@ -50,6 +50,7 @@ internal static class TUnit_TestProject_Bugs__1889_DerivedTest_Test1_TestSource
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._1889.DerivedTest>(
             methodName: "Test1",
             fullyQualifiedName: "TUnit.TestProject.Bugs._1889.DerivedTest.Test1",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 6,
             methodMetadata: __mm_0,
@@ -132,6 +133,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "condition", ne
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._1889.DerivedTest>(
             methodName: "Test2",
             fullyQualifiedName: "TUnit.TestProject.Bugs._1889.DerivedTest.Test2",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 12,
             hasDataSource: true,
@@ -220,6 +222,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "condition", ne
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._1889.DerivedTest>(
             methodName: "Test3",
             fullyQualifiedName: "TUnit.TestProject.Bugs._1889.DerivedTest.Test3",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 19,
             hasDataSource: true,

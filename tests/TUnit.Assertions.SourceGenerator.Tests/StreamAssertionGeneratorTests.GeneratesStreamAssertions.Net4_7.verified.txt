@@ -28,7 +28,7 @@ public class StreamCanReadAssertion : Assertion<System.IO.Stream>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)
@@ -64,7 +64,7 @@ public class StreamCanWriteAssertion : Assertion<System.IO.Stream>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)
@@ -100,7 +100,7 @@ public class StreamCanSeekAssertion : Assertion<System.IO.Stream>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)
@@ -136,7 +136,7 @@ public class StreamCanTimeoutAssertion : Assertion<System.IO.Stream>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)

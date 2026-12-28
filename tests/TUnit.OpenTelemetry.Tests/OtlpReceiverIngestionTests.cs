@@ -262,12 +262,12 @@ public class OtlpReceiverIngestionTests
 
         var linkedContext = Activity.Current!.Context;
         var derivedTraceId = Guid.NewGuid().ToString("N");
-        var body = BuildLinkedTraceExportRequest(
+        var body = BuildMultiSpanBatch(derivedTraceId, 1).Concat(BuildLinkedTraceExportRequest(
             derivedTraceId,
             TestSpanId,
             "sut-linked-op",
             linkedContext.TraceId.ToString(),
-            linkedContext.SpanId.ToString());
+            linkedContext.SpanId.ToString())).ToArray();
 
         using var client = new HttpClient();
         using var content = new ByteArrayContent(body);
@@ -281,6 +281,7 @@ public class OtlpReceiverIngestionTests
             s.TraceId == derivedTraceId && s.Name == "sut-linked-op");
 
         await Assert.That(span).IsNotNull();
+        await Assert.That(collector.GetAllSpans().Any(s => s.TraceId == derivedTraceId && s.Name == "sut-batch-op-0")).IsTrue();
         await Assert.That(TraceRegistry.IsRegistered(derivedTraceId)).IsTrue();
         await Assert.That(TraceRegistry.GetContextId(derivedTraceId)).IsEqualTo(TestContext.Current!.Id);
     }

@@ -444,7 +444,7 @@ public class SharedInstanceLifetimeTests
         var tracked = context.TrackedObjects;
         if (!tracked.TryGetValue(0, out var bucket))
         {
-            bucket = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer.Instance);
+            bucket = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
             tracked[0] = bucket;
         }
 

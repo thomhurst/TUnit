@@ -1,5 +1,6 @@
 using System.Text;
 using TUnit.Assertions.Attributes;
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
 
 namespace TUnit.Assertions.Conditions;
@@ -76,6 +77,11 @@ public class BetweenAssertion<TValue> : Assertion<TValue>
         var value = metadata.Value;
         var exception = metadata.Exception;
 
+        if (exception != null)
+        {
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().Name}", exception));
+        }
+
         if (value == null)
         {
             return Task.FromResult(AssertionResult.Failed("received null"));
@@ -92,13 +98,13 @@ public class BetweenAssertion<TValue> : Assertion<TValue>
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"received {value}"));
+        return Task.FromResult(AssertionResult.Failed($"received {MessageValue.Format(value)}"));
     }
 
     protected override string GetExpectation()
     {
         var minBracket = _minInclusive ? "[" : "(";
         var maxBracket = _maxInclusive ? "]" : ")";
-        return $"to be between {minBracket}{_minimum}, {_maximum}{maxBracket}";
+        return $"to be between {minBracket}{MessageValue.Format(_minimum)}, {MessageValue.Format(_maximum)}{maxBracket}";
     }
 }

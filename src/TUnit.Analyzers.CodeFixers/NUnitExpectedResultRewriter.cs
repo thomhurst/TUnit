@@ -157,7 +157,7 @@ public class NUnitExpectedResultRewriter : CSharpSyntaxRewriter
             // Block body - find ALL return statements recursively
             var returnStatements = FindAllReturnStatements(method.Body);
 
-            if (returnStatements.Count == 1 && returnStatements[0].Expression != null)
+            if (returnStatements.Count == 1 && returnStatements[0].Expression is { } expression)
             {
                 // Single return - check if it's a simple direct return or nested
                 bool isDirectReturn = method.Body.Statements.Contains(returnStatements[0]);
@@ -165,7 +165,7 @@ public class NUnitExpectedResultRewriter : CSharpSyntaxRewriter
                 if (isDirectReturn)
                 {
                     // Direct return - use the expression directly
-                    returnExpression = returnStatements[0].Expression;
+                    returnExpression = expression;
 
                     // Build new body with all statements except the return, plus assertion
                     var statementsWithoutReturn = new List<StatementSyntax>();
@@ -484,9 +484,7 @@ public class NUnitExpectedResultRewriter : CSharpSyntaxRewriter
             }
             else if (namedProperty is "Description" or "Author" or "Explicit" or "ExplicitReason")
             {
-                // These properties are converted to separate TUnit attributes by NUnitTestCasePropertyRewriter:
-                // Description/Author → [Property], Explicit → [Explicit]
-                // Skip them here - they don't belong in the [Arguments] attribute
+                // These properties do not belong in the [Arguments] attribute.
             }
             // Other named arguments are preserved as-is (they might be TUnit-compatible)
             else

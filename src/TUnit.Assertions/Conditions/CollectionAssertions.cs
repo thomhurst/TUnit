@@ -5,6 +5,7 @@ using TUnit.Assertions.Abstractions;
 using TUnit.Assertions.Adapters;
 using TUnit.Assertions.Attributes;
 using TUnit.Assertions.Collections;
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
 using TUnit.Assertions.Sources;
 
@@ -111,7 +112,7 @@ public class CollectionContainsAssertion<TCollection, TItem> : Sources.Collectio
         return Task.FromResult(CollectionChecks.CheckContains(adapter, _expected, _comparer));
     }
 
-    protected override string GetExpectation() => $"to contain {_expected}";
+    protected override string GetExpectation() => $"to contain {MessageValue.Format(_expected)}";
 }
 
 /// <summary>
@@ -151,7 +152,7 @@ public class CollectionDoesNotContainAssertion<TCollection, TItem> : Sources.Col
         return Task.FromResult(CollectionChecks.CheckDoesNotContain(adapter, _expected, _comparer));
     }
 
-    protected override string GetExpectation() => $"to not contain {_expected}";
+    protected override string GetExpectation() => $"to not contain {MessageValue.Format(_expected)}";
 }
 
 /// <summary>
@@ -937,7 +938,7 @@ public class CollectionIsOrderedByAssertion<TCollection, TItem, TKey> : Sources.
 
             if (comparer.Compare(prevKey, currKey) > 0)
             {
-                return Task.FromResult(AssertionResult.Failed($"item at index {index} is out of order (key: {currKey}) compared to previous item (key: {prevKey})"));
+                return Task.FromResult(AssertionResult.Failed($"item at index {index} is out of order (key: {MessageValue.Format(currKey)}) compared to previous item (key: {MessageValue.Format(prevKey)})"));
             }
 
             prevKey = currKey;
@@ -1003,7 +1004,7 @@ public class CollectionIsOrderedByDescendingAssertion<TCollection, TItem, TKey> 
 
             if (comparer.Compare(prevKey, currKey) < 0)
             {
-                return Task.FromResult(AssertionResult.Failed($"item at index {index} is out of order (key: {currKey}) compared to previous item (key: {prevKey})"));
+                return Task.FromResult(AssertionResult.Failed($"item at index {index} is out of order (key: {MessageValue.Format(currKey)}) compared to previous item (key: {MessageValue.Format(prevKey)})"));
             }
 
             prevKey = currKey;

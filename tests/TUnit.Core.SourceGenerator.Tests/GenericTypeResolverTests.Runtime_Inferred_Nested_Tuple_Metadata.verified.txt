@@ -12,7 +12,7 @@ internal static class TupleTests_Test____int__T___int__TestSource
         Type = typeof(global::TupleTests),
         TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TupleTests)),
         Name = "TupleTests",
-        Namespace = "<global namespace>",
+        Namespace = "",
         Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("GenericTypeResolverTests", "GenericTypeResolverTests"),
         Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
         Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
@@ -43,7 +43,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
     {
         global::TUnit.Core.TestEntryFactory.Create<global::TupleTests>(
             methodName: "Test",
-            fullyQualifiedName: "<global namespace>.TupleTests.Test",
+            fullyQualifiedName: "TupleTests.Test",
             filePath: "",
             lineNumber: 6,
             hasDataSource: true,

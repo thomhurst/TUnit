@@ -28,7 +28,7 @@ public class CultureInfoIsNeutralCultureAssertion : Assertion<System.Globalizati
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)
@@ -64,7 +64,7 @@ public class CultureInfoIsReadOnlyAssertion : Assertion<System.Globalization.Cul
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)

@@ -2,6 +2,7 @@ using System.Collections;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Conditions;
 using TUnit.Assertions.Exceptions;
 using TUnit.Assertions.Sources;
@@ -424,7 +425,6 @@ public static class Assert
         try
         {
             action();
-            throw new AssertionException($"Expected {typeof(TException).Name} but no exception was thrown");
         }
         catch (TException ex) when (typeof(AssertionException).IsAssignableFrom(typeof(TException)) || ex is not AssertionException)
         {
@@ -432,8 +432,10 @@ public static class Assert
         }
         catch (Exception ex)
         {
-            throw new AssertionException($"Expected {typeof(TException).Name} but got {ex.GetType().Name}: {ex.Message}");
+            throw new AssertionException($"Expected {typeof(TException).Name} but got {ex.GetType().Name}: {ex.Message}", ex);
         }
+
+        throw new AssertionException($"Expected {typeof(TException).Name} but no exception was thrown");
     }
 
     /// <summary>
@@ -451,7 +453,6 @@ public static class Assert
         try
         {
             action();
-            throw new AssertionException($"Expected {exceptionType.Name} but no exception was thrown");
         }
         catch (Exception ex) when (exceptionType.IsInstanceOfType(ex) && (typeof(AssertionException).IsAssignableFrom(exceptionType) || ex is not AssertionException))
         {
@@ -459,8 +460,10 @@ public static class Assert
         }
         catch (Exception ex)
         {
-            throw new AssertionException($"Expected {exceptionType.Name} but got {ex.GetType().Name}: {ex.Message}");
+            throw new AssertionException($"Expected {exceptionType.Name} but got {ex.GetType().Name}: {ex.Message}", ex);
         }
+
+        throw new AssertionException($"Expected {exceptionType.Name} but no exception was thrown");
     }
 
     /// <summary>
@@ -545,7 +548,6 @@ public static class Assert
         try
         {
             action();
-            throw new AssertionException($"Expected exactly {typeof(TException).Name} but no exception was thrown");
         }
         catch (Exception ex) when (ex.GetType() == typeof(TException))
         {
@@ -553,8 +555,10 @@ public static class Assert
         }
         catch (Exception ex)
         {
-            throw new AssertionException($"Expected exactly {typeof(TException).Name} but got {ex.GetType().Name}: {ex.Message}");
+            throw new AssertionException($"Expected exactly {typeof(TException).Name} but got {ex.GetType().Name}: {ex.Message}", ex);
         }
+
+        throw new AssertionException($"Expected exactly {typeof(TException).Name} but no exception was thrown");
     }
 
     /// <summary>
@@ -646,7 +650,7 @@ public static class Assert
     {
         if (value is not null)
         {
-            throw new AssertionException($"Expected {expression ?? "value"} to be null, but it was {value}");
+            throw new AssertionException($"Expected {expression ?? "value"} to be null, but it was {MessageValue.Format(value)}");
         }
     }
 

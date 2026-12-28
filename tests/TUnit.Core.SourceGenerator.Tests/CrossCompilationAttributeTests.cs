@@ -51,6 +51,7 @@ public class CrossCompilationAttributeTests
             [Arguments(0x1F)]
             [Arguments(0b1010)]
             [Arguments("3\n")]
+            [Arguments("1.5")]
             [Arguments("1e2")]
             public void InheritedDecimal(decimal value)
             {
@@ -164,6 +165,8 @@ public class CrossCompilationAttributeTests
 
             [Test]
             [Arguments(null)]
+            [Arguments("1.5")]
+            [Arguments("1e2")]
             public void InheritedNullable(decimal? value)
             {
             }
@@ -343,36 +346,36 @@ public class CrossCompilationAttributeTests
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(0.10000000000000001d)");
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(1.5d)");
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute<int>(3)");
-        // Inherited string rows for parsable scalars stay string literals, including
-        // the existing decimal "3\n" row (no longer the culture-fallback helper).
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"3\\n\")");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"1e2\")");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"abc\")");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"0x10\")");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"42\")");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"say \\\"hi\\\"\\\\\")");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"1.5\")");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"00000000-0000-0000-0000-000000000000\")");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"2020-01-02\")");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"00:00:01\")");
-        await Assert.That(generated).DoesNotContain("ParseDecimalWithCultureFallback(\"3\\n\")");
-        await Assert.That(generated).DoesNotContain("ParseDecimalWithCultureFallback(\"1e2\")");
-        await Assert.That(generated).DoesNotContain("ParseDecimalWithCultureFallback(\"1.5\")");
-        await Assert.That(generated).DoesNotContain("ArgumentsAttribute(int.Parse");
-        await Assert.That(generated).DoesNotContain("double.Parse");
-        await Assert.That(generated).DoesNotContain("decimal.Parse");
-        await Assert.That(generated).DoesNotContain("global::System.Guid.Parse(\"abc\")");
-        await Assert.That(generated).DoesNotContain("DateTime.Parse(\"2020-01-02\")");
-        await Assert.That(generated).DoesNotContain("TimeSpan.Parse(\"00:00:01\")");
 
         await Assert.That(generated).Contains("global::System.DayOfWeek.Monday");
         await Assert.That(generated).Contains("(global::System.DayOfWeek)99");
 
-        // Array elements still use Parse inside a typed array (AOT-safe, follow-up later).
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(0, new int?[] { int.Parse(\"42\"");
-        await Assert.That(generated).DoesNotContain("new int?[] { \"42\" }");
+        // String rows for non-string parameters stay strings, as in same-project and reflection mode,
+        // so the runtime conversion handles them.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"3\\n\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"1e2\")");
+        await Assert.That(generated).DoesNotContain("ParseDecimalWithCultureFallback");
+        await Assert.That(generated).DoesNotContain("DecimalParsingHelper");
+        await Assert.That(generated).DoesNotContain("decimal.Parse(");
+        await Assert.That(generated).DoesNotContain("System.Decimal.Parse(");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"abc\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"0x10\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"say \\\"hi\\\"\\\\\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"1.5\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"42\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"00000000-0000-0000-0000-000000000000\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"2020-01-02\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"00:00:01\")");
+        await Assert.That(generated).DoesNotContain("ArgumentsAttribute(int.Parse");
+        await Assert.That(generated).DoesNotContain("ArgumentsAttribute(double.Parse");
+        await Assert.That(generated).DoesNotContain("ArgumentsAttribute(global::System.Guid.Parse");
+        await Assert.That(generated).DoesNotContain("ArgumentsAttribute(global::System.DateTime.Parse");
+        await Assert.That(generated).DoesNotContain("ArgumentsAttribute(global::System.TimeSpan.Parse");
+
+        // Numeric array elements stay strings in their source array type; other parsable element types
+        // still use Parse inside a typed array.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(0, new string[] { \"42\" })");
         await Assert.That(generated).Contains("new global::System.Guid?[] { global::System.Guid.Parse(\"00000000-0000-0000-0000-000000000000\"");
-        await Assert.That(generated).DoesNotContain("new global::System.Guid?[] { \"00000000-0000-0000-0000-000000000000\" }");
 
         await Assert.That(generated).DoesNotContain("(int)abc");
         // A lone array row value is one argument, as in reflection mode. Without the object cast a

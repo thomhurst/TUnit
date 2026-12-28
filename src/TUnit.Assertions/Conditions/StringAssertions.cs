@@ -544,7 +544,7 @@ public class StringLengthWithInlineAssertionAssertion : Assertion<string>
 
         if (exception != null)
         {
-            return AssertionResult.Failed($"threw {exception.GetType().Name}");
+            return AssertionResult.Failed($"threw {exception.GetType().Name}", exception);
         }
 
         if (value == null)

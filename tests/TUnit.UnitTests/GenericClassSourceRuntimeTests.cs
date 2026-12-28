@@ -6,17 +6,42 @@ public class GenericClassSourceRuntimeTests
 {
     // Mirrors generated metadata for C<T,U>(T[] first, U second = default!): the generated ArrayType
     // description and the shared lazy constructor resolver.
-    public sealed class ArrayConstructor<T, U>(T[] first, U second = default!);
-    public sealed class MatrixConstructor<T, U>(T[,] first, U second = default!);
-    public sealed class NestedArrayConstructor<T, U>(T[][] first, U second = default!);
-    public sealed class NestedGenericConstructor<T, U>(IEnumerable<T[]> first, U second = default!);
+    public sealed class ArrayConstructor<T, U>
+    {
+        public ArrayConstructor(T[] first, U second = default!) { }
+    }
 
-    public sealed class CollectingConstructor<T, U>(T[] first, params U[] rest);
+    public sealed class MatrixConstructor<T, U>
+    {
+        public MatrixConstructor(T[,] first, U second = default!) { }
+    }
+
+    public sealed class NestedArrayConstructor<T, U>
+    {
+        public NestedArrayConstructor(T[][] first, U second = default!) { }
+    }
+
+    public sealed class NestedGenericConstructor<T, U>
+    {
+        public NestedGenericConstructor(IEnumerable<T[]> first, U second = default!) { }
+    }
+
+    public sealed class CollectingConstructor<T, U>
+    {
+        public CollectingConstructor(T[] first, params U[] rest) { }
+    }
+
     public enum RowEnum { A = 1 }
 
-    public sealed class ScalarCollectingConstructor<T, U>(T first, params U[] rest);
+    public sealed class ScalarCollectingConstructor<T, U>
+    {
+        public ScalarCollectingConstructor(T first, params U[] rest) { }
+    }
 
-    public sealed class OnlyCollectingConstructor<T, U>(params T[] items);
+    public sealed class OnlyCollectingConstructor<T, U>
+    {
+        public OnlyCollectingConstructor(params T[] items) { }
+    }
 
     private sealed class DeferredParse : IParsable<DeferredParse>
     {
@@ -881,8 +906,15 @@ public class GenericClassSourceRuntimeTests
 
     private static void MethodArray<TMethod>(TMethod[,] values) { }
 
-    public sealed class ArrayComparerConstructor<T, U>(IComparer<T[]> first, U second = default!);
-    public sealed class MatrixComparerConstructor<T, U>(IComparer<T[,]> first, U second = default!);
+    public sealed class ArrayComparerConstructor<T, U>
+    {
+        public ArrayComparerConstructor(IComparer<T[]> first, U second = default!) { }
+    }
+
+    public sealed class MatrixComparerConstructor<T, U>
+    {
+        public MatrixComparerConstructor(IComparer<T[,]> first, U second = default!) { }
+    }
 
     [Test]
     [Arguments(false, false)]
@@ -1382,7 +1414,10 @@ public class GenericClassSourceRuntimeTests
         await Assert.That(GenericClassRowPartition.MatchesConstructorRow([new long[] { 1 }], parameters, [typeof(RowEnum[]), typeof(string)])).IsFalse();
     }
 
-    public sealed class InvariantArrayConstructor<T, U>(List<T[]> first, U second = default!);
+    public sealed class InvariantArrayConstructor<T, U>
+    {
+        public InvariantArrayConstructor(List<T[]> first, U second = default!) { }
+    }
 
     [Test]
     [Arguments(typeof(ArrayConstructor<,>), typeof(ArrayConstructor<RowEnum, string>))]

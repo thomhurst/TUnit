@@ -231,6 +231,16 @@ public static class CastHelper
             return true;
         }
 
+        // Parse decimal strings with invariant NumberStyles.Any (for example exponent forms
+        // like "1e2"); Convert.ChangeType and decimal.Parse(string, IFormatProvider) use
+        // NumberStyles.Number and reject exponents.
+        if (value is string decimalText && targetType == typeof(decimal)
+            && DecimalParsingHelper.TryParseInvariant(decimalText, out var parsedDecimal))
+        {
+            result = parsedDecimal;
+            return true;
+        }
+
         // Handle IConvertible primitives (int, string, double, etc.)
         if (value is IConvertible && targetType.IsPrimitive)
         {
@@ -497,6 +507,15 @@ public static class CastHelper
         // Handle single value -> single element array
         if (!sourceType.IsArray)
         {
+            if (value is string decimalText && targetElementType == typeof(decimal)
+                && DecimalParsingHelper.TryParseInvariant(decimalText, out var parsedDecimal))
+            {
+                var array = Array.CreateInstance(targetElementType, 1);
+                array.SetValue(parsedDecimal, 0);
+                result = array;
+                return true;
+            }
+
             if (value is IConvertible)
             {
                 try

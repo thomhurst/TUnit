@@ -3,6 +3,7 @@ namespace TUnit.Core.Interfaces;
 /// <summary>
 /// Async version of IDataSource for data sources that need asynchronous operations
 /// </summary>
+[Obsolete("Implement TUnit.Core.IDataSourceAttribute for custom data sources. This type will be removed in TUnit v2.")]
 public interface IAsyncDataSource
 {
     /// <summary>
@@ -18,6 +19,7 @@ public interface IAsyncDataSource
 /// <summary>
 /// Marker interface for async data sources that are compatible with AOT compilation.
 /// </summary>
+[Obsolete("Implement TUnit.Core.IDataSourceAttribute for custom data sources. This type will be removed in TUnit v2.")]
 public interface IAotCompatibleAsyncDataSource : IAsyncDataSource
 {
     // Marker interface - no additional members

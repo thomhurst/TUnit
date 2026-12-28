@@ -1,6 +1,7 @@
 ﻿namespace TUnit.Core.Events;
 
 [Flags]
+[Obsolete("Use the corresponding event receiver interfaces for test lifecycle events. This type will be removed in TUnit v2.")]
 public enum EventType
 {
     Initialize = 1 << 0,

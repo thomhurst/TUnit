@@ -1,10 +1,12 @@
-﻿using Shouldly;
+﻿using System.Globalization;
+using Shouldly;
 using TUnit.Engine.Tests.Enums;
 
 namespace TUnit.Engine.Tests;
 
 public class DependsOnTests(TestMode testMode) : InvokableTestBase(testMode)
 {
+    [Test]
     public async Task Test()
     {
         await RunTestsWithFilter(
@@ -17,10 +19,11 @@ public class DependsOnTests(TestMode testMode) : InvokableTestBase(testMode)
                 result => result.ResultSummary.Counters.NotExecuted.ShouldBe(0),
                 result =>
                 {
-                    var test1Start = DateTime.Parse(result.Results.First(x => x.TestName!.StartsWith("Test1")).StartTime!);
-                    var test2Start = DateTime.Parse(result.Results.First(x => x.TestName!.StartsWith("Test2")).StartTime!);
+                    // Compares the two events, not a duration, so a slow runner cannot fail it.
+                    var test1End = DateTime.Parse(result.Results.First(x => x.TestName!.StartsWith("Test1")).EndTime!, CultureInfo.InvariantCulture);
+                    var test2Start = DateTime.Parse(result.Results.First(x => x.TestName!.StartsWith("Test2")).StartTime!, CultureInfo.InvariantCulture);
 
-                    test2Start.ShouldBeGreaterThanOrEqualTo(test1Start.AddSeconds(4.9));
+                    test2Start.ShouldBeGreaterThanOrEqualTo(test1End, "Test2 should start after Test1 has finished");
                 }
             ]);
     }

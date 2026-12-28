@@ -11,9 +11,9 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
-    <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="17.0.1" />
-    <PackageReference Include="Aspire.StackExchange.Redis" Version="17.0.1" />
-    <PackageReference Include="Aspire.RabbitMQ.Client" Version="17.0.1" />
+    <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="17.0.2" />
+    <PackageReference Include="Aspire.StackExchange.Redis" Version="17.0.2" />
+    <PackageReference Include="Aspire.RabbitMQ.Client" Version="17.0.2" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
   </ItemGroup>
 

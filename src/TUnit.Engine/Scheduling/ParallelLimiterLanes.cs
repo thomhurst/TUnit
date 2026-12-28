@@ -188,6 +188,54 @@ internal static class ParallelLimiterLanes
         CancellationToken cancellationToken,
         ParallelLimitLockProvider? lockProvider = null)
     {
+        if (SplitByAdder(tests) is not { } sets)
+        {
+            return RunSetAsync(tests, limiter, executeTest, cancellationToken, lockProvider);
+        }
+
+        var setTasks = new Task[sets.Count];
+
+        for (var i = 0; i < setTasks.Length; i++)
+        {
+            setTasks[i] = RunSetAsync(sets[i], limiter, executeTest, cancellationToken, lockProvider);
+        }
+
+        return Task.WhenAll(setTasks);
+    }
+
+    /// <summary>
+    /// Splits a dynamic batch by the running test that added each test, in the order given.
+    /// Returns <c>null</c> when they all have the same one, as tests found by discovery do.
+    /// </summary>
+    /// <remarks>
+    /// While a global [NotInParallel] test is queued, <see cref="NotInParallelLock"/> admits
+    /// only tests whose adder still runs. The others wait there and keep their workers, so with
+    /// shared workers they could keep a test that its adder waits for from starting (#8223).
+    /// </remarks>
+    private static List<AbstractExecutableTest[]>? SplitByAdder(AbstractExecutableTest[] tests)
+    {
+        var first = 1;
+        while (first < tests.Length && ReferenceEquals(tests[first].AddedBy, tests[0].AddedBy))
+        {
+            first++;
+        }
+
+        if (first >= tests.Length)
+        {
+            return null;
+        }
+
+        // GroupBy keeps the order of the first test of each group, and accepts a null key.
+        return tests.GroupBy(static test => test.AddedBy).Select(static set => set.ToArray()).ToList();
+    }
+
+    private static Task RunSetAsync(
+        AbstractExecutableTest[] tests,
+        MaxParallelismLimiter limiter,
+        Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest,
+        CancellationToken cancellationToken,
+        ParallelLimitLockProvider? lockProvider)
+    {
         // The highest limit a budget that is resized can reach. A lane under such a budget
         // has workers for the limit as it is now, never for this one.
         var maxParallelism = limiter.MaxParallelism;

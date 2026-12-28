@@ -21,108 +21,6 @@ internal static class TUnit_TestProject_PropertySetterTests__TestSource
     [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Property7>k__BackingField")]
     private static extern ref string GetProperty7BackingField(global::TUnit.TestProject.PropertySetterTests instance);
     #endif
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.PropertySetterTests", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.PropertySetterTests),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.PropertySetterTests)),
-        Name = "PropertySetterTests",
-        Namespace = "TUnit.TestProject",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
-        Properties = new global::TUnit.Core.PropertyMetadata[]
-        {
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property1", typeof(string)),
-                Type = typeof(string),
-                Name = "Property1",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property1,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property2", typeof(string)),
-                Type = typeof(string),
-                Name = "Property2",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property2,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property3", typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel)),
-                Type = typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel),
-                Name = "Property3",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property3,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property4", typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel)),
-                Type = typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel),
-                Name = "Property4",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property4,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property5", typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel)),
-                Type = typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel),
-                Name = "Property5",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property5,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property6", typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel)),
-                Type = typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel),
-                Name = "Property6",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property6,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property7", typeof(string)),
-                Type = typeof(string),
-                Name = "Property7",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property7,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            },
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("StaticProperty", typeof(global::TUnit.TestProject.PropertySetterTests.StaticInnerModel)),
-                Type = typeof(global::TUnit.TestProject.PropertySetterTests.StaticInnerModel),
-                Name = "StaticProperty",
-                IsStatic = true,
-                IsNullable = false,
-                Getter = _ => global::TUnit.TestProject.PropertySetterTests.StaticProperty,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            }
-        },
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.PropertySetterTests);
     private static global::TUnit.TestProject.PropertySetterTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         return new global::TUnit.TestProject.PropertySetterTests()
@@ -172,24 +70,125 @@ internal static class TUnit_TestProject_PropertySetterTests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.PropertySetterTests> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.PropertySetterTests, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.PropertySetterTests>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.PropertySetterTests>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.PropertySetterTests>[] Entries;
+    static TUnit_TestProject_PropertySetterTests__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.PropertySetterTests>(
-            methodName: "Test",
-            fullyQualifiedName: "TUnit.TestProject.PropertySetterTests.Test",
-            filePath: "",
-            lineNumber: 69,
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.PropertySetterTests>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.PropertySetterTests", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.PropertySetterTests),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.PropertySetterTests)),
+                Name = "PropertySetterTests",
+                Namespace = "TUnit.TestProject",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
+                Properties = new global::TUnit.Core.PropertyMetadata[]
+                {
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property1", typeof(string)),
+                        Type = typeof(string),
+                        Name = "Property1",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property1,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property2", typeof(string)),
+                        Type = typeof(string),
+                        Name = "Property2",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property2,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property3", typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel)),
+                        Type = typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel),
+                        Name = "Property3",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property3,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property4", typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel)),
+                        Type = typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel),
+                        Name = "Property4",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property4,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property5", typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel)),
+                        Type = typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel),
+                        Name = "Property5",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property5,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property6", typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel)),
+                        Type = typeof(global::TUnit.TestProject.PropertySetterTests.InnerModel),
+                        Name = "Property6",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property6,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("Property7", typeof(string)),
+                        Type = typeof(string),
+                        Name = "Property7",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.PropertySetterTests)o).Property7,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    },
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.PropertySetterTests).GetProperty("StaticProperty", typeof(global::TUnit.TestProject.PropertySetterTests.StaticInnerModel)),
+                        Type = typeof(global::TUnit.TestProject.PropertySetterTests.StaticInnerModel),
+                        Name = "StaticProperty",
+                        IsStatic = true,
+                        IsNullable = false,
+                        Getter = _ => global::TUnit.TestProject.PropertySetterTests.StaticProperty,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    }
+                },
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            filePath: "");
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.PropertySetterTests>[]
+        {
+            __builder.CreateTask(
+                methodName: "Test",
+                fullyQualifiedName: "TUnit.TestProject.PropertySetterTests.Test",
+                lineNumber: 69,
+                methodIndex: 0,
+                attributeGroupIndex: 0),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {
