@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using TUnit.Mocks.SourceGenerator.Builders;
 using TUnit.Mocks.SourceGenerator.Models;
 
@@ -216,6 +217,83 @@ internal static class SecondarySurfaceFactory
             MemberSurfacePolyfillsMissing = false,
             SecondaryMemberIdMaps = EquatableArray<EquatableArray<int>>.Empty
         };
+    }
+
+    /// <summary>
+    /// Records on the combo's model which setter delegate types its surfaces store for each
+    /// non-span ref-struct out/ref parameter. Those delegates are declared with the primary and
+    /// pair surfaces under their own names and member ids, so the implementation cannot derive
+    /// them from the union; several apply when interfaces share one union member.
+    /// </summary>
+    public static MockTypeModel BindOutRefSetterDelegates(
+        MockTypeModel union, MockTypeModel primary, SurfaceContext context,
+        IReadOnlyList<(MockTypeModel Model, EquatableArray<int> MemberIdMap)> pairs)
+    {
+        if (!union.Methods.Any(HasNonSpanRefStructSetter))
+        {
+            return union;
+        }
+
+        var delegates = new Dictionary<(int MemberId, int ParameterIndex), List<string>>();
+        foreach (var method in primary.Methods)
+        {
+            if (MockMembersBuilder.IsConfigurableMethod(method)
+                && context.UnionMethods.TryGetValue(GetMethodSignatureKey(GetMethodNameParamsKey(method), method), out var unionMethod))
+            {
+                Add(primary, method, unionMethod.MemberId);
+            }
+        }
+        foreach (var (pair, map) in pairs)
+        {
+            foreach (var method in pair.Methods.Where(MockMembersBuilder.IsConfigurableMethod))
+            {
+                Add(pair, method, map[method.MemberId]);
+            }
+        }
+
+        return union with
+        {
+            Methods = new EquatableArray<MockMemberModel>(union.Methods
+                .Select(method => HasNonSpanRefStructSetter(method)
+                    ? method with
+                    {
+                        Parameters = new EquatableArray<MockParameterModel>(method.Parameters
+                            .Select((parameter, i) => delegates.TryGetValue((method.MemberId, i), out var types)
+                                ? parameter with { SetterDelegateTypes = new EquatableArray<string>(types.ToImmutableArray()) }
+                                : parameter)
+                            .ToImmutableArray())
+                    }
+                    : method)
+                .ToImmutableArray())
+        };
+
+        void Add(MockTypeModel surface, MockMemberModel method, int unionMemberId)
+        {
+            if (method.IsStaticAbstract || !MockImplBuilder.SupportsClosedRefStructSetter(surface, method))
+            {
+                return;
+            }
+
+            for (var i = 0; i < method.Parameters.Length; i++)
+            {
+                var parameter = method.Parameters[i];
+                if (!IsNonSpanRefStructSetter(parameter))
+                {
+                    continue;
+                }
+
+                if (!delegates.TryGetValue((unionMemberId, i), out var types))
+                {
+                    delegates.Add((unionMemberId, i), types = []);
+                }
+                types.Add(MockImplBuilder.GetOutRefSetterDelegateFqn(surface, method, parameter));
+            }
+        }
+
+        static bool HasNonSpanRefStructSetter(MockMemberModel method) => method.Parameters.Any(IsNonSpanRefStructSetter);
+
+        static bool IsNonSpanRefStructSetter(MockParameterModel parameter)
+            => parameter.Direction is ParameterDirection.Out or ParameterDirection.Ref && parameter.IsNonSpanRefStruct;
     }
 
     private static string GetMethodNameParamsKey(MockMemberModel m)

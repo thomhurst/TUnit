@@ -406,7 +406,7 @@ internal static class MockMembersBuilder
             if (param.Direction != ParameterDirection.Out && param.Direction != ParameterDirection.Ref) continue;
             if (!param.IsNonSpanRefStruct) continue;
 
-            safeName ??= MockImplBuilder.GetCompositeShortSafeName(model);
+            safeName ??= MockImplBuilder.GetOutRefSetterDelegateOwnerName(model);
             var name = MockImplBuilder.GetOutRefSetterDelegateName(safeName, method, param);
             writer.AppendLine($"{model.Visibility} delegate void {name}({param.Direction.RefKeyword()} {param.FullyQualifiedType} value);");
         }
@@ -918,7 +918,7 @@ internal static class MockMembersBuilder
             }
             else if (param.IsRefStruct)
             {
-                safeName ??= MockImplBuilder.GetCompositeShortSafeName(model);
+                safeName ??= MockImplBuilder.GetOutRefSetterDelegateOwnerName(model);
                 nsPrefix ??= MockImplBuilder.GetGlobalMockNamespacePrefix(model);
                 var delegateFqn = nsPrefix + MockImplBuilder.GetOutRefSetterDelegateName(safeName, method, param);
                 writer.AppendLine($"public {wrapperName} {methodName}({delegateFqn} setter) {{ EnsureSetup().SetsOutParameter({i.ToString(CultureInfo.InvariantCulture)}, setter); return this; }}");

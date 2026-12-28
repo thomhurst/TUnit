@@ -1644,10 +1644,6 @@ internal static class MockImplBuilder
     /// </summary>
     private static void EmitOutRefParamAssignments(CodeWriter writer, MockMemberModel method, MockTypeModel model, Func<int, string>? parameterName = null)
     {
-        var canInvokeRefStructSetter = SupportsClosedRefStructSetter(model, method);
-        string? safeName = null;
-        string? nsPrefix = null;
-
         for (int i = 0; i < method.Parameters.Length; i++)
         {
             var p = method.Parameters[i];
@@ -1656,11 +1652,19 @@ internal static class MockImplBuilder
 
             if (p.IsNonSpanRefStruct)
             {
-                if (!canInvokeRefStructSetter) continue;
-                safeName ??= GetCompositeShortSafeName(model);
-                nsPrefix ??= GetOutRefSetterDelegateNamespacePrefix(model);
-                var delegateFqn = nsPrefix + GetOutRefSetterDelegateName(safeName, method, p);
-                writer.AppendLine($"if (__outRef.TryGetValue({i.ToString(CultureInfo.InvariantCulture)}, out var __v{i.ToString(CultureInfo.InvariantCulture)}) && __v{i.ToString(CultureInfo.InvariantCulture)} is {delegateFqn} __d{i.ToString(CultureInfo.InvariantCulture)}) __d{i.ToString(CultureInfo.InvariantCulture)}({p.Direction.RefKeyword()} {name});");
+                // A multi-type mock is configured through its primary's and pairs' surfaces, so it
+                // reads back through the delegates those declare.
+                IEnumerable<string> delegateTypes = model.AdditionalInterfaceNames.Length > 0
+                    ? p.SetterDelegateTypes
+                    : SupportsClosedRefStructSetter(model, method) ? [GetOutRefSetterDelegateFqn(model, method, p)] : [];
+                var index = i.ToString(CultureInfo.InvariantCulture);
+                var suffix = index;
+                var candidate = 0;
+                foreach (var delegateFqn in delegateTypes)
+                {
+                    if (candidate++ > 0) suffix = $"{index}_{candidate.ToString(CultureInfo.InvariantCulture)}";
+                    writer.AppendLine($"if (__outRef.TryGetValue({index}, out var __v{suffix}) && __v{suffix} is {delegateFqn} __d{suffix}) __d{suffix}({p.Direction.RefKeyword()} {name});");
+                }
             }
             else if (p.SpanElementType is not null)
             {
@@ -1777,7 +1781,17 @@ internal static class MockImplBuilder
 
     /// <summary>Unqualified name of the generated delegate type used to plumb a non-span ref-struct out/ref value.</summary>
     public static string GetOutRefSetterDelegateName(MockTypeModel model, MockMemberModel method, MockParameterModel param)
-        => GetOutRefSetterDelegateName(GetCompositeShortSafeName(model), method, param);
+        => GetOutRefSetterDelegateName(GetOutRefSetterDelegateOwnerName(model), method, param);
+
+    /// <summary>
+    /// Leading part of the delegate names one surface declares. Pair surfaces keep the additional
+    /// interface's namespace: two same-named interfaces combined with one primary would otherwise
+    /// declare the same delegate twice (CS0101).
+    /// </summary>
+    public static string GetOutRefSetterDelegateOwnerName(MockTypeModel model)
+        => model.IsSecondaryMemberSurface
+            ? $"{GetShortSafeName(model)}_{SanitizeIdentifier(StripGlobalPrefix(model.AdditionalInterfaceNames[0]))}"
+            : GetCompositeShortSafeName(model);
 
     /// <summary>Variant that reuses a precomputed safe name to avoid recomputing it per param.</summary>
     public static string GetOutRefSetterDelegateName(string safeName, MockMemberModel method, MockParameterModel param)

@@ -241,6 +241,7 @@ internal static class MockTypeDiscovery
         var surfaceContext = SecondarySurfaceFactory.CreateContext(multiTypeModel, singleTypeModel);
         var mapsBuilder = ImmutableArray.CreateBuilder<EquatableArray<int>>(additionalTypes.Count);
         var pairModels = new List<MockTypeModel>();
+        var pairSurfaces = new List<(MockTypeModel Model, EquatableArray<int> MemberIdMap)>();
         foreach (var additionalType in additionalTypes)
         {
             var standalone = BuildSingleTypeModel(
@@ -256,16 +257,20 @@ internal static class MockTypeDiscovery
                 continue;
             }
 
-            mapsBuilder.Add(SecondarySurfaceFactory.ComputeMemberIdMap(standalone, surfaceContext));
+            var memberIdMap = SecondarySurfaceFactory.ComputeMemberIdMap(standalone, surfaceContext);
+            mapsBuilder.Add(memberIdMap);
 
             var pairModel = SecondarySurfaceFactory.BuildPairModel(
                 standalone, singleTypeModel, additionalType.GetFullyQualifiedName(), surfaceContext);
             if (pairModel is not null)
             {
                 pairModels.Add(pairModel);
+                pairSurfaces.Add((pairModel, memberIdMap));
             }
         }
 
+        multiTypeModel = SecondarySurfaceFactory.BindOutRefSetterDelegates(
+            multiTypeModel, singleTypeModel, surfaceContext, pairSurfaces);
         multiTypeModel = multiTypeModel with
         {
             SecondaryMemberIdMaps = new EquatableArray<EquatableArray<int>>(mapsBuilder.MoveToImmutable())
