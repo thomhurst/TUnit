@@ -8,10 +8,12 @@ namespace TUnit.Engine.Logging;
 
 /// <summary>
 /// Console interceptor that captures output and routes it to registered sinks.
-/// The interceptor itself doesn't write anywhere - it only routes to sinks:
+/// While a session is running, the interceptor itself doesn't write anywhere - it only routes to sinks:
 /// - TestOutputSink: accumulates to Context.OutputWriter/ErrorOutputWriter
 /// - ConsoleOutputSink: writes to actual console
 /// - RealTimeOutputSink: streams to IDEs
+/// Output that belongs to no context and has no sink to go to, such as reporter messages printed after
+/// the session has closed, is written to the original console stream instead of being lost.
 /// </summary>
 internal abstract class OptimizedConsoleInterceptor : TextWriter
 {
@@ -52,7 +54,11 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
         if (message is not null && message.Length > 0)
         {
             // Outside an execution scope Context.Current is the process-wide global context.
-            LogSinkRouter.RouteToSinks(SinkLogLevel, message, null, Context.Current, fromConsole: true);
+            var context = Context.Current;
+            if (!LogSinkRouter.RouteToSinks(SinkLogLevel, message, null, context, fromConsole: true))
+            {
+                WriteUnownedToOriginalOut(message, context);
+            }
         }
     }
 
@@ -63,7 +69,23 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
     {
         if (message is not null && message.Length > 0)
         {
-            await LogSinkRouter.RouteToSinksAsync(SinkLogLevel, message, null, Context.Current, fromConsole: true).ConfigureAwait(false);
+            var context = Context.Current;
+            if (!await LogSinkRouter.RouteToSinksAsync(SinkLogLevel, message, null, context, fromConsole: true).ConfigureAwait(false))
+            {
+                WriteUnownedToOriginalOut(message, context);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes a message that no sink received to the original stream, unless it belongs to a context:
+    /// late output from a finished test or session must not leak into the console.
+    /// </summary>
+    private void WriteUnownedToOriginalOut(string message, Context context)
+    {
+        if (context is GlobalContext)
+        {
+            GetOriginalOut().WriteLine(message);
         }
     }
 

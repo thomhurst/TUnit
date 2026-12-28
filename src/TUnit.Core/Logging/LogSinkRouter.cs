@@ -10,12 +10,16 @@ internal static class LogSinkRouter
     private static readonly TextWriter SafeStdErr = TextWriter.Synchronized(
         new StreamWriter(Console.OpenStandardError()) { AutoFlush = true });
 
-    public static void RouteToSinks(LogLevel level, string message, Exception? exception, Context? context, bool fromConsole = false)
+    /// <summary>
+    /// Routes the message to the sinks of <paramref name="context"/>.
+    /// </summary>
+    /// <returns><c>false</c> when no sinks are registered, so nothing received the message.</returns>
+    public static bool RouteToSinks(LogLevel level, string message, Exception? exception, Context? context, bool fromConsole = false)
     {
         var sinks = TUnitLoggerFactory.GetSinks(fromConsole && context is GlobalContext ? null : context);
         if (sinks.Length == 0)
         {
-            return;
+            return false;
         }
 
         foreach (var sink in sinks)
@@ -36,14 +40,17 @@ internal static class LogSinkRouter
                     $"[TUnit] Log sink {sink.GetType().Name} failed: {ex.Message}");
             }
         }
+
+        return true;
     }
 
-    public static async ValueTask RouteToSinksAsync(LogLevel level, string message, Exception? exception, Context? context, bool fromConsole = false)
+    /// <inheritdoc cref="RouteToSinks"/>
+    public static async ValueTask<bool> RouteToSinksAsync(LogLevel level, string message, Exception? exception, Context? context, bool fromConsole = false)
     {
         var sinks = TUnitLoggerFactory.GetSinks(fromConsole && context is GlobalContext ? null : context);
         if (sinks.Length == 0)
         {
-            return;
+            return false;
         }
 
         foreach (var sink in sinks)
@@ -64,5 +71,7 @@ internal static class LogSinkRouter
                     $"[TUnit] Log sink {sink.GetType().Name} failed: {ex.Message}").ConfigureAwait(false);
             }
         }
+
+        return true;
     }
 }
