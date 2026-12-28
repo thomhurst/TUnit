@@ -199,6 +199,27 @@ public class TestMetadataIncrementalTests
     }
 
     [Test]
+    public async Task DisablingGenerationDropsInjectedProviderRootsFromReusedDriver()
+    {
+        var compilation = CreateCompilation(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Fixture : Base { private new static int Rows() => 2; }
+            public class Holder { [ClassDataSource] public Fixture Item { get; set; } }
+            """));
+        var driver = CreateTrackedDriver().RunGenerators(compilation);
+        await Assert.That(GetSource(driver)).Contains("DynamicDependency(\"Rows\", \"Fixture\", \"MetadataEdits\")");
+
+        driver = driver.WithUpdatedAnalyzerConfigOptions(new DisabledOptionsProvider()).RunGenerators(compilation);
+        await Assert.That(GetGeneratorRunResult(driver).GeneratedSources).IsEmpty();
+        await Assert.That(GetGeneratorRunResult(driver).Diagnostics).IsEmpty();
+    }
+
+    [Test]
     public async Task DisabledSourceGeneration_ProducesNoResults()
     {
         var driver = CreateTrackedDriver().WithUpdatedAnalyzerConfigOptions(new DisabledOptionsProvider());

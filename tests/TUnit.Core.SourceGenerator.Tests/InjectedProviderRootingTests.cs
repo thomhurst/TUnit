@@ -7,6 +7,46 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task TupleSubclassesKeepProvidersOnShallowerRepeatedPaths()
+    {
+        // The long path first reaches Hop<Leaf> at depth 49 and Leaf at the expansion limit.
+        var chain = string.Concat(Enumerable.Repeat("Hop<", 49)) + "Leaf" + new string('>', 49);
+        var source = $$"""
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Fixture : Base { private new static int Rows() => 2; }
+            public class TailFixture : Base { private new static int Rows() => 3; }
+            public class Tail : System.Tuple<TailFixture> { public Tail() : base(new()) { } }
+            public class Leaf : System.Tuple<Fixture, int> { public Leaf() : base(new(), 0) { } }
+            public class Hop<T> : System.Tuple<T> { public Hop(T value) : base(value) { } }
+            public class RowBase : System.Tuple<{{chain}}, Hop<Leaf>, Row, int, int, int, int, Tail>
+            {
+                public RowBase() : base(null, new(new()), null, 0, 0, 0, 0, new()) { }
+            }
+            public class Row : RowBase { }
+            public class Tests
+            {
+                public static Row GetRow() => new();
+                [Test, MethodDataSource(nameof(GetRow))]
+                public void Check(Row value) { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        await Assert.That(generated.Split("DynamicDependency(\"Rows\", \"Fixture\", \"Consumer\")").Length).IsEqualTo(2);
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"TailFixture\", \"Consumer\")");
+    }
+
+    [Test]
     public async Task TupleArgumentsKeepProvidersForNestedAndSubstitutedElements()
     {
         const string source = """
