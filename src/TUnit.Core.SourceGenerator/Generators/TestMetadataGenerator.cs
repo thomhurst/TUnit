@@ -5507,7 +5507,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         {
             foreach (var member in owner.GetMembers())
             {
-                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false, SetMethod: not null } property)
+                if (member is not IPropertySymbol { IsIndexer: false, SetMethod: not null } property)
                     continue;
 
                 foreach (var attribute in property.GetAttributes())

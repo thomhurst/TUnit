@@ -69,6 +69,36 @@ public class InjectedProviderRootingTests
     }
 
     [Test]
+    public async Task InheritedStaticInjectionsKeepOnlyImplicitFixtureProviders()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class Parent
+            {
+                [MethodDataSource(nameof(Rows))] public static int Value { get; set; }
+                [MethodDataSource(typeof(Parent), nameof(Explicit))] public static int Other { get; set; }
+                public static int Rows() => 1;
+                public static int Explicit() => 2;
+            }
+            public class Tests : Parent
+            {
+                private new static int Rows() => 3;
+                private new static int Explicit() => 4;
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", typeof(global::Tests))");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Explicit\", typeof(global::Tests))");
+    }
+
+    [Test]
     public async Task MethodSourcesKeepProvidersForStaticallyKnownRowsAndDeclaredTargets()
     {
         const string source = """
