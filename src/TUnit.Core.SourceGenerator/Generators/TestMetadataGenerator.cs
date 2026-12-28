@@ -200,7 +200,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             ClassFullyQualified = className,
             TestSourceName = FileNameHelper.GetSafeTestSourceName(typeSymbol),
             InstanceFactoryBodyCode = InstanceFactoryGenerator.GenerateInstanceFactoryBody(typeSymbol),
-            ReflectionFieldAccessorsCode = PreGenerateReflectionFieldAccessors(typeSymbol),
+            ReflectionFieldAccessorsCode = PreGenerateReflectionFieldAccessors(typeSymbol, compilationContext),
             ClassMetadataExpression = MetadataGenerationHelper.GenerateClassMetadataGetOrAddWithParentExpression(typeSymbol, 0),
             ClassDataSourcesCode = PreGenerateClassDataSourcesExpression(typeSymbol, compilationContext),
         };
@@ -583,7 +583,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
 
             // CreateInstance for this concrete type
-            PreserveInheritedPropertyProviders(writer, constructedType);
+            PreserveInheritedPropertyProviders(writer, constructedType, testMethod.CompilationContext);
             writer.AppendLine($"private static {concreteClassName} __CreateInstance_{groupIndex.ToString(CultureInfo.InvariantCulture)}(global::System.Type[] typeArgs, object?[] args)");
             writer.AppendLine("{");
             writer.Indent();
@@ -5273,11 +5273,11 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// Pre-generates init-only field accessors and trimming dependencies for the instance factory.
     /// Returns empty string if none needed.
     /// </summary>
-    private static string PreGenerateReflectionFieldAccessors(INamedTypeSymbol typeSymbol)
+    private static string PreGenerateReflectionFieldAccessors(INamedTypeSymbol typeSymbol, CompilationContext compilationContext)
     {
         var writer = new CodeWriter(includeHeader: false);
         GenerateReflectionFieldAccessors(writer, typeSymbol);
-        PreserveInheritedPropertyProviders(writer, typeSymbol);
+        PreserveInheritedPropertyProviders(writer, typeSymbol, compilationContext);
         var result = writer.ToString();
         return string.IsNullOrWhiteSpace(result) ? "" : result;
     }
@@ -5320,15 +5320,15 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         });
     }
 
-    private static ImmutableArray<string> GetInjectedProviders(ISymbol? target)
-        => GetInjectedTypes(target).SelectMany(type => InheritedProviderDependencies(type, target)).ToImmutableArray();
+    private static ImmutableArray<string> GetInjectedProviders(ISymbol? target, AttributeData? inheritedSource = null)
+        => GetInjectedTypes(target, inheritedSource).SelectMany(type => InheritedProviderDependencies(type, target)).ToImmutableArray();
 
-    private static ImmutableArray<INamedTypeSymbol> GetInjectedTypes(ISymbol? target)
+    private static ImmutableArray<INamedTypeSymbol> GetInjectedTypes(ISymbol? target, AttributeData? inheritedSource = null)
     {
         if (target == null) return ImmutableArray<INamedTypeSymbol>.Empty;
         ImmutableArray<INamedTypeSymbol>.Builder? types = null;
         var useTarget = false;
-        foreach (var attribute in target.GetAttributes())
+        foreach (var attribute in inheritedSource == null ? target.GetAttributes() : ImmutableArray.Create(inheritedSource))
         {
             // A class source can supply a subtype or convert to the declared fixture.
             // Preserve providers on both sides of that conversion.
@@ -5368,9 +5368,21 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
     }
 
-    private static void PreserveInheritedPropertyProviders(CodeWriter writer, INamedTypeSymbol fixture)
+    private static void PreserveInheritedPropertyProviders(CodeWriter writer, INamedTypeSymbol fixture, CompilationContext compilationContext)
     {
-        foreach (var dependency in InheritedProviderDependencies(fixture, injectionTarget: null).Distinct(StringComparer.Ordinal))
+        var dependencies = InheritedProviderDependencies(fixture, injectionTarget: null);
+        // The syntax pass sees the source on the base declaration, but its rows
+        // bind to the concrete test class's constructor.
+        if (fixture.BaseType is { SpecialType: SpecialType.None } parent)
+        {
+            foreach (var source in parent.GetAttributesIncludingBaseTypes())
+            {
+                if (!DataSourceAttributeHelper.IsDataSourceAttribute(source.AttributeClass)) continue;
+                var constructor = GetClassSourceConstructor(fixture, source, fixture.OriginalDefinition, compilationContext);
+                if (constructor != null) dependencies = dependencies.Concat(GetInjectedProviders(constructor, source));
+            }
+        }
+        foreach (var dependency in dependencies.Distinct(StringComparer.Ordinal))
             writer.AppendLine(dependency);
     }
 

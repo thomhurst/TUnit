@@ -7,6 +7,56 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task InheritedClassSourcesKeepProvidersForConcreteConstructorArguments()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class BaseFixture
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Derived : BaseFixture { private new static int Rows() => 2; }
+            public class Converted : BaseFixture
+            {
+                private new static int Rows() => 3;
+                public static implicit operator Converted(Row row) => new();
+            }
+            public class Unused : BaseFixture { private new static int Rows() => 4; }
+            public class Row { }
+            [ClassDataSource] public abstract class Parent { }
+            public class Direct : Parent
+            {
+                public Direct(Unused value) { }
+                [TestConstructor]
+                public Direct(Derived value) { }
+                [Test] public void Verify() { }
+            }
+            [ClassDataSource<Row>] public abstract class Ancestor { }
+            public abstract class Middle : Ancestor { }
+            public class Concrete : Middle
+            {
+                public Concrete(Converted value) { }
+                [Test] public void Verify() { }
+            }
+            public class Control : Parent
+            {
+                public Control(Unused value) { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        foreach (var type in new[] { "Derived", "Converted" })
+            await Assert.That(generated).Contains($"DynamicDependency(\"Rows\", \"{type}\", \"Consumer\")");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"Unused\"");
+    }
+
+    [Test]
     public async Task TupleSubclassesKeepProvidersOnShallowerRepeatedPaths()
     {
         // The long path first reaches Hop<Leaf> at depth 49 and Leaf at the expansion limit.
