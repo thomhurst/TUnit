@@ -1084,6 +1084,40 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    public async Task Nested_Injection_Uses_The_Receiver_Unless_The_Provider_Type_Is_Explicit()
+    {
+        var context = CreateContext<EnclosingFixture>();
+        context.TestDetails.ClassInstance = new EnclosingFixture();
+        var nested = new NestedFixture();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        var previous = TestContext.Current;
+        try
+        {
+            TestContext.Current = context;
+            await injector.InjectPropertiesIntoArgumentsAsync([nested], context.StateBag.Items, context.TestDetails.MethodMetadata, context.InternalEvents);
+            await Assert.That((nested.Implicit, nested.Explicit)).IsEqualTo((42, 17));
+        }
+        finally
+        {
+            TestContext.Current = previous;
+        }
+    }
+
+    public sealed class EnclosingFixture
+    {
+        public static int Rows() => 17;
+    }
+
+    public sealed class NestedFixture
+    {
+        public static int Rows() => 42;
+        [MethodDataSource(nameof(Rows))]
+        public int Implicit { get; set; }
+        [MethodDataSource(typeof(EnclosingFixture), nameof(EnclosingFixture.Rows))]
+        public int Explicit { get; set; }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Racing_Rows_Keep_The_First_Published_Value_And_Release_The_Unused_Result(bool alsoTestClass)

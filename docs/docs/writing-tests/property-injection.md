@@ -23,6 +23,8 @@ The generator emits direct property access where possible. Virtual `init` setter
 
 When a fixture type has no generated registration, TUnit needs reflection metadata to recognize overrides of inherited getters and setters. Trimming that metadata can cause an inherited delegate to call an override marked `[Obsolete("Retired", true)]`, even on a public fixture. Preserve the fixture's public properties, for example with `[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(MyFixture))]` on a reachable factory method.
 
+For a nested object, `[MethodDataSource(nameof(Rows))]` looks for `Rows` on the object receiving the property in both modes. Generated tests previously could use the enclosing test instance. To use a static provider on the test class, specify `[MethodDataSource(typeof(MyTests), nameof(MyTests.Rows))]`.
+
 When an inherited property uses `[MethodDataSource(nameof(Rows))]`, a matching static `Rows` on the derived fixture can supply its value during registration. If that provider throws, registration fails. Use `[MethodDataSource(typeof(Base), nameof(Base.Rows))]` to select the base provider explicitly.
 
 For tuple arguments, the generator follows up to 50 `System.Tuple` subclass links across a tuple and its `TRest` chain. If the chain exceeds this limit, the generator skips provider discovery for the entire tuple, including its first seven elements. In trimmed builds, preserve the affected providers explicitly with `DynamicDependency`.
