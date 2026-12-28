@@ -213,14 +213,16 @@ internal static class MockMembersBuilder
             }
             else if (model.MemberSurfacePolyfillsMissing)
             {
-                // A referenced surface built against a framework older than net9.0 carries no
-                // control polyfills in its compiled class (their source is #if NET9_0_OR_GREATER
-                // gated). Re-emit them here, in their own class: the referenced surface's class
-                // keeps its own copies, and a second copy inside a same-named class would make
-                // every polyfill call ambiguous (CS0121).
-                using (writer.Block($"{model.Visibility} static class {safeName}_MockMemberPolyfills"))
+                // A referenced surface built against a framework older than net9.0 carries neither
+                // the control polyfills nor the RefStructArg<T> setup overloads in its compiled
+                // class (their source is #if NET9_0_OR_GREATER gated). Emit just those here;
+                // everything the referenced class does contain must stay out, or each call to it
+                // becomes ambiguous (CS0121). The class is internal because every consumer of that
+                // surface emits its own copy, and public copies would clash between them.
+                using (writer.Block($"internal static class {safeName}_MockMemberPolyfills"))
                 {
                     GenerateMockControlPolyfills(writer, model, isFirstMember: true);
+                    GenerateRefStructOverloadPolyfills(writer, model, safeName);
                 }
             }
         }
@@ -985,6 +987,49 @@ internal static class MockMembersBuilder
         EmitAnyArgsOverload(writer, method, model, safeName, captureModelTypeParameters: false, receiverIsThis: false);
     }
 
+    /// <summary>
+    /// The <c>RefStructArg&lt;T&gt;</c> setup overloads a reused pre-net9.0 surface was compiled
+    /// without. They return that surface's call wrappers and use its matcher layout, which has no
+    /// slot for ref-struct arguments (<see cref="MockMemberModel.OmitsRefStructArguments"/>);
+    /// <c>RefStructArg&lt;T&gt;.Any</c> is the only matcher, so leaving it out loses nothing.
+    /// </summary>
+    private static void GenerateRefStructOverloadPolyfills(CodeWriter writer, MockTypeModel model, string safeName)
+    {
+        var methods = ApplyOutDisambiguation(new EquatableArray<MockMemberModel>(
+                model.Methods.Where(IsConfigurableMethod).ToImmutableArray()))
+            .Where(m => m.HasRefStructParams)
+            .ToList();
+        if (methods.Count == 0)
+        {
+            return;
+        }
+
+        writer.AppendLine();
+        writer.AppendLine("#if NET9_0_OR_GREATER");
+        foreach (var method in methods)
+        {
+            if (model.TypeParameters.Length > 0 && method.TypeParameters.Length > 0)
+            {
+                using (writer.Block($"extension{MockImplBuilder.GetTypeParameterList(model)}(global::TUnit.Mocks.Mock<{MockImplBuilder.GetMockableTypeName(model)}> {GetSetupIdentifier(model, "mock")}){MockImplBuilder.GetConstraintClauses(model)}"))
+                {
+                    EmitOverloads(method, captureModelTypeParameters: true);
+                }
+            }
+            else
+            {
+                EmitOverloads(method, captureModelTypeParameters: false);
+            }
+        }
+        writer.AppendLine("#endif");
+
+        void EmitOverloads(MockMemberModel method, bool captureModelTypeParameters)
+        {
+            EmitMemberMethodBody(writer, method, model, safeName, includeRefStructArgs: true, captureModelTypeParameters, receiverIsThis: false);
+            EmitFuncOverloads(writer, method, model, safeName, includeRefStructArgs: true, captureModelTypeParameters, receiverIsThis: false);
+            EmitParamsExpandedOverload(writer, method, model, safeName, includeRefStructArgs: true, captureModelTypeParameters, receiverIsThis: false);
+        }
+    }
+
     private static void GenerateGenericMethodExtensionBlock(CodeWriter writer, MockMemberModel method, MockTypeModel model, string safeName)
     {
         var modelTypeParams = MockImplBuilder.GetTypeParameterList(model);
@@ -1378,7 +1423,7 @@ internal static class MockMembersBuilder
             EmitOutParamDefaults(writer, method);
 
             // Build matchers array
-            var matchableParams = includeRefStructArgs
+            var matchableParams = includeRefStructArgs && !method.OmitsRefStructArguments
                 ? method.Parameters.Where(p => p.Direction != ParameterDirection.Out).ToList()
                 : method.Parameters.Where(p => p.Direction != ParameterDirection.Out && !p.IsRefStruct).ToList();
 
@@ -1640,7 +1685,7 @@ internal static class MockMembersBuilder
             {
                 var p = method.Parameters[i];
                 if (p.Direction == ParameterDirection.Out) continue;
-                if (!includeRefStructArgs && p.IsRefStruct) continue;
+                if (p.IsRefStruct && (!includeRefStructArgs || method.OmitsRefStructArguments)) continue;
 
                 matcherExprs.Add(funcIndices.Contains(i) ? $"{predicateLocals[i]}.Matcher" : $"{p.Name}.Matcher");
             }
@@ -2087,7 +2132,7 @@ internal static class MockMembersBuilder
     private static void EmitMatchersArrayWithParamsSlot(CodeWriter writer, MockMemberModel method, MockTypeModel model,
         bool includeRefStructArgs, string paramsSlotExpression)
     {
-        var matchableParams = includeRefStructArgs
+        var matchableParams = includeRefStructArgs && !method.OmitsRefStructArguments
             ? method.Parameters.Where(p => p.Direction != ParameterDirection.Out).ToList()
             : method.Parameters.Where(p => p.Direction != ParameterDirection.Out && !p.IsRefStruct).ToList();
 

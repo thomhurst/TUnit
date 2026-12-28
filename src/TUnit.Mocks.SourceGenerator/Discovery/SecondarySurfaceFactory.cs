@@ -157,11 +157,14 @@ internal static class SecondarySurfaceFactory
             if (m.IsStaticAbstract || m.ExplicitInterfaceName is not null) continue;
             var nameParams = GetMethodNameParamsKey(m);
             if (context.PrimaryMethodSignatures.Contains(GetMethodSignatureKey(nameParams, m))) continue;
+            // Like MemberSurfaceDeclaredElsewhere below, a reused standalone surface's matcher
+            // layout says nothing about the pair surface, which is always emitted locally.
+            var method = m with { OmitsRefStructArguments = false };
             // Rename changes the extension's Name only; MemberId stays the standalone ordinal and
             // ComputeMemberIdMap correlates by the ORIGINAL signature key, so the map is unaffected.
             methods.Add(context.PrimaryMethodNameParams.Contains(nameParams)
-                ? m with { Name = $"{shortName}_{m.Name}" } // same name+params, different return — would be ambiguous
-                : m);
+                ? method with { Name = $"{shortName}_{m.Name}" } // same name+params, different return — would be ambiguous
+                : method);
         }
 
         var properties = ImmutableArray.CreateBuilder<MockMemberModel>();

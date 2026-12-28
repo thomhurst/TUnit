@@ -43,6 +43,12 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
     /// alias on a slot the primary's setups never configure (#7974 review).
     /// </summary>
     public int SharedSlotPartnerOwnerTypeIndex { get; init; }
+    /// <summary>
+    /// True when the setup surface addressing this method was compiled for a framework older than
+    /// net9.0 and so configures no matcher for ref-struct arguments. The engine compares argument
+    /// and matcher counts, so the implementation must leave those arguments out as well.
+    /// </summary>
+    public bool OmitsRefStructArguments { get; init; }
     public int SetterMemberId { get; init; }
     public bool IsIndexer { get; init; }
     public bool IsGenericMethod { get; init; }
@@ -199,6 +205,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             && IsInitOnly == other.IsInitOnly
             && IsSharedSlotAlias == other.IsSharedSlotAlias
             && SharedSlotPartnerOwnerTypeIndex == other.SharedSlotPartnerOwnerTypeIndex
+            && OmitsRefStructArguments == other.OmitsRefStructArguments
             && SetterMemberId == other.SetterMemberId
             && IsIndexer == other.IsIndexer
             && IsGenericMethod == other.IsGenericMethod
@@ -251,6 +258,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             hash = hash * 31 + IsSignatureAccessibleFromAssembly.GetHashCode();
             hash = hash * 31 + OwnerTypeIndex;
             hash = hash * 31 + SharedSlotPartnerOwnerTypeIndex;
+            hash = hash * 31 + OmitsRefStructArguments.GetHashCode();
             hash = hash * 31 + IsReturnTypeStaticAbstractInterface.GetHashCode();
             hash = hash * 31 + (ExplicitInterfaceName?.GetHashCode() ?? 0);
             hash = hash * 31 + ExplicitInterfaceCanDelegate.GetHashCode();

@@ -245,11 +245,13 @@ internal static class MockSurfaceFingerprint
 /// <item>every referenced type the reused surface hands out — typed event raiser interfaces,
 ///       non-span ref-struct out/ref setter delegates, and the typed call wrappers the generic
 ///       wrapper surface constructs — is accessible from this compilation at the exact name this
-///       compilation will reference;</item>
-/// <item>the referenced surface was built by a compilation that could emit the same ref-struct
-///       matcher overloads this one would (a net9+ consumer reusing a net8 producer's surface
-///       would lose every ref-struct setup overload).</item>
+///       compilation will reference.</item>
 /// </list>
+/// <para>
+/// A surface built for a framework older than net9.0 is still reused: refusing it would make every
+/// setup its class does contain ambiguous. The consumer adopts its matcher layout and emits only the
+/// members it lacks (<see cref="MockTypeModel.MemberSurfacePolyfillsMissing"/>).
+/// </para>
 /// <para>
 /// If any check fails the model keeps its own ids and emits its own surface, preserving the
 /// pre-#7974 behavior (at worst the CS0121 the PR fixes) instead of trading a compile error for a
@@ -299,9 +301,10 @@ internal static class MockSurfaceReuse
             return model;
         }
 
-        if (ReferencedSurfaceLacksRefStructMatcherOverloads(model, surfaceClass, compilation))
+        var polyfillsMissing = ReferencedSurfaceLacksNet9Polyfills(surfaceClass);
+        if (polyfillsMissing)
         {
-            return model;
+            effective = OmitRefStructArguments(effective);
         }
 
         if (!RaiserInterfacesAccessible(effective, compilation))
@@ -320,7 +323,7 @@ internal static class MockSurfaceReuse
         return effective with
         {
             MemberSurfaceDeclaredElsewhere = true,
-            MemberSurfacePolyfillsMissing = ReferencedSurfaceLacksNet9Polyfills(surfaceClass),
+            MemberSurfacePolyfillsMissing = polyfillsMissing,
         };
     }
 
@@ -453,8 +456,28 @@ internal static class MockSurfaceReuse
             return multiModel;
         }
 
+        if (primaryModel.MemberSurfacePolyfillsMissing)
+        {
+            remapped = OmitRefStructArguments(remapped);
+        }
+
         return DeconflictSecondaryMemberIds(remapped);
     }
+
+    /// <summary>
+    /// Switches the primary type's methods (all of them, on a single-type model) to the matcher
+    /// layout of a reused pre-net9.0 surface. The additional interfaces of a multi-type mock are
+    /// configured through locally emitted pair surfaces and keep this compilation's layout.
+    /// </summary>
+    private static MockTypeModel OmitRefStructArguments(MockTypeModel model)
+        => model with
+        {
+            Methods = new EquatableArray<MockMemberModel>(model.Methods
+                .Select(static method => method.OwnerTypeIndex == 0 && method.HasRefStructParams
+                    ? method with { OmitsRefStructArguments = true }
+                    : method)
+                .ToImmutableArray()),
+        };
 
     /// <summary>Every id a property's surface occupies: the getter's, plus the setter's when present.</summary>
     private static IEnumerable<int> PropertyIds(MockMemberModel property)
@@ -814,21 +837,17 @@ internal static class MockSurfaceReuse
 
     /// <summary>
     /// The generic-method members of the generated <c>{safeName}Mock</c> wrapper are emitted even
-    /// under reuse, and they construct the typed call wrapper by name. That class now comes from
-    /// the referenced assembly, so it must exist with an accessible constructor.
+    /// under reuse, and they construct the typed call wrapper by name; so do the ref-struct
+    /// overloads supplementing a pre-net9.0 surface. That class now comes from the referenced
+    /// assembly, so it must exist with an accessible constructor.
     /// </summary>
     private static bool CallWrappersAccessible(MockTypeModel model, Compilation compilation)
     {
-        if (model.TypeParameters.Length == 0)
-        {
-            return true;
-        }
-
         var hasEvents = model.Events.Any(evt => evt.IsSignatureAccessibleFromAssembly && !evt.IsStaticAbstract);
         foreach (var method in model.Methods)
         {
             if (method.IsStaticAbstract
-                || method.TypeParameters.Length == 0
+                || !(method.OmitsRefStructArguments || (model.TypeParameters.Length > 0 && method.TypeParameters.Length > 0))
                 || !MockMembersBuilder.ShouldGenerateTypedWrapper(method, model, hasEvents))
             {
                 continue;
@@ -860,23 +879,6 @@ internal static class MockSurfaceReuse
     /// </summary>
     private static bool ReferencedSurfaceLacksNet9Polyfills(INamedTypeSymbol surfaceClass)
         => !TargetsNet9OrGreater(surfaceClass.ContainingAssembly);
-
-    /// <summary>
-    /// Setup overloads for methods with (non-out) ref-struct parameters are emitted only on net9+
-    /// — the <c>RefStructArg&lt;T&gt;</c> matcher needs the <c>allows ref struct</c> anti-constraint —
-    /// while the fingerprint keys on member signatures alone, which agree across framework versions.
-    /// A net8 producer's surface therefore accepts only the value-shaped call for such a method
-    /// (<c>Process(mock)</c> — the matcher slot is omitted entirely), and reusing it under a net9
-    /// consumer would suppress the matcher overloads the consumer's own surface would have emitted,
-    /// stopping its ref-struct setups from compiling (#7974 review). Refusing the pairing is the
-    /// safer contract than preserving the layout: the consumer emits its own surface. The reverse
-    /// direction keeps reusing — a net8 consumer resolves the net8-flavored asset and never sees
-    /// the net9-only overloads.
-    /// </summary>
-    private static bool ReferencedSurfaceLacksRefStructMatcherOverloads(MockTypeModel model, INamedTypeSymbol surfaceClass, Compilation compilation)
-        => TargetsNet9OrGreater(compilation.Assembly)
-            && model.Methods.Any(method => MockMembersBuilder.IsConfigurableMethod(method) && method.HasRefStructParams)
-            && !TargetsNet9OrGreater(surfaceClass.ContainingAssembly);
 
     /// <summary>
     /// Whether <paramref name="assembly"/> targets .NET 9 or later — internal so tests can pin the

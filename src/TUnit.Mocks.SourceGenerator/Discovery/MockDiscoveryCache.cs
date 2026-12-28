@@ -150,7 +150,9 @@ internal sealed class MockDiscoveryCache
         IndexMemberExtensionClasses(compilation.Assembly.GlobalNamespace, index, compilation);
         foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
         {
-            if (ReferencesTUnitMocks(assembly))
+            // The surface is only found at call sites through the global TUnit.Mocks.Generated
+            // using, which does not reach an assembly referenced solely under extern aliases.
+            if (ReferencesTUnitMocks(assembly) && IsReachableThroughGlobalAlias(assembly, compilation))
             {
                 IndexMemberExtensionClasses(assembly.GlobalNamespace, index, compilation);
             }
@@ -158,6 +160,10 @@ internal sealed class MockDiscoveryCache
 
         return index;
     }
+
+    private static bool IsReachableThroughGlobalAlias(IAssemblySymbol assembly, Compilation compilation)
+        => compilation.GetMetadataReference(assembly)?.Properties.Aliases is not { IsDefaultOrEmpty: false } aliases
+            || aliases.Contains(MetadataReferenceProperties.GlobalAlias);
 
     private static void IndexMemberExtensionClasses(INamespaceSymbol globalNamespace, Dictionary<string, INamedTypeSymbol> index, Compilation compilation)
     {

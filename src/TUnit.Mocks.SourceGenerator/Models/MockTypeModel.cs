@@ -54,8 +54,8 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
     /// True together with <see cref="MemberSurfaceDeclaredElsewhere"/> when the referenced surface's
     /// assembly targeted a framework older than net9.0, so its compiled class lacks the
     /// <c>#if NET9_0_OR_GREATER</c> control polyfills (<c>mock.Reset()</c>, <c>mock.Invocations</c>,
-    /// …) even though its source contained them. The consumer then emits those polyfills itself in
-    /// a dedicated class; emitting them unconditionally would instead make every polyfill call
+    /// …) and the <c>RefStructArg&lt;T&gt;</c> setup overloads even though its source contained them.
+    /// The consumer then emits those itself in a dedicated class; emitting them unconditionally would instead make every polyfill call
     /// ambiguous with the referenced surface's own copies.
     /// </summary>
     public bool MemberSurfacePolyfillsMissing { get; init; }
