@@ -604,6 +604,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
 
             // Invoke switch for this concrete type
+            PreserveMethodArgumentProviders(writer, invocationType, testMethod.MethodSymbol, entries);
             writer.AppendLine($"private static global::System.Threading.Tasks.ValueTask __Invoke_{groupIndex.ToString(CultureInfo.InvariantCulture)}({invocationType.GloballyQualified()} instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)");
             writer.AppendLine("{");
             writer.Indent();
@@ -5360,6 +5361,31 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     {
         foreach (var dependency in InheritedProviderDependencies(fixture, testFixture: true).Distinct(StringComparer.Ordinal))
             writer.AppendLine(dependency);
+    }
+
+    private static void PreserveMethodArgumentProviders(CodeWriter writer, INamedTypeSymbol invocationType, IMethodSymbol method, List<ConcreteInstantiation> entries)
+    {
+        if (!method.IsGenericMethod) return;
+        var declaration = invocationType.GetMembers(method.Name).OfType<IMethodSymbol>()
+            .FirstOrDefault(candidate => SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, method.OriginalDefinition));
+        if (declaration == null) return;
+
+        // A single invoker can serve several closed method entries. Only the parameters
+        // changed by method substitution were unavailable to the class and syntax passes.
+        var written = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            if (entry.MethodTypeArgs.Length != declaration.Arity || entry.MethodConstraintViolations != null || entry.HasNoClassRow) continue;
+            var closed = declaration.Construct(entry.MethodTypeArgs);
+            var targets = GetInjectedTypes(closed);
+            foreach (var parameter in closed.Parameters)
+            {
+                if (parameter.Type is not INamedTypeSymbol type || SymbolEqualityComparer.Default.Equals(type, declaration.Parameters[parameter.Ordinal].Type)) continue;
+                if (!targets.Contains(type, SymbolEqualityComparer.Default) && !GetInjectedTypes(parameter).Contains(type, SymbolEqualityComparer.Default)) continue;
+                foreach (var dependency in InheritedProviderDependencies(type, testFixture: false))
+                    if (written.Add(dependency)) writer.AppendLine(dependency);
+            }
+        }
     }
 
     private static IEnumerable<ISymbol> ClosedInjectionTargets(INamedTypeSymbol fixture)

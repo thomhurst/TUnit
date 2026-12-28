@@ -7,6 +7,50 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task GenericMethodArgumentsKeepProvidersForExplicitAndInferredEntries()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Explicit : Base { private new static int Rows() => 2; }
+            public class Inferred : Base { private new static int Rows() => 3; }
+            public class Generic<T> : Base { private new static int Rows() => 4; }
+            public class Parameter : Base { private new static int Rows() => 5; }
+            public class Unused : Base { private new static int Rows() => 6; }
+            public class Tests
+            {
+                public static Explicit ExplicitValue() => new();
+                public static Inferred InferredValue() => new();
+                [Test, GenerateGenericTest(typeof(Explicit)), MethodDataSource(nameof(ExplicitValue))]
+                public void Check<T>(T value) { }
+                [Test, MethodDataSource(nameof(InferredValue))]
+                public void Infer<T>(T value) { }
+                [Test, ClassDataSource, GenerateGenericTest(typeof(Generic<int>)), GenerateGenericTest(typeof(Generic<string>))]
+                public void Several<T>(T value) { }
+                [Test, GenerateGenericTest(typeof(Parameter))]
+                public void FromParameter<T>([ClassDataSource] T value) { }
+                [Test, GenerateGenericTest(typeof(Unused))]
+                public void WithoutParameter<T>() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        foreach (var type in new[] { "Explicit", "Inferred", "Parameter" })
+            await Assert.That(generated).Contains($"DynamicDependency(\"Rows\", \"{type}\", \"Consumer\")");
+        await Assert.That(generated.Split("DynamicDependency(\"Rows\", \"Generic`1\", \"Consumer\")").Length).IsEqualTo(2);
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"Unused\"");
+    }
+
+    [Test]
     public async Task NestedClosedFixturesKeepDistinctProvidersAndStopAtRecursiveInjections()
     {
         const string source = """
