@@ -192,6 +192,121 @@ public class StaticPropertyHandlerCleanupTests
         public static Resource? Resource { get; set; }
     }
 
+    [Test]
+    public async Task Closed_Generic_Visits_An_Inherited_Injected_Getter_Once()
+    {
+        var fixture = new InheritedGenericGetter<int>();
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        await Assert.That(graph[1].Count).IsEqualTo(1);
+    }
+
+    public class InheritedGenericGetter<T> : InjectedGetterBase, IAsyncInitializer
+    {
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task Closed_Generic_Hider_Does_Not_Replace_The_Injected_Base_Property()
+    {
+        var fixture = new HidingGenericGetter<int>();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        var injected = ((StoringGetterBase)fixture).Child;
+        await Assert.That(injected).IsNotNull();
+        await Assert.That(fixture.Child).IsNull();
+
+        var graph = new ObjectGraphDiscoverer().DiscoverNestedObjectGraph(fixture);
+        await Assert.That(graph.GetObjectsAtDepth(1).Single()).IsSameReferenceAs(injected);
+    }
+
+    public class StoringGetterBase
+    {
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer? Child { get; set; }
+    }
+
+    public class HidingGenericGetter<T> : StoringGetterBase
+    {
+        // A writable field hides the name in generated code without introducing another injectable property.
+        public new object? Child;
+    }
+
+    public class GenericGetterConsumer
+    {
+        [ClassDataSource<HidingGenericGetter<int>>]
+        public HidingGenericGetter<int>? Hider { get; set; }
+        [ClassDataSource<InheritedGenericGetter<int>>]
+        public InheritedGenericGetter<int>? Value { get; set; }
+    }
+
+    [Test]
+    public async Task Ordinary_Discovery_Reads_The_Same_Injected_Initializer_Once()
+    {
+        var fixture = new InheritedInjectedGetter();
+        var graph = new ObjectGraphDiscoverer().DiscoverNestedObjectGraph(fixture);
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        await Assert.That(graph.GetObjectsAtDepth(1).Count()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Static_Discovery_Reads_The_Same_Injected_Initializer_Once()
+    {
+        var fixture = new InheritedInjectedGetter();
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        await Assert.That(graph[1].Count).IsEqualTo(1);
+    }
+
+    public class InjectedGetterBase
+    {
+        public int Reads;
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer Child
+        {
+            get
+            {
+                Reads++;
+                return new();
+            }
+            set { }
+        }
+    }
+
+    public class InheritedInjectedGetter : InjectedGetterBase, IAsyncInitializer
+    {
+        public IAsyncInitializer? Own => null;
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task Static_Discovery_Keeps_Distinct_Getters_With_The_Same_Signature()
+    {
+        var fixture = new HiddenInjectedGetter();
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(graph[1].Contains(fixture.Child)).IsTrue();
+
+        var selected = new ExternalObjectOwnershipTests.Initializer();
+        InitializerPropertyRegistry.Register(typeof(ExplicitStaticGetter),
+        [
+            new InitializerPropertyInfo
+            {
+                DeclaringType = typeof(InjectedGetterBase), PropertyName = nameof(InjectedGetterBase.Child),
+                PropertyType = typeof(ExternalObjectOwnershipTests.Initializer), GetValue = _ => selected
+            }
+        ]);
+        graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(new ExplicitStaticGetter(), default);
+        await Assert.That(graph[1].Contains(selected)).IsTrue();
+    }
+
+    public class HiddenInjectedGetter : InjectedGetterBase, IAsyncInitializer
+    {
+        public new ExternalObjectOwnershipTests.Initializer Child { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class ExplicitStaticGetter : InjectedGetterBase;
+
     public sealed class ReflectionScopeSourceAttribute : Attribute, IDataSourceAttribute
     {
         public bool SkipIfEmpty { get; set; }

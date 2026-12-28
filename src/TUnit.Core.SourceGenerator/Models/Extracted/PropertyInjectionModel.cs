@@ -109,6 +109,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
 
     /// <summary>Whether the declaring type requires mutation through its original box.</summary>
     public bool IsContainingTypeValueType { get; init; }
+    public bool UseConcreteReceiver { get; init; }
 
     /// <summary>
     /// Whether the property is static
@@ -163,6 +164,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
             && IsInitOnly == other.IsInitOnly
             && IsContainingTypeGeneric == other.IsContainingTypeGeneric
             && IsContainingTypeValueType == other.IsContainingTypeValueType
+            && UseConcreteReceiver == other.UseConcreteReceiver
             && IsStatic == other.IsStatic
             && PropertyTypeAsTypeParameter == other.PropertyTypeAsTypeParameter
             && IsValueType == other.IsValueType
@@ -188,6 +190,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
             hash = (hash * 397) ^ IsInitOnly.GetHashCode();
             hash = (hash * 397) ^ IsContainingTypeGeneric.GetHashCode();
             hash = (hash * 397) ^ IsContainingTypeValueType.GetHashCode();
+            hash = (hash * 397) ^ UseConcreteReceiver.GetHashCode();
             hash = (hash * 397) ^ IsStatic.GetHashCode();
             hash = (hash * 397) ^ (PropertyTypeAsTypeParameter?.GetHashCode() ?? 0);
             hash = (hash * 397) ^ IsValueType.GetHashCode();
@@ -233,6 +236,7 @@ internal sealed record AsyncInitializerModel : IEquatable<AsyncInitializerModel>
     public required string TypeFullyQualified { get; init; }
     public required string SafeTypeName { get; init; }
     public required EquatableArray<InitializerPropertyModel> Properties { get; init; }
+    public required EquatableArray<(string Name, string Type, bool DeclaredOnly, string? ReplacementExpression)> HiddenProperties { get; init; }
 
     public bool Equals(AsyncInitializerModel? other)
     {
@@ -240,7 +244,8 @@ internal sealed record AsyncInitializerModel : IEquatable<AsyncInitializerModel>
         if (ReferenceEquals(this, other)) return true;
         return TypeFullyQualified == other.TypeFullyQualified
             && SafeTypeName == other.SafeTypeName
-            && Properties.Equals(other.Properties);
+            && Properties.Equals(other.Properties)
+            && HiddenProperties.Equals(other.HiddenProperties);
     }
 
     public override int GetHashCode()
@@ -250,6 +255,7 @@ internal sealed record AsyncInitializerModel : IEquatable<AsyncInitializerModel>
             var hash = TypeFullyQualified.GetHashCode();
             hash = (hash * 397) ^ SafeTypeName.GetHashCode();
             hash = (hash * 397) ^ Properties.GetHashCode();
+            hash = (hash * 397) ^ HiddenProperties.GetHashCode();
             return hash;
         }
     }
@@ -262,12 +268,19 @@ internal sealed record InitializerPropertyModel : IEquatable<InitializerProperty
 {
     public required string PropertyName { get; init; }
     public required string PropertyTypeFullyQualified { get; init; }
+    // Null when a reflected getter must be bound at registration.
+    public required string? GetterExpression { get; init; }
+    public required string DeclaringTypeExpression { get; init; }
+    public bool IsFallback { get; init; }
 
     public bool Equals(InitializerPropertyModel? other)
     {
         if (other is null) return false;
         if (ReferenceEquals(this, other)) return true;
         return PropertyName == other.PropertyName
+            && GetterExpression == other.GetterExpression
+            && DeclaringTypeExpression == other.DeclaringTypeExpression
+            && IsFallback == other.IsFallback
             && PropertyTypeFullyQualified == other.PropertyTypeFullyQualified;
     }
 
@@ -275,7 +288,10 @@ internal sealed record InitializerPropertyModel : IEquatable<InitializerProperty
     {
         unchecked
         {
-            return (PropertyName.GetHashCode() * 397) ^ PropertyTypeFullyQualified.GetHashCode();
+            var hash = (PropertyName.GetHashCode() * 397) ^ PropertyTypeFullyQualified.GetHashCode();
+            hash = (hash * 397) ^ (GetterExpression?.GetHashCode() ?? 0);
+            hash = (hash * 397) ^ DeclaringTypeExpression.GetHashCode();
+            return (hash * 397) ^ IsFallback.GetHashCode();
         }
     }
 }
@@ -314,7 +330,7 @@ internal sealed record ConcreteGenericTypeModel : IEquatable<ConcreteGenericType
     /// <summary>
     /// Properties that return IAsyncInitializer types
     /// </summary>
-    public required EquatableArray<InitializerPropertyModel> InitializerProperties { get; init; }
+    public required AsyncInitializerModel? Initializer { get; init; }
 
     public bool Equals(ConcreteGenericTypeModel? other)
     {
@@ -325,7 +341,7 @@ internal sealed record ConcreteGenericTypeModel : IEquatable<ConcreteGenericType
             && ImplementsIAsyncInitializer == other.ImplementsIAsyncInitializer
             && HasDataSourceProperties == other.HasDataSourceProperties
             && DataSourceProperties.Equals(other.DataSourceProperties)
-            && InitializerProperties.Equals(other.InitializerProperties);
+            && Initializer == other.Initializer;
     }
 
     public override int GetHashCode()
@@ -337,7 +353,7 @@ internal sealed record ConcreteGenericTypeModel : IEquatable<ConcreteGenericType
             hash = (hash * 397) ^ ImplementsIAsyncInitializer.GetHashCode();
             hash = (hash * 397) ^ HasDataSourceProperties.GetHashCode();
             hash = (hash * 397) ^ DataSourceProperties.GetHashCode();
-            hash = (hash * 397) ^ InitializerProperties.GetHashCode();
+            hash = (hash * 397) ^ (Initializer?.GetHashCode() ?? 0);
             return hash;
         }
     }
