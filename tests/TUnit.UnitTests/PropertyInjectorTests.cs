@@ -1054,7 +1054,7 @@ public class PropertyInjectorTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task Releasing_A_Service_Alias_First_Releases_The_Failed_Assignment(bool scopedParent)
+    public async Task Releasing_A_Service_Alias_First_Respects_The_Failed_Assignments_Owner(bool scopedParent)
     {
         var child = new GraphChild { Injected = new(), Service = new() };
         var events = new TestContextEvents();
@@ -1068,8 +1068,10 @@ public class PropertyInjectorTests
         var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
         await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), child, events)).Throws<InvalidOperationException>();
         await scopes.ReleaseAsync(child.Service);
-        await Assert.That(child.DisposeCount).IsEqualTo(1);
+        var afterAlias = (child.DisposeCount, child.Service.DisposeCount);
+        if (scopedParent) await scopes.ReleaseAsync(child);
         await scopes.CompleteAsync();
+        await Assert.That(afterAlias).IsEqualTo(scopedParent ? (0, 0) : (1, 1));
         await child.AssertDisposedAsync();
     }
 
@@ -1190,12 +1192,43 @@ public class PropertyInjectorTests
     public sealed class CleanupNode : IAsyncInitializer, IDisposable
     {
         public CleanupNode? Next;
+        public Action? OnDispose;
         public int Reads;
         public int DisposeCount;
         public IAsyncInitializer? Child { get { Reads++; return Next; } }
         public IAsyncInitializer? Shortcut { get; set; }
         public Task InitializeAsync() => Task.CompletedTask;
-        public void Dispose() => DisposeCount++;
+        public void Dispose()
+        {
+            DisposeCount++;
+            OnDispose?.Invoke();
+        }
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task Property_Cleanup_Keeps_A_Service_Alive_For_The_Whole_Cycle(bool serviceFirst, bool releaseAlias)
+    {
+        var service = new CleanupNode();
+        var observed = new List<int>();
+        var root = new CleanupNode { OnDispose = () => observed.Add(service.DisposeCount) };
+        var peer = new CleanupNode { Next = root, OnDispose = () => observed.Add(service.DisposeCount) };
+        root.Next = serviceFirst ? service : peer;
+        root.Shortcut = serviceFirst ? peer : service;
+        var events = new TestContextEvents();
+        var scopes = events.GetOrCreateDataRowScopes();
+        scopes.RegisterObject(scopes.Register(service), service);
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
+        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), root, events)).Throws<InvalidOperationException>();
+        if (releaseAlias) await scopes.ReleaseAsync(service);
+        await scopes.CompleteAsync();
+
+        await Assert.That((root.DisposeCount, peer.DisposeCount, service.DisposeCount)).IsEqualTo((1, 1, 1));
+        await Assert.That((observed[0], observed[1])).IsEqualTo((0, 0));
+        await Assert.That((root.Reads, peer.Reads)).IsEqualTo((1, 1));
     }
 
     [Test]

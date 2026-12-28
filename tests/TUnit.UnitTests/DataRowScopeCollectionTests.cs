@@ -24,9 +24,11 @@ public class DataRowScopeCollectionTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task ReleasingAnotherRootInTheChildScopeKeepsTheParentAlive(bool clone)
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task ReleasingTheChildScopeKeepsTheIndependentParentAlive(bool clone, bool otherRoot)
     {
         var scopes = new DataRowScopeCollection();
         var service = new Scope();
@@ -34,20 +36,22 @@ public class DataRowScopeCollectionTests
         var other = new EqualValue();
         var shared = scopes.Register(service);
         scopes.RegisterObject(shared, child);
-        scopes.RegisterObject(shared, other);
+        if (otherRoot) scopes.RegisterObject(shared, other);
         var parent = new object();
         var consumer = new ConsumerScope(service);
         scopes.RegisterObject(scopes.Register(consumer), parent);
         scopes.RegisterPropertyCleanup(null, parent, [child]);
 
         var row = clone ? scopes.Clone() : scopes;
-        await row.ReleaseAsync(other);
+        await row.ReleaseAsync(otherRoot ? other : child);
         var early = (consumer.DisposeCount, service.DisposeCount);
         await row.ReleaseAsync(parent);
+        var afterParent = (consumer.DisposeCount, service.DisposeCount);
         await row.CompleteAsync();
         await scopes.CompleteAsync();
 
         await Assert.That(early).IsEqualTo((0, 0));
+        await Assert.That(afterParent).IsEqualTo((1, 0));
         await Assert.That(consumer.ServiceWasAlive).IsTrue();
         await Assert.That((consumer.DisposeCount, service.DisposeCount)).IsEqualTo((1, 1));
     }

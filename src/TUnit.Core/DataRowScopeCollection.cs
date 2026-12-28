@@ -42,15 +42,15 @@ internal sealed class DataRowScopeCollection
             if (owner != null) _owners.Add(owner);
             dependencies.ExceptWith(parents);
             MoveBeforeDependencies(_owners);
-            if (isReceiver)
+            if (owner == null)
             {
-                // The tracker or an existing scope owns the receiver. Keep its assigned
-                // graph alive until ordered completion without taking another reference.
+                // A receiver or independently scoped parent has its own release point.
+                // An alias must not close that scope or its dependencies before then.
                 if (dependencies.Count != 0) (_deferredPropertyCleanup ??= []).UnionWith(dependencies);
                 return;
             }
             foreach (var registered in _objects.Values) MoveBeforeDependencies(registered);
-            if (existing == null) _objects.Add(instance, [owner!]);
+            if (existing == null) _objects.Add(instance, [owner]);
 
             // A shared child's release list can already include another parent.
             // That parent is a sibling, not a dependency of this assignment.

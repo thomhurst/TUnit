@@ -210,11 +210,13 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         // Discover each identity at its shortest distance from the root. A long path
         // listed first must not exhaust the getter budget for a shallower alias.
         var edges = new Dictionary<object, List<object>>(ReferenceComparer) { [root] = [] };
+        var order = new List<(object Value, HashSet<object> Dependencies)>();
         var pending = new Queue<(object Item, int Depth)>();
         pending.Enqueue((root, 1));
         while (pending.Count > 0)
         {
             var (item, depth) = pending.Dequeue();
+            order.Add((item, new HashSet<object>(ReferenceComparer)));
             var children = edges[item];
             void AddDependency(object child, int childDepth)
             {
@@ -238,36 +240,25 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             }
         }
 
-        // Aliases can connect many short paths into a long chain. Walk the captured
-        // edges iteratively, registering dependencies first and skipping back-edges.
-        var order = new List<(object, HashSet<object>)>(edges.Count);
-        var visited = new Dictionary<object, HashSet<object>?>(ReferenceComparer);
-        var stack = new Stack<(object Item, bool Exit)>();
-        stack.Push((root, false));
-        while (stack.Count > 0)
+        // A cycle member can reach a service only through a back-edge. Follow the
+        // captured edges from each node without re-reading getters or recursing.
+        var stack = new Stack<object>();
+        foreach (var (item, dependencies) in order)
         {
-            var (item, exit) = stack.Pop();
-            var children = edges[item];
-            if (!exit)
+            dependencies.Add(item);
+            stack.Push(item);
+            while (stack.Count > 0)
             {
-                if (visited.ContainsKey(item)) continue;
-                visited.Add(item, null);
-                stack.Push((item, true));
-                for (var i = children.Count - 1; i >= 0; i--) stack.Push((children[i], false));
-                continue;
+                foreach (var child in edges[stack.Pop()])
+                    if (dependencies.Add(child)) stack.Push(child);
             }
-
-            var dependencies = new HashSet<object>(ReferenceComparer);
-            foreach (var child in children)
-            {
-                if (visited[child] is not { } nested) continue;
-                dependencies.Add(child);
-                dependencies.UnionWith(nested);
-            }
-            visited[item] = dependencies;
-            order.Add((item, dependencies));
+            dependencies.Remove(item);
         }
-        return order;
+
+        // A child reaches strictly fewer nodes than its parent unless they share
+        // a cycle. Break ties in reverse discovery order so the root registers last.
+        order.Reverse();
+        return order.OrderBy(entry => entry.Dependencies.Count).ToList();
     }
 
     private SortedList<int, HashSet<object>> TrackObjectsCore(TestContext testContext, bool discoverNested, CancellationToken cancellationToken)
