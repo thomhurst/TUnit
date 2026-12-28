@@ -276,7 +276,9 @@ internal sealed class PropertyInjector
 
         // Use a composite key to avoid conflicts when nested classes have properties with the same name
         var cacheKey = PropertyCacheKeyGenerator.GetCacheKey(metadata);
-        var useTestClassPropertyCache = testContext?.Metadata.TestDetails.ClassType.IsInstanceOfType(instance) == true;
+        // A shared argument of the test class type has its own retired-getter slot.
+        var useTestClassPropertyCache = testContext?.Metadata.TestDetails.ClassType.IsInstanceOfType(instance) == true
+            && (metadata.SetProperty.Target is not PropertyAssignment || ReferenceEquals(testContext.Metadata.TestDetails.ClassInstance, instance));
 
         // Check if property was pre-resolved during registration
         if (!useTestClassPropertyCache ||

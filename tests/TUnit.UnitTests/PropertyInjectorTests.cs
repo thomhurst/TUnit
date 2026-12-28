@@ -1074,8 +1074,48 @@ public class PropertyInjectorTests
         await Assert.That(afterDelayed).IsEqualTo((1, 0));
         await Assert.That((unused.DisposeCount, published.DisposeCount)).IsEqualTo((1, 1));
         await Assert.That(ReferenceEquals(fixture.Peek(), published)).IsTrue();
-        if (alsoTestClass && Core.PropertyInjection.PropertyInjectionCache.GetOrCreatePlan(fixture.GetType()).SourceGeneratedProperties.Length != 0)
-            await Assert.That(ReferenceEquals(delayed.TestDetails.TestClassInjectedPropertyArguments.Values.Single(), published)).IsTrue();
+        await Assert.That(delayed.TestDetails.TestClassInjectedPropertyArguments).IsEmpty();
+        await Assert.That(winner.TestDetails.TestClassInjectedPropertyArguments).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Same_Type_Argument_Is_Independent_Of_Test_Class_Resolution_And_Retry(bool preResolved)
+    {
+        var argument = new ObsoleteGetterInjectionTests.DerivedFixture();
+        var instance = new ObsoleteGetterInjectionTests.DerivedFixture();
+        var retry = new ObsoleteGetterInjectionTests.DerivedFixture();
+        var context = CreateContext<ObsoleteGetterInjectionTests.DerivedFixture>();
+        context.TestDetails.TestMethodArguments = [argument];
+        var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session"));
+        var service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), new(new(), GlobalContext.Current.Disposer));
+        var previous = TestContext.Current;
+        try
+        {
+            if (preResolved)
+            {
+                context.TestDetails.ClassInstance = instance;
+                await injector.Value.ResolveAndCachePropertiesAsync(instance.GetType(), context.StateBag.Items, context.TestDetails.MethodMetadata, context.InternalEvents, context);
+            }
+
+            await new TestArgumentRegistrationService(service).RegisterTestArgumentsAsync(context);
+            var cached = context.TestDetails.TestClassInjectedPropertyArguments.Values.Single();
+            context.TestDetails.ClassInstance = instance;
+            await service.PrepareTestAsync(context);
+            context.TestDetails.ClassInstance = retry;
+            await service.PrepareTestAsync(context);
+
+            await Assert.That(ReferenceEquals(argument.Peek(), cached)).IsFalse();
+            await Assert.That(ReferenceEquals(instance.Peek(), cached)).IsTrue();
+            await Assert.That(ReferenceEquals(retry.Peek(), cached)).IsTrue();
+        }
+        finally
+        {
+            TestContext.Current = previous;
+            await service.CleanupTestAsync(context);
+        }
+        await Assert.That((argument.Peek()!.DisposeCount, instance.Peek()!.DisposeCount)).IsEqualTo((1, 1));
     }
 
     private sealed class DelayedInitialization : IInitializationCallback
