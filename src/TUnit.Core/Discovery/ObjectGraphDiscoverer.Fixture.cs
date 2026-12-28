@@ -92,32 +92,31 @@ internal sealed partial class ObjectGraphDiscoverer
         }
         else
         {
-            foreach (var (property, _) in plan.ReflectionProperties)
+            foreach (var injection in plan.ReflectionProperties)
             {
-                if (!IsInert(property.PropertyType))
+                // A null getter means that the value cannot be read or must not be.
+                if (!IsInert(injection.Property.PropertyType) && injection.Getter is { } getter)
                 {
-                    properties.Add(new FixtureProperty(property.GetValue, property.GetMethod?.IsStatic == true));
+                    properties.Add(new FixtureProperty(getter, injection.Property.GetMethod?.IsStatic == true));
                 }
             }
         }
 
         if (!ShouldSkipType(type))
         {
-            if (GetFlattenedInitializerProperties(type) is { } flattened)
+            var initializers = GetFlattenedInitializerProperties(type);
+            if (initializers.Generated is { } generated)
             {
-                foreach (var property in flattened)
+                foreach (var property in generated)
                 {
                     properties.Add(new FixtureProperty(property.GetValue, false, property.PropertyName));
                 }
             }
             else
             {
-                foreach (var property in PropertyCacheManager.GetCachedProperties(type))
+                foreach (var property in initializers.Reflected!)
                 {
-                    if (typeof(IAsyncInitializer).IsAssignableFrom(property.PropertyType))
-                    {
-                        properties.Add(new FixtureProperty(property.GetValue, false, property.Name));
-                    }
+                    properties.Add(new FixtureProperty(instance => ReadReflectedGetter(property, instance), false, property.Name));
                 }
             }
         }
