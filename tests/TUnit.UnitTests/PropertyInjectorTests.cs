@@ -1054,6 +1054,40 @@ public class PropertyInjectorTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task Earlier_Service_Argument_Outlives_The_Tracked_Failed_Assignment(bool displaced)
+    {
+        var fixture = new object();
+        var child = new GraphChild { Injected = new(), Service = new() };
+        var context = CreateContext<PropertyInjectorTests>();
+        context.TestDetails.TestMethodArguments = [child.Service, child];
+        var scopes = context.InternalEvents.GetOrCreateDataRowScopes();
+        scopes.RegisterObject(scopes.Register(child.Service), child.Service);
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) =>
+        {
+            if (!displaced) throw new InvalidOperationException();
+        });
+        if (displaced)
+        {
+            Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, child, context.InternalEvents);
+            Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, null, context.InternalEvents);
+        }
+        else
+        {
+            await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, child, context.InternalEvents)).Throws<InvalidOperationException>();
+        }
+
+        var tracker = new Core.Tracking.ObjectTracker(new(), GlobalContext.Current.Disposer);
+        tracker.TrackObjects(context);
+        await tracker.UntrackObjects(context);
+        var serviceReleases = child.Service.DisposeCount;
+        await scopes.CompleteAsync();
+        await child.AssertDisposedAsync();
+        await Assert.That(serviceReleases).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Releasing_A_Service_Alias_First_Respects_The_Failed_Assignments_Owner(bool scopedParent)
     {
         var child = new GraphChild { Injected = new(), Service = new() };
@@ -1071,7 +1105,7 @@ public class PropertyInjectorTests
         var afterAlias = (child.DisposeCount, child.Service.DisposeCount);
         if (scopedParent) await scopes.ReleaseAsync(child);
         await scopes.CompleteAsync();
-        await Assert.That(afterAlias).IsEqualTo(scopedParent ? (0, 0) : (1, 1));
+        await Assert.That(afterAlias).IsEqualTo((0, 0));
         await child.AssertDisposedAsync();
     }
 
@@ -1127,11 +1161,13 @@ public class PropertyInjectorTests
     }
 
     [Test]
-    [Arguments(false, false)]
-    [Arguments(false, true)]
-    [Arguments(true, false)]
-    [Arguments(true, true)]
-    public async Task Failed_Assignments_Preserve_Both_Dependencies_Of_A_Shared_Scope(bool reverse, bool clone)
+    [Arguments(false, false, false)]
+    [Arguments(false, false, true)]
+    [Arguments(false, true, false)]
+    [Arguments(true, false, false)]
+    [Arguments(true, false, true)]
+    [Arguments(true, true, false)]
+    public async Task Failed_Assignments_Preserve_Both_Dependencies_Of_A_Shared_Scope(bool reverse, bool cloneBetweenAssignments, bool originalFirst)
     {
         // A uses D and B uses C. The scope owning A and C must close after B but before D.
         var d = new GraphDependency();
@@ -1150,12 +1186,14 @@ public class PropertyInjectorTests
 
         var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
         await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), reverse ? a : b, events)).Throws<InvalidOperationException>();
-        if (clone) events.DataRowScopes = scopes.Clone();
+        if (cloneBetweenAssignments) events.DataRowScopes = scopes.Clone();
         await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), reverse ? b : a, events)).Throws<InvalidOperationException>();
 
-        await events.DataRowScopes!.ReleaseAsync(c);
-        await events.DataRowScopes.CompleteAsync();
-        await scopes.CompleteAsync();
+        // Only a snapshot taken after both registrations can complete in either order.
+        var clone = cloneBetweenAssignments ? events.DataRowScopes! : scopes.Clone();
+        await clone.ReleaseAsync(c);
+        await (originalFirst ? scopes : clone).CompleteAsync();
+        await (originalFirst ? clone : scopes).CompleteAsync();
         await Assert.That(disposedBeforeUnrelatedScope).IsEqualTo(0);
         await a.AssertDisposedAsync();
         await b.AssertDisposedAsync();

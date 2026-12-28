@@ -23,52 +23,40 @@ internal sealed class DataRowScopeCollection
         return owner;
     }
 
-    // A failed or replaced injection can leave a parent reachable only for cleanup.
-    // Release its reference before any dependency scope, whether an alias releases
-    // that scope during normal tracking or completion drains the remaining scopes.
+    // Releasing a failed assignment's cleanup reference need not dispose the value:
+    // an ordinary argument may still hold it. Keep dependencies until row completion.
     internal void RegisterPropertyCleanup(IAsyncDisposable? cleanup, object instance, HashSet<object> children, bool isReceiver = false)
     {
-        var owner = cleanup == null ? null : new ScopeOwner(cleanup) { CleanupTarget = instance };
+        var owner = cleanup == null ? null : new ScopeOwner(cleanup);
         lock (_lock)
         {
             // Reuse a DI parent's existing row scopes. Never acquire a second disposal
             // reference or bring a foreign row's scope into this cleanup.
             _objects.TryGetValue(instance, out var existing);
             if (owner == null && existing == null && (!isReceiver || instance is not IDisposable and not IAsyncDisposable)) return;
-            ScopeOwner[] parents = owner == null ? existing?.Where(scope => scope.ReleasesDirectly(instance)).ToArray() ?? [] : [owner];
+            List<ScopeOwner> parents = owner == null ? existing ?? [] : [owner];
             var dependencies = new HashSet<ScopeOwner>();
-            if (owner != null) AddOwners(instance);
-            foreach (var child in children) AddOwners(child);
-
-            if (owner != null) _owners.Add(owner);
+            if (owner != null)
+            {
+                _owners.Add(owner);
+                if (existing == null) _objects.Add(instance, parents);
+                else
+                {
+                    dependencies.UnionWith(existing);
+                    existing.Add(owner);
+                }
+            }
+            foreach (var child in children)
+                if (_objects.TryGetValue(child, out var owners)) dependencies.UnionWith(owners);
             dependencies.ExceptWith(parents);
+            if (dependencies.Count == 0) return;
+            (_deferredPropertyCleanup ??= []).UnionWith(dependencies);
+
             // Different roots of a shared scope can supply different edges. Moving the
             // scope on each registration can undo an earlier consumer's ordering.
             foreach (var parent in parents)
                 foreach (var dependency in dependencies)
                     (_propertyCleanupEdges ??= []).Add((parent, dependency));
-            if (owner == null)
-            {
-                // A receiver or independently scoped parent has its own release point.
-                // An alias must not close that scope or its dependencies before then.
-                if (dependencies.Count != 0) (_deferredPropertyCleanup ??= []).UnionWith(dependencies);
-                return;
-            }
-            foreach (var registered in _objects.Values)
-            {
-                var before = registered.FindIndex(dependencies.Contains);
-                if (before >= 0) registered.Insert(before, owner);
-            }
-            if (existing == null) _objects.Add(instance, [owner]);
-
-            // A shared child's release list can already include another parent.
-            // That parent is a sibling, not a dependency of this assignment.
-            void AddOwners(object value)
-            {
-                if (!_objects.TryGetValue(value, out var owners)) return;
-                foreach (var scope in owners)
-                    if (scope.ReleasesDirectly(value)) dependencies.Add(scope);
-            }
         }
     }
 
@@ -149,14 +137,6 @@ internal sealed class DataRowScopeCollection
                 return new ValueTask<List<Exception>?>(exceptions);
             owners = registered.ToArray();
         }
-        // A failed assignment can put a parent on a dependency's release list.
-        // If either scope has other roots, releasing an alias would close them
-        // early. Let direct releases or ordered row completion drain this chain.
-        if (owners.Length > 1 && Array.Exists(owners, static owner => owner.HasMultipleRoots))
-        {
-            foreach (var owner in owners)
-                if (!owner.ReleasesDirectly(instance)) return new ValueTask<List<Exception>?>(exceptions);
-        }
         return DisposeAsync(owners, exceptions);
     }
 
@@ -220,7 +200,6 @@ internal sealed class DataRowScopeCollection
     internal sealed class ScopeOwner
     {
         private readonly object? _scope;
-        internal object? CleanupTarget { get; init; }
         internal bool OwnsCreatedObjects { get; set; }
         // Keep exclusions from wider graphs when a foreign row refreshes only an owned child.
         private readonly ConditionalWeakTable<object, object> _injectedObjects = new();
@@ -260,17 +239,6 @@ internal sealed class DataRowScopeCollection
         {
             lock (_ownershipLock)
                 return ReferenceEquals(instance, _scope) || _roots.Contains(instance) || _ownedObjects.TryGetValue(instance, out _);
-        }
-
-        internal bool HasMultipleRoots
-        {
-            get { lock (_ownershipLock) return _roots.Count > 1; }
-        }
-
-        internal bool ReleasesDirectly(object instance)
-        {
-            if (CleanupTarget != null) return ReferenceEquals(instance, CleanupTarget);
-            lock (_ownershipLock) return !OwnsCreatedObjects || _roots.Contains(instance);
         }
 
         // Remember previously exposed identities weakly: the container owns their lifetime.
