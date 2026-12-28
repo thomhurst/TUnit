@@ -1878,6 +1878,26 @@ public class PropertyInjectorTests
         await child.AssertDisposedAsync();
     }
 
+    [Test]
+    public async Task A_Rejected_Value_Outlives_A_Receiver_Rejected_Later_In_The_Same_Row()
+    {
+        var receiver = new CleanupReceiver();
+        var child = new GraphChild { Injected = new(), Service = new() };
+        var events = new TestContextEvents();
+        var inner = new Core.PropertyInjection.PropertyAssignment((instance, value) =>
+        {
+            ((CleanupReceiver)instance).Stored = (GraphChild?)value;
+            throw new InvalidOperationException();
+        });
+        var outer = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
+        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(inner.Set, receiver, child, events)).Throws<InvalidOperationException>();
+        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(outer.Set, new object(), receiver, events)).Throws<InvalidOperationException>();
+
+        await events.DataRowScopes!.CompleteAsync();
+        await Assert.That((receiver.DisposeCount, receiver.ChildWasAlive)).IsEqualTo((1, true));
+        await Assert.That(child.DisposeCount).IsEqualTo(1);
+    }
+
     public sealed class ReceiverHost
     {
         [ClassDataSource<CleanupReceiver>] public CleanupReceiver Receiver { get; set; } = new();

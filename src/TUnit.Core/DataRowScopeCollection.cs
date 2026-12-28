@@ -66,6 +66,9 @@ internal sealed class DataRowScopeCollection
         {
             var parents = new HashSet<ScopeOwner>(assignment.Parents);
             AddCapturedOwners(assignment.Instance, parents);
+            // A receiver can itself be rejected later in the row. Its cleanup lease
+            // then postdates the snapshot but must still precede the value it kept.
+            if (assignment.IsReceiver && _objects.TryGetValue(assignment.Instance, out var current)) parents.UnionWith(current);
             if (parents.Count == 0 && (!assignment.IsReceiver || assignment.Instance is not IDisposable and not IAsyncDisposable)) continue;
             var dependencies = new HashSet<ScopeOwner>(assignment.Dependencies);
             foreach (var child in assignment.Children)
