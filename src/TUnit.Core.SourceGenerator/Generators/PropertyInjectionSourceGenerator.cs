@@ -230,6 +230,9 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         }
 
         static bool IsObsolete(AttributeData attribute) => attribute.AttributeClass?.ToDisplayString() == "System.ObsoleteAttribute";
+        var getterAccess = property.GetMethod == null || property.GetAttributes().Any(IsObsolete) || property.GetMethod.GetAttributes().Any(IsObsolete)
+            ? PropertyGetterAccess.Forwarded
+            : property.GetMethod.DeclaredAccessibility == Accessibility.Public ? PropertyGetterAccess.Declared : PropertyGetterAccess.Reflected;
 
         return new PropertyDataSourceModel
         {
@@ -245,9 +248,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             IsInitOnly = property.SetMethod?.IsInitOnly == true,
             IsContainingTypeGeneric = containingType.IsGenericType,
             IsContainingTypeValueType = containingType.IsValueType,
-            UseConcreteReceiver = property.GetMethod?.DeclaredAccessibility != Accessibility.Public ||
-                                  property.SetMethod?.DeclaredAccessibility != Accessibility.Public ||
-                                  property.GetAttributes().Any(IsObsolete) || property.GetMethod.GetAttributes().Any(IsObsolete) ||
+            GetterAccess = getterAccess,
+            UseConcreteReceiver = getterAccess != PropertyGetterAccess.Declared || property.SetMethod?.DeclaredAccessibility != Accessibility.Public ||
                                   property.SetMethod.GetAttributes().Any(IsObsolete),
             IsStatic = property.IsStatic,
             PropertyTypeAsTypeParameter = propertyTypeAsTypeParameter,
@@ -969,16 +971,23 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         sb.AppendLine("                return dataSource;");
         sb.AppendLine("            },");
 
-        // GetProperty delegate — direct strongly-typed read so the engine hot path
-        // doesn't fall back to Type.GetProperty reflection. Static instance-typed cast
-        // mirrors SetProperty and stays AOT-friendly.
+        // A public forwarder can return a fallback even when the annotated property is empty.
+        // Leave an inaccessible inherited getter to the cached metadata lookup.
         if (prop.IsStatic)
         {
             sb.AppendLine($"            GetProperty = static _ => {prop.ContainingTypeFullyQualified}.{prop.PropertyName},");
         }
-        else
+        else if (prop.IsContainingTypeValueType)
         {
-            sb.AppendLine($"            GetProperty = static instance => (({classTypeName})instance).{prop.PropertyName},");
+            // A lazy getter can mutate the box. Older targets use the cached reflection getter.
+            sb.AppendLine("#if NET8_0_OR_GREATER");
+            sb.AppendLine($"            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<{classTypeName}>(instance).{prop.PropertyName},");
+            sb.AppendLine("#endif");
+        }
+        else if (prop.GetterAccess != PropertyGetterAccess.Reflected || classTypeName == prop.ContainingTypeFullyQualified)
+        {
+            var getterReceiver = prop.GetterAccess == PropertyGetterAccess.Declared ? prop.ContainingTypeFullyQualified : classTypeName;
+            sb.AppendLine($"            GetProperty = static instance => (({getterReceiver})instance).{prop.PropertyName},");
         }
 
         // SetProperty delegate
