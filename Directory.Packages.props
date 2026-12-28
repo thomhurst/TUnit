@@ -81,7 +81,7 @@
     <PackageVersion Include="Grpc.Core.Api" Version="2.85.0" />
     <PackageVersion Include="MassTransit" Version="9.3.1" />
     <PackageVersion Include="Serilog.Sinks.Seq" Version="9.2.0" />
-    <PackageVersion Include="AWSSDK.SQS" Version="4.1.100.1" />
+    <PackageVersion Include="AWSSDK.SQS" Version="4.1.100.2" />
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.2" />
     <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
     <!-- Public Aspire libraries retain .NET 8 support; integration tests override this to exercise Aspire 17. -->
@@ -91,15 +91,15 @@
     <PackageVersion Include="AutoFixture" Version="4.18.1" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.16.0-preview.2" />
     <PackageVersion Include="BenchmarkDotNet.Annotations" Version="0.16.0-preview.2" />
-    <PackageVersion Include="bunit" Version="2.15.2" />
+    <PackageVersion Include="bunit" Version="2.16.3" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
-    <PackageVersion Include="CliWrap" Version="3.12.0" />
+    <PackageVersion Include="CliWrap" Version="3.12.1" />
     <PackageVersion Include="FakeItEasy" Version="9.0.1" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
-    <PackageVersion Include="FsCheck" Version="3.6.0" />
+    <PackageVersion Include="FsCheck" Version="3.6.1" />
     <PackageVersion Include="FSharp.Core" Version="10.1.405" />
     <PackageVersion Include="Humanizer" Version="3.0.10" />
-    <PackageVersion Include="MessagePack" Version="4.1.1" />
+    <PackageVersion Include="MessagePack" Version="4.1.2" />
     <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="9.0.10" />
     <PackageVersion Include="Microsoft.Build" Version="18.9.6" />
     <PackageVersion Include="Microsoft.Build.Locator" Version="1.11.2" />
@@ -136,9 +136,9 @@
     <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
     <PackageVersion Include="Moq" Version="4.21.0" />
     <PackageVersion Include="System.Threading.Channels" Version="9.0.0" />
-    <PackageVersion Include="ModularPipelines.DotNet" Version="4.2.0" />
-    <PackageVersion Include="ModularPipelines.Git" Version="4.2.0" />
-    <PackageVersion Include="ModularPipelines.GitHub" Version="4.2.0" />
+    <PackageVersion Include="ModularPipelines.DotNet" Version="4.2.1" />
+    <PackageVersion Include="ModularPipelines.Git" Version="4.2.1" />
+    <PackageVersion Include="ModularPipelines.GitHub" Version="4.2.1" />
     <PackageVersion Include="MSTest" Version="4.5.3" />
     <PackageVersion Include="MSTest.TestAdapter" Version="4.5.3" />
     <PackageVersion Include="MSTest.TestFramework" Version="4.5.3" />
@@ -151,7 +151,7 @@
     <PackageVersion Include="OneOf.SourceGenerator" Version="3.0.271" />
     <PackageVersion Include="Polly" Version="8.9.1" />
     <PackageVersion Include="Polly.Core" Version="8.9.1" />
-    <PackageVersion Include="Polyfill" Version="12.0.0" />
+    <PackageVersion Include="Polyfill" Version="12.2.0" />
     <PackageVersion Include="PublicApiGenerator" Version="11.5.4" />
     <PackageVersion Include="RandomDataGenerator.Net" Version="1.0.19.1" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
@@ -175,14 +175,14 @@
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.Redis" Version="4.17.0" />
     <PackageVersion Include="trxparser" Version="0.5.0" />
-    <PackageVersion Include="TUnit.Assertions.FSharp" Version="1.95.9" />
+    <PackageVersion Include="TUnit.Assertions.FSharp" Version="1.95.10" />
     <PackageVersion Include="Verify" Version="33.9.4" />
     <PackageVersion Include="Verify.NUnit" Version="33.9.4" />
-    <PackageVersion Include="TUnit" Version="1.95.9" />
-    <PackageVersion Include="TUnit.AspNetCore" Version="1.95.9" />
-    <PackageVersion Include="TUnit.Core" Version="1.95.9" />
-    <PackageVersion Include="TUnit.Engine" Version="1.95.9" />
-    <PackageVersion Include="TUnit.Assertions" Version="1.95.9" />
+    <PackageVersion Include="TUnit" Version="1.95.10" />
+    <PackageVersion Include="TUnit.AspNetCore" Version="1.95.10" />
+    <PackageVersion Include="TUnit.Core" Version="1.95.10" />
+    <PackageVersion Include="TUnit.Engine" Version="1.95.10" />
+    <PackageVersion Include="TUnit.Assertions" Version="1.95.10" />
     <PackageVersion Include="Verify.TUnit" Version="33.9.4" />
     <PackageVersion Include="Vogen" Version="8.0.7" />
     <PackageVersion Include="xunit" Version="2.9.3" />

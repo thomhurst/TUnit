@@ -280,8 +280,9 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         }
         else if (plan.ReflectionProperties.Length > 0)
         {
-            foreach (var (property, _) in plan.ReflectionProperties)
+            foreach (var injection in plan.ReflectionProperties)
             {
+                var property = injection.Property;
                 var cacheKey = PropertyCacheKeyGenerator.GetCacheKey(property);
 
                 if (cachedProperties.TryGetValue(cacheKey, out var cachedValue) && cachedValue != null)
@@ -351,9 +352,18 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         CancellationToken cancellationToken,
         bool includeNestedObjects = true)
     {
-        if (includeNestedObjects)
+        if (includeNestedObjects && ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
         {
-            await InitializeNestedObjectsForExecutionAsync(obj, cancellationToken);
+            if (testContext.InternalDiscoveredTest?.TestExecutor is ITestInstancePropertyExecutor executor)
+            {
+                var graph = await DiscoverWithExecutorAsync(obj, testContext, executor, cancellationToken);
+                await InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, cancellationToken);
+            }
+            else
+            {
+                await _objectGraphDiscoveryService.VisitTestInstanceGraphAsync(obj, testContext, null,
+                    static (graph, token) => InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, token), cancellationToken);
+            }
         }
 
 #if NET
@@ -401,8 +411,39 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         return ObjectInitializer.InitializeAsync(obj, cancellationToken);
     }
 
-    private static async ValueTask InitializeInstanceWithExecutor(ITestInstanceExecutor executor, object instance,
+    private async ValueTask<ObjectGraph> DiscoverWithExecutorAsync(object instance, TestContext context,
+        ITestInstancePropertyExecutor executor, CancellationToken cancellationToken)
+    {
+        var testToken = context.Execution.CancellationToken;
+        var token = testToken.CanBeCanceled ? testToken : cancellationToken;
+        ObjectGraph graph = default;
+        // Only getter reads belong to the cancellable fixture operation. Initialize the
+        // returned dependencies after leaving that operation, as before.
+        await RunFixtureOperationAsync(context, token, () =>
+            _objectGraphDiscoveryService.VisitTestInstanceGraphAsync(instance, context, executor, (result, _) =>
+            {
+                graph = result;
+                return Task.CompletedTask;
+            }, token)).ConfigureAwait(false);
+        return graph;
+    }
+
+    private static ValueTask InitializeInstanceWithExecutor(ITestInstanceExecutor executor, object instance,
         TestContext context, CancellationToken cancellationToken)
+    {
+        return RunFixtureOperationAsync(context, cancellationToken,
+            () => executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken));
+
+        async ValueTask InitializeAsync()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await ObjectInitializer.InitializeOwnedFixtureAsync(instance, context, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
+
+    private static async ValueTask RunFixtureOperationAsync(TestContext context, CancellationToken cancellationToken,
+        Func<ValueTask> operation)
     {
         if (context.FixtureInitializationCancelled is { } cancelled)
         {
@@ -415,7 +456,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
                 // Let the coordinator observe cancellation even if user code blocks before its first await.
                 await Task.Yield();
                 cancellationToken.ThrowIfCancellationRequested();
-                await executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken).ConfigureAwait(false);
+                await operation().ConfigureAwait(false);
             }
             finally
             {
@@ -434,14 +475,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             return;
         }
 
-        await executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken).ConfigureAwait(false);
-
-        async ValueTask InitializeAsync()
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            await ObjectInitializer.InitializeOwnedFixtureAsync(instance, context, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-        }
+        await operation().ConfigureAwait(false);
     }
 
 #if NET
@@ -625,23 +659,19 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         // Step 1: Inject properties
         await PropertyInjector.InjectPropertiesAsync(obj, objectBag, methodMetadata, events, cancellationToken);
 
+        // Static fixtures need the exact discovery identities for ownership and cleanup.
+        if (events.StaticDiscovery is { } discover && obj is not IDataSourceAttribute)
+        {
+            await discover(obj, cancellationToken);
+            return;
+        }
+
         // Step 2: Initialize nested objects depth-first (discovery-only)
-        await InitializeNestedObjectsForDiscoveryAsync(obj, cancellationToken);
+        await InitializeNestedObjectsAsync(obj, ObjectInitializer.InitializeForDiscoveryAsync, cancellationToken);
 
         // Step 3: Call IAsyncDiscoveryInitializer only (not regular IAsyncInitializer)
         // Regular IAsyncInitializer objects are deferred to execution phase via InitializeTestObjectsAsync
         await ObjectInitializer.InitializeForDiscoveryAsync(obj, cancellationToken);
-    }
-
-    /// <summary>
-    /// Initializes nested objects during discovery phase - only IAsyncDiscoveryInitializer objects.
-    /// </summary>
-    private Task InitializeNestedObjectsForDiscoveryAsync(object rootObject, CancellationToken cancellationToken)
-    {
-        return InitializeNestedObjectsAsync(
-            rootObject,
-            ObjectInitializer.InitializeForDiscoveryAsync,
-            cancellationToken);
     }
 
     /// <summary>
@@ -671,8 +701,14 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         Func<object?, CancellationToken, ValueTask> initializer,
         CancellationToken cancellationToken)
     {
+        // Keep changes to ambient state made by getters local to nested initialization.
         var graph = _objectGraphDiscoveryService.DiscoverNestedObjectGraph(rootObject, cancellationToken);
+        await InitializeGraphAsync(graph, initializer, cancellationToken);
+    }
 
+    private static async Task InitializeGraphAsync(ObjectGraph graph,
+        Func<object?, CancellationToken, ValueTask> initializer, CancellationToken cancellationToken)
+    {
         // Initialize from deepest to shallowest (skip depth 0 which is the root itself)
         foreach (var depth in graph.GetDepthsDescending())
         {
