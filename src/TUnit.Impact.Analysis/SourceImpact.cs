@@ -1282,9 +1282,10 @@ internal sealed class SourceImpact
                 return;
             }
 
-            if (node.FirstAncestorOrSelf<BaseListSyntax>() != null)
+            // The arguments of a base call are in the base list too, but they only change what the constructor runs.
+            if (node.FirstAncestorOrSelf<BaseTypeSyntax>()?.Type.Contains(node) == true)
             {
-                // The base list reads the same, but nothing here tells what it named before.
+                // The base type reads the same, but nothing here tells what it named before.
                 change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
             }
 
