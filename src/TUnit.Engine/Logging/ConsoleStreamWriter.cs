@@ -33,4 +33,42 @@ internal sealed class ConsoleStreamWriter(Stream stream) : TextWriter
     }
 
     public override void WriteLine(string? value) => Write(value + NewLine);
+
+    // The base class writes the value and the new line separately for each of these.
+    public override void WriteLine(bool value) => WriteLine(value ? bool.TrueString : bool.FalseString);
+
+    public override void WriteLine(char value) => WriteLine(value.ToString());
+
+    public override void WriteLine(int value) => WriteLine(value.ToString(FormatProvider));
+
+    public override void WriteLine(uint value) => WriteLine(value.ToString(FormatProvider));
+
+    public override void WriteLine(long value) => WriteLine(value.ToString(FormatProvider));
+
+    public override void WriteLine(ulong value) => WriteLine(value.ToString(FormatProvider));
+
+    public override void WriteLine(float value) => WriteLine(value.ToString(FormatProvider));
+
+    public override void WriteLine(double value) => WriteLine(value.ToString(FormatProvider));
+
+    public override void WriteLine(decimal value) => WriteLine(value.ToString(FormatProvider));
+
+    public override void WriteLine(char[]? buffer) => WriteLine(new string(buffer));
+
+    public override void WriteLine(char[] buffer, int index, int count) => WriteLine(new string(buffer, index, count));
+
+#if NET
+    public override void WriteLine(ReadOnlySpan<char> buffer) => WriteLine(new string(buffer));
+
+    // The base class writes a StringBuilder one chunk at a time.
+    public override void Write(StringBuilder? value) => Write(value?.ToString());
+
+    public override void WriteLine(StringBuilder? value) => WriteLine(value?.ToString());
+
+    public override Task WriteAsync(StringBuilder? value, CancellationToken cancellationToken = default)
+        => WriteAsync(value?.ToString());
+
+    public override Task WriteLineAsync(StringBuilder? value, CancellationToken cancellationToken = default)
+        => WriteLineAsync(value?.ToString());
+#endif
 }
