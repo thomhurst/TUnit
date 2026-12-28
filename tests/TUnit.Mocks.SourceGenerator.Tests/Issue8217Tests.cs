@@ -255,6 +255,29 @@ public class Issue8217Tests : SnapshotTestBase
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Other_Declaration_Of_Only_The_Enum_Leaves_The_Attribute_Out(bool inReference)
+    {
+        // The attribute resolves, but the cast to its enum would be ambiguous (CS0433) or name an enum
+        // that the attribute does not take (CS1503).
+        const string enumOnly = """
+            namespace System.Diagnostics.CodeAnalysis
+            {
+                public enum DynamicallyAccessedMemberTypes { PublicParameterlessConstructor = 1 }
+            }
+            """;
+        var contract = CreateExternalAssemblyReference(ExternalContract.Replace("ACCESSIBILITY", "internal"));
+        var usage = inReference ? ExternalUsage : ExternalUsage + enumOnly;
+        MetadataReference[] references = inReference
+            ? [contract, CreateExternalAssemblyReference(enumOnly, "EnumOnly")]
+            : [contract];
+
+        AssertMockCodeCompiles(usage, references);
+        await Assert.That(string.Join("\n", RunGenerator(usage, references))).DoesNotContain(Attribute);
+    }
+
+    [Test]
     public async Task Extern_Aliased_Copy_Does_Not_Hide_The_Framework_Attribute()
     {
         var reference = CreateExternalAssemblyReference(ExternalContract.Replace("ACCESSIBILITY", "public")).WithAliases(["LibAlias"]);

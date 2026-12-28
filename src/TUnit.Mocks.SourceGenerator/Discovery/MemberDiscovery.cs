@@ -186,7 +186,7 @@ internal static class MemberDiscovery
             var required = target.TypeParameters[i].DynamicallyAccessedMembersAttribute;
             if (required.Length > 0 && required != explicitMethod.TypeParameters[i].DynamicallyAccessedMembersAttribute)
             {
-                return compilation.CanNameType("System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute")
+                return compilation.GetNameableType("System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute") is not null
                     ? "[global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2091\", "
                         + "Justification = \"The mock never reflects over the type argument.\")]"
                     : "";
