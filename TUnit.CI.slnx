@@ -124,6 +124,8 @@
     <Project Path="tests/TUnit.TestProject.HtmlReportDefaults/TUnit.TestProject.HtmlReportDefaults.csproj" />
     <Project Path="tests/TUnit.TestProject.Library/TUnit.TestProject.Library.csproj" />
     <Project Path="tests/TUnit.TestProject.Library.InternalOnly/TUnit.TestProject.Library.InternalOnly.csproj" />
+    <Project Path="tests/TUnit.TestProject.Library.MicrosoftNamed/TUnit.TestProject.Library.MicrosoftNamed.csproj" />
+    <Project Path="tests/TUnit.TestProject.Library.NoTypeReference/TUnit.TestProject.Library.NoTypeReference.csproj" />
     <Project Path="tests/TUnit.TestProject.VB.NET/TUnit.TestProject.VB.NET.vbproj" />
   </Folder>
 

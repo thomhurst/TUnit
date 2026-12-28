@@ -243,6 +243,24 @@ public class InfrastructureGeneratorIncrementalTests
     }
 
     [Test]
+    public async Task UserLibraryWithFrameworkNamePrefix_IsChainLoaded()
+    {
+        var consumer = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(DefaultSource, CSharpParseOptions.Default));
+
+        // Only Microsoft's public key tokens mark a framework assembly, not the name. Reflection mode
+        // (ReflectionHookDiscoveryService.IsFrameworkAssembly) must agree.
+        var library = CSharpCompilation.Create(
+            "Microsoft.Hooks",
+            [CSharpSyntaxTree.ParseText("namespace Microsoft.Hooks { public static class SessionHooks { [TUnit.Core.Before(TUnit.Core.HookType.TestSession)] public static void Setup() { } } }")],
+            consumer.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var driver = TestHelper.GenerateTracked<InfrastructureGenerator>(consumer.AddReferences(library.ToMetadataReference()));
+
+        await Assert.That(GenerateInfrastructure(driver)).Contains("typeof(global::Microsoft.Hooks.SessionHooks)");
+    }
+
+    [Test]
     public async Task EditProjectReference_ShouldRegenerate()
     {
         var compilation1 = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(DefaultSource, CSharpParseOptions.Default));

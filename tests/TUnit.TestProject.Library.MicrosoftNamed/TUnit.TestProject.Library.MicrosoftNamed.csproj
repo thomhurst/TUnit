@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <EnableTUnitPolyfills>false</EnableTUnitPolyfills>
+    </PropertyGroup>
+
+    <Import Project="..\..\eng\TestLibrary.props" />
+
+    <PropertyGroup>
+        <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+        <!-- A user library may start with a framework prefix; its hooks must still be found. -->
+        <AssemblyName>Microsoft.TUnitTestProjectLibrary</AssemblyName>
+    </PropertyGroup>
+
+    <Import Project="..\..\eng\TestLibrary.targets" />
+
+</Project>
