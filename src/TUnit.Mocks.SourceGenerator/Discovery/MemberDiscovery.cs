@@ -114,8 +114,10 @@ internal static class MemberDiscovery
     /// hiding — CS0550, #6263). Both true for methods, where accessor presence is irrelevant.</param>
     /// <param name="slotIsInitOnly">Whether the slot's setter is an <c>init</c> accessor, which the
     /// forward has to match exactly (CS8855, #6829). Irrelevant for methods, hence the default.</param>
+    /// <param name="slotTypeParameterAttributes">The annotations a method slot declares on its type
+    /// parameters. Irrelevant for properties, hence the default.</param>
     private static void RecordAdditionalWrapperInterface(List<MockMemberModel> members, int index, string interfaceFqn,
-        bool slotHasGetter, bool slotHasSetter, bool slotIsInitOnly = false)
+        bool slotHasGetter, bool slotHasSetter, bool slotIsInitOnly = false, EquatableArray<string>? slotTypeParameterAttributes = null)
     {
         var existing = members[index];
         var ownSlot = existing.ExplicitInterfaceName ?? existing.DeclaringInterfaceName;
@@ -127,12 +129,77 @@ internal static class MemberDiscovery
             InterfaceName = interfaceFqn,
             HasGetter = slotHasGetter,
             HasSetter = slotHasSetter,
-            IsInitOnly = slotIsInitOnly
+            IsInitOnly = slotIsInitOnly,
+            TypeParameterAttributes = slotTypeParameterAttributes ?? EquatableArray<string>.Empty
         };
         members[index] = existing with
         {
             AdditionalExplicitSlots = new EquatableArray<MockExplicitInterfaceSlot>(array.Add(slot))
         };
+    }
+
+    /// <summary>
+    /// Records that a method identical to the one at <paramref name="index"/> is declared by another
+    /// interface. When its type parameter annotations differ, the mock implementation has to implement
+    /// that slot separately too, not only the wrapper.
+    /// </summary>
+    private static void RecordAdditionalMethodSlot(List<MockMemberModel> methods, int index, IMethodSymbol slot,
+        string interfaceFqn, INamedTypeSymbol? primaryClassSymbol, Compilation compilation)
+    {
+        var attributes = new EquatableArray<string>(
+            slot.TypeParameters.Select(tp => tp.GetDynamicallyAccessedMembersAttribute(compilation)).ToImmutableArray());
+        var annotationsDiffer = !attributes.Equals(GetTypeParameterAttributes(methods[index]));
+
+        // Class-primary mocks have no wrapper, so they need the slot only for differing annotations.
+        if (primaryClassSymbol is not null && !(annotationsDiffer && CanMoveBody(methods[index]))) return;
+
+        RecordAdditionalWrapperInterface(methods, index, interfaceFqn, slotHasGetter: true, slotHasSetter: true,
+            slotTypeParameterAttributes: attributes);
+
+        if (annotationsDiffer)
+        {
+            MoveBody(methods, index);
+        }
+    }
+
+    private static EquatableArray<string> GetTypeParameterAttributes(MockMemberModel method)
+        => new(method.TypeParameters.Select(tp => tp.DynamicallyAccessedMembersAttribute).ToImmutableArray());
+
+    /// <summary>
+    /// Whether the method's body can live in a method without annotations. An override of a virtual class
+    /// method cannot: it falls back to the base implementation, which requires them.
+    /// </summary>
+    private static bool CanMoveBody(MockMemberModel method)
+        => method.ExplicitInterfaceName is null
+            && (method.DeclaringInterfaceName is not null || method.IsAbstractMember);
+
+    private static string MoveBody(List<MockMemberModel> methods, int index)
+    {
+        var method = methods[index];
+        var name = $"__{method.Name}_Unannotated_{method.MemberId.ToString(CultureInfo.InvariantCulture)}";
+        methods[index] = method with { UnannotatedBodyName = name };
+        return name;
+    }
+
+    /// <summary>
+    /// Where an explicit implementation that delegates to the method at <paramref name="index"/> has to
+    /// call instead, because that method's annotations demand more than its own do; otherwise null.
+    /// </summary>
+    private static string? GetUnannotatedDelegationTarget(List<MockMemberModel> methods, int index, MockMemberModel explicitMethod)
+    {
+        var target = methods[index];
+        if (!CanMoveBody(target)) return null;
+
+        for (var i = 0; i < target.TypeParameters.Length; i++)
+        {
+            var required = target.TypeParameters[i].DynamicallyAccessedMembersAttribute;
+            if (required.Length > 0 && required != explicitMethod.TypeParameters[i].DynamicallyAccessedMembersAttribute)
+            {
+                return MoveBody(methods, index);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Event counterpart of <see cref="RecordAdditionalWrapperInterface"/>. Locates the
@@ -266,9 +333,9 @@ internal static class MemberDiscovery
                                     // This duplicate is a distinct slot (base member hidden by `new`, or one
                                     // inherited from multiple interfaces) — record it so the wrapper also
                                     // forwards that slot, else the build fails with CS0535 (#6252).
-                                    if (primaryClassSymbol is null && existing.Index >= 0)
+                                    if (existing.Index >= 0)
                                     {
-                                        RecordAdditionalWrapperInterface(state.Methods, existing.Index, interfaceFqn, slotHasGetter: true, slotHasSetter: true);
+                                        RecordAdditionalMethodSlot(state.Methods, existing.Index, method, interfaceFqn, primaryClassSymbol, compilation);
                                     }
                                     continue;
                                 }
@@ -282,7 +349,12 @@ internal static class MemberDiscovery
                             // the explicit impl's return type (e.g. IEnumerator<T> : IEnumerator).
                             var canDelegate = existing.ReturnType is not null
                                 && CanDelegateReturnType(existing.ReturnType, method.ReturnType);
-                            state.Methods.Add(Tag(CreateMethodModel(method, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, explicitInterfaceCanDelegate: canDelegate, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames), ownerTypeIndex));
+                            var explicitModel = CreateMethodModel(method, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, explicitInterfaceCanDelegate: canDelegate, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames);
+                            if (canDelegate)
+                            {
+                                explicitModel = explicitModel with { UnannotatedBodyName = GetUnannotatedDelegationTarget(state.Methods, existing.Index, explicitModel) };
+                            }
+                            state.Methods.Add(Tag(explicitModel, ownerTypeIndex));
                         }
                         else
                         {

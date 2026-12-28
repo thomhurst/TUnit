@@ -100,7 +100,7 @@ internal static class MockWrapperTypeBuilder
         foreach (var extra in method.AdditionalExplicitSlots)
         {
             writer.AppendLine();
-            EmitMethodForward(writer, method, extra.InterfaceName, CastTarget(extra.InterfaceName));
+            EmitMethodForward(writer, MockImplBuilder.WithSlotAnnotations(method, extra), extra.InterfaceName, CastTarget(extra.InterfaceName));
         }
     }
 

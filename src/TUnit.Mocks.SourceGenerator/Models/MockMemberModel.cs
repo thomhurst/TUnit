@@ -68,9 +68,19 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
     /// slot it names — so each shadowed base slot needs its own forward or the build fails with
     /// CS0535 (#6252). Each slot carries its own accessor presence so the forward emits only the
     /// accessors that interface declares (asymmetric <c>new</c> hiding — CS0550, #6263). Empty in the
-    /// common case and consumed only by <see cref="Builders.MockWrapperTypeBuilder"/> (single-interface mocks).
+    /// common case. <see cref="Builders.MockImplBuilder"/> uses only the slots whose type parameter
+    /// annotations differ from this member's (see <see cref="UnannotatedBodyName"/>).
     /// </summary>
     public EquatableArray<MockExplicitInterfaceSlot> AdditionalExplicitSlots { get; init; } = EquatableArray<MockExplicitInterfaceSlot>.Empty;
+
+    /// <summary>
+    /// Name of a private method that holds this method's body without <c>[DynamicallyAccessedMembers]</c>
+    /// on its type parameters. Set when interface slots answered by one mocked method declare different
+    /// annotations: each slot then gets its own implementation, and none of them could call another
+    /// without IL2091. Also set on an explicit implementation that delegates to such a method. Null in
+    /// the common case, where one implementation satisfies every slot.
+    /// </summary>
+    public string? UnannotatedBodyName { get; init; }
 
     /// <summary>
     /// The accessors declared by this member's <em>own</em> primary slot
@@ -199,6 +209,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             && ExplicitInterfaceCanDelegate == other.ExplicitInterfaceCanDelegate
             && DeclaringInterfaceName == other.DeclaringInterfaceName
             && AdditionalExplicitSlots.Equals(other.AdditionalExplicitSlots)
+            && UnannotatedBodyName == other.UnannotatedBodyName
             && OwnHasGetter == other.OwnHasGetter
             && OwnHasSetter == other.OwnHasSetter
             && NullableAnnotation == other.NullableAnnotation
@@ -245,6 +256,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             hash = hash * 31 + ExplicitInterfaceCanDelegate.GetHashCode();
             hash = hash * 31 + (DeclaringInterfaceName?.GetHashCode() ?? 0);
             hash = hash * 31 + AdditionalExplicitSlots.GetHashCode();
+            hash = hash * 31 + (UnannotatedBodyName?.GetHashCode() ?? 0);
             hash = hash * 31 + OwnHasGetter.GetHashCode();
             hash = hash * 31 + OwnHasSetter.GetHashCode();
             hash = hash * 31 + ObsoleteAttribute.GetHashCode();
