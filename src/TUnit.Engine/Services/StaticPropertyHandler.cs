@@ -181,8 +181,11 @@ internal sealed class StaticPropertyHandler
                                     checks.Add((propertyType, new Lazy<object?>(() => getter(target))));
                             }
                         };
+                        var injected = false;
                         _context.Events.StaticDiscovery = async (target, token) =>
                         {
+                            // Raised after the target is injected.
+                            if (ReferenceEquals(target, value)) injected = true;
                             if (target is not IAsyncDiscoveryInitializer && !ObjectGraphDiscoverer.MayHaveNestedObjects(target.GetType())) return;
                             // Discovery runs before assignment. Keep the actual edges for scope
                             // ownership even if a later getter returns a different child.
@@ -237,8 +240,10 @@ internal sealed class StaticPropertyHandler
                         try
                         {
                             await handler._propertyInjector.Value.EnsureInitializedAsync(value, handler._sessionObjectBag, _context.Events).ConfigureAwait(false);
-                            await handler._propertyInjector.Value.InjectPropertiesAsync(value, handler._sessionObjectBag,
-                                methodMetadata: null, _context.Events).ConfigureAwait(false);
+                            // A value that was already prepared raises no event. Visit its properties to record its dependencies.
+                            if (!injected)
+                                await handler._propertyInjector.Value.InjectPropertiesAsync(value, handler._sessionObjectBag,
+                                    methodMetadata: null, _context.Events).ConfigureAwait(false);
                         }
                         catch (Exception ex) when (injections.ContainsKey(value) || discoveryGraph != null || _context.EventsIfCreated?.DataRowScopes != null)
                         {
