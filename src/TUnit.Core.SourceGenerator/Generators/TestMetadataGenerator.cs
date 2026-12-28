@@ -5433,45 +5433,43 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     {
         if (!fixture.IsGenericType && fixture.BaseType?.SpecialType != SpecialType.None) yield break;
 
-        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        const int maxTupleDepth = 50;
+        var visits = new Dictionary<INamedTypeSymbol, List<(ImmutableStack<INamedTypeSymbol> Path, int Depth)>>(SymbolEqualityComparer.Default);
         Dictionary<ITypeSymbol, int>? nestingDepths = null;
-        var pending = new Stack<(INamedTypeSymbol Type, ImmutableStack<INamedTypeSymbol> Path)>();
-        Add(fixture, injectionTarget, ImmutableStack<INamedTypeSymbol>.Empty);
+        var pending = new Stack<(INamedTypeSymbol Type, ImmutableStack<INamedTypeSymbol> Path, int Depth)>();
+        pending.Push((fixture, ImmutableStack<INamedTypeSymbol>.Empty, injectionTarget is null or IPropertySymbol ? maxTupleDepth : 0));
         while (pending.Count > 0)
         {
-            var (current, path) = pending.Pop();
-            if (seen.Contains(current)) continue;
+            var (current, path, depth) = pending.Pop();
 
             // Holder<Holder<T>> can shrink to Holder<T>. Stop the reverse expansion
             // only on this path, so a separate branch can still visit the closed type.
             var ancestor = path.FirstOrDefault(t => SymbolEqualityComparer.Default.Equals(t.OriginalDefinition, current.OriginalDefinition));
             if (ancestor != null && Nesting(current) > Nesting(ancestor)) continue;
-            seen.Add(current);
-            foreach (var dependency in ProviderDependencies(current, injectionTarget == null && SymbolEqualityComparer.Default.Equals(current, fixture)))
-                yield return dependency;
+            if (!visits.TryGetValue(current, out var previous))
+            {
+                visits.Add(current, previous = []);
+                foreach (var dependency in ProviderDependencies(current, injectionTarget == null && SymbolEqualityComparer.Default.Equals(current, fixture)))
+                    yield return dependency;
+            }
+            // Only reuse a traversal that had at least as much tuple depth left
+            // and no extra ancestors that could have pruned a generic child.
+            else if (previous.Any(visit => visit.Depth <= depth && visit.Path.All(t => path.Contains(t, SymbolEqualityComparer.Default))))
+                continue;
+            previous.Add((path, depth));
 
             var next = path.Push(current);
             foreach (var target in ClosedInjectionTargets(current))
                 foreach (var child in GetInjectedTypes(target))
-                    Add(child, target, next);
-        }
-
-        void Add(INamedTypeSymbol type, ISymbol? target, ImmutableStack<INamedTypeSymbol> path,
-            int depth = 0, Dictionary<INamedTypeSymbol, int>? expanded = null)
-        {
-            // Share visits only within this argument. A shorter route can expose more
-            // elements before the limit, and a different injection path has its own cycle checks.
-            if (expanded != null && expanded.TryGetValue(type, out var previous) && previous <= depth) return;
-            pending.Push((type, path));
+                    pending.Push((child, next, target is IPropertySymbol ? maxTupleDepth : 0));
 
             // TupleArguments.Expand also injects the elements of class and method arguments.
-            // A non-null nullable tuple boxes as its underlying value tuple.
-            if (target is null or IPropertySymbol || depth >= 50) return;
-            var tuple = type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ? type.TypeArguments[0] : type;
-            if (GetTupleElementTypes(tuple, remainingTupleBases: 50) is not { } elements) return;
-            (expanded ??= new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default))[type] = depth;
+            // A tuple subclass can grow its own generic arguments at every hop.
+            if (depth >= maxTupleDepth) continue;
+            var tuple = current.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ? current.TypeArguments[0] : current;
+            if (GetTupleElementTypes(tuple, remainingTupleBases: 50) is not { } elements) continue;
             foreach (var element in elements)
-                if (element is INamedTypeSymbol named) Add(named, target, path, depth + 1, expanded);
+                if (element is INamedTypeSymbol named) pending.Push((named, next, depth + 1));
         }
 
         int Nesting(ITypeSymbol symbol)

@@ -7,6 +7,80 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    [Timeout(60_000)]
+    public async Task GrowingTupleArgumentsStopWithoutPruningEqualDepthElements(CancellationToken cancellationToken)
+    {
+        const string source = """
+            using System;
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Fixture : Base { private new static int Rows() => 2; }
+            public class Grow<T> : Tuple<Grow<Tuple<T, T>>> { public Grow() : base(null) { } }
+            public class Swap<T, U> : Tuple<Swap<U, T>, T> { public Swap() : base(null, default) { } }
+            [ClassDataSource]
+            public class Tests
+            {
+                public Tests(Grow<int> growing, Swap<int, Fixture> equal) { }
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator());
+        var result = await Task.Run(() => driver.RunGenerators(compilation, cancellationToken).GetRunResult(), cancellationToken);
+
+        await Assert.That(result.Diagnostics.Where(d => d.Id == "CS8785")).IsEmpty();
+        var generated = string.Join("\n", result.GeneratedTrees.Select(tree => tree.ToString()));
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Fixture\", \"Consumer\")");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task LessRestrictedInjectionPathsKeepTheirProvidersInEitherOrder(bool directFirst)
+    {
+        const string direct = "[ClassDataSource] public Wrap<T> Direct { get; set; }";
+        const string indirect = "[ClassDataSource] public Box<T> ViaBox { get; set; }";
+        var source = $$"""
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Fixture<T> : Base { private new static int Rows() => 2; }
+            public class Root<T>
+            {
+                {{(directFirst ? direct : indirect)}}
+                {{(directFirst ? indirect : direct)}}
+            }
+            public class Box<T>
+            {
+                [ClassDataSource] public Wrap<T> Next { get; set; }
+                [ClassDataSource] public T Value { get; set; }
+            }
+            public class Wrap<T> { [ClassDataSource] public Box<Fixture<T>> Child { get; set; } }
+            public class Tests
+            {
+                [ClassDataSource] public Root<int> Root { get; set; }
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Fixture`1\", \"Consumer\")");
+    }
+
+    [Test]
     public async Task InheritedClassSourcesKeepProvidersForConcreteConstructorArguments()
     {
         const string source = """
