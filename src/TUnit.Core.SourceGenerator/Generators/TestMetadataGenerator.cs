@@ -5473,7 +5473,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     private static IEnumerable<string> ProviderDependencies(INamedTypeSymbol fixture, bool testFixture)
     {
         // Injection metadata names the declaring property, but a name-only source can bind to a
-        // provider on the concrete fixture. TestEntry already preserves public methods and properties.
+        // provider on the concrete fixture. TestEntry preserves public members only on the test class.
         for (var owner = fixture.BaseType; owner is { SpecialType: SpecialType.None }; owner = owner.BaseType)
         {
             foreach (var member in owner.GetMembers())
@@ -5504,8 +5504,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                             m is IFieldSymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary, ReturnsVoid: false } or IPropertySymbol { IsIndexer: false, GetMethod: not null });
                         foreach (var candidate in candidates)
                         {
-                            if (!(candidate is IFieldSymbol || candidate is IMethodSymbol && !testFixture ||
-                                candidate is IMethodSymbol or IPropertySymbol && candidate.DeclaredAccessibility != Accessibility.Public))
+                            if (!(candidate is IFieldSymbol || candidate is IMethodSymbol or IPropertySymbol &&
+                                (!testFixture || candidate.DeclaredAccessibility != Accessibility.Public)))
                                 continue;
 
                             // An intermediate base can require an extern alias. DynamicDependency accepts

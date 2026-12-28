@@ -18,7 +18,7 @@ public class InjectedProviderRootingTests
                 [MethodDataSource(nameof(Rows))] public int Value { get; set; }
                 public static int Rows => 1;
             }
-            public class Fixture : Base { private new static int Rows() => 2; }
+            public class Fixture : Base { public new static int Rows => 2; }
             public class TailFixture : Base { private new static int Rows() => 3; }
             public class Tail : System.Tuple<TailFixture> { public Tail() : base(new()) { } }
             public class Leaf : System.Tuple<Fixture, int> { public Leaf() : base(new(), 0) { } }
@@ -257,6 +257,7 @@ public class InjectedProviderRootingTests
                 [Test] public void Verify() { }
             }
             public class Fixture : Base { private new static int Rows = 4; }
+            public class PublicFixture : Base { public new static int Rows => 8; }
             public class Known
             {
                 [Forward(nameof(Rows))] public int Value { get; set; }
@@ -267,6 +268,7 @@ public class InjectedProviderRootingTests
             public class Control : Known
             {
                 [ClassDataSource<Fixture>] public Fixture Injected { get; set; }
+                [ClassDataSource] public PublicFixture OtherFixture { get; set; }
                 private new static int Rows => 6;
                 private static int Unrelated => 7;
                 [Test] public void Verify() { }
@@ -282,6 +284,7 @@ public class InjectedProviderRootingTests
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", typeof(global::Derived))");
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Middle\", \"Consumer\")");
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Fixture\", \"Consumer\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"PublicFixture\", \"Consumer\")");
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", typeof(global::Control))");
         await Assert.That(generated).DoesNotContain("DynamicDependency(\"Helper\"");
         await Assert.That(generated).DoesNotContain("DynamicDependency(\"Unrelated\"");

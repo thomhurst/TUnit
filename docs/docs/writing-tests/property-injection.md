@@ -23,6 +23,8 @@ The generator emits direct property access where possible. Virtual `init` setter
 
 When a fixture type has no generated registration, TUnit needs reflection metadata to recognize overrides of inherited getters and setters. Trimming that metadata can cause an inherited delegate to call an override marked `[Obsolete("Retired", true)]`, even on a public fixture. Preserve the fixture's public properties, for example with `[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(MyFixture))]` on a reachable factory method.
 
+For tuple arguments, the generator follows up to 50 `System.Tuple` subclass links across a tuple and its `TRest` chain. If the chain exceeds this limit, the generator skips provider discovery for the entire tuple, including its first seven elements. In trimmed builds, preserve the affected providers explicitly with `DynamicDependency`.
+
 ## Async Property Initialization
 
 Properties can implement `IAsyncInitializer` for complex setup scenarios with automatic lifecycle management:
