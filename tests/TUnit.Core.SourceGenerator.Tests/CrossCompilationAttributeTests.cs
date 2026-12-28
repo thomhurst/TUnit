@@ -418,18 +418,21 @@ public class CrossCompilationAttributeTests
 
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"Friday\")");
 
-        // String elements for a value type stay strings too, so the array keeps its source element type.
+        // String elements for a value type stay strings too, so the array keeps its source element type
+        // at every level.
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(0, new string[] { \"42\" })");
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(0, new string[] { \"00000000-0000-0000-0000-000000000000\" })");
-        // A jagged row gets the declared array type, as Native AOT cannot convert its inner arrays.
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(1, new int[][] { global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(null), new int[] { global::TUnit.Core.Helpers.CastHelper.Cast<int>(\"43\") } })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(1, new object[] { null, new string[] { \"43\" } })");
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(2, new int[][] { null, new int[] { 44 } })");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(3, new int?[][] { global::TUnit.Core.Helpers.CastHelper.Cast<int?[]>(null), new int?[] { global::TUnit.Core.Helpers.CastHelper.Cast<int?>(\"45\"), global::TUnit.Core.Helpers.CastHelper.Cast<int?>(null) } })");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(4, new int?[][] { global::TUnit.Core.Helpers.CastHelper.Cast<int?[]>(\"46\"), new int?[] { global::TUnit.Core.Helpers.CastHelper.Cast<int?>(null), global::TUnit.Core.Helpers.CastHelper.Cast<int?>(47), global::TUnit.Core.Helpers.CastHelper.Cast<int?>(\"abc\") } })");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(6, new decimal[][][] { new decimal[][] { new decimal[] { global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(\"1e2\") } } })");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(7, new char[][] { new char[] { global::TUnit.Core.Helpers.CastHelper.Cast<char>(\"a\"), global::TUnit.Core.Helpers.CastHelper.Cast<char>(\"abc\") } })");
-        await Assert.That(generated).Contains("new global::System.Guid?[] { global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Guid?>(\"00000000-0000-0000-0000-000000000000\")");
-        await Assert.That(generated).Contains("new global::System.DayOfWeek[] { global::TUnit.Core.Helpers.CastHelper.Cast<global::System.DayOfWeek>(\"Friday\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(3, new object[] { null, new string[] { \"45\", null } })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(4, new object[] { \"46\", new object[] { null, 47, \"abc\" } })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(6, new object[] { new object[] { new string[] { \"1e2\" } } })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(7, new object[] { new string[] { \"a\", \"abc\" } })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(5, new object[] { new string[] { \"00000000-0000-0000-0000-000000000000\", \"abc\" } })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(8, new object[] { new string[] { \"Friday\", \"Someday\" } })");
+        // The binder converts the inner arrays, which Native AOT cannot do inside CastHelper. An invalid
+        // string then fails its own test rather than the generated attribute.
+        await Assert.That(generated).Contains("global::System.Linq.Enumerable.Cast<object>(__arraySource), __arrayInner0 => (__arrayInner0 switch { int?[] __array1 => __array1");
 
         await Assert.That(generated).DoesNotContain("(int)abc");
         // A lone array row value is one argument, as in reflection mode. Without the object cast a
