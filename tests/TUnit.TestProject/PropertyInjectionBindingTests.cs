@@ -1,9 +1,12 @@
-namespace TUnit.UnitTests;
+using TUnit.TestProject.Attributes;
+
+namespace TUnit.TestProject;
 
 /// <summary>
 /// Injection binds to the property that carries the data source and calls its setter, so an override or a
 /// hiding property without its own data source must not change what is injected.
 /// </summary>
+[EngineTest(ExpectedResult.Pass)]
 public class PropertyInjectionBindingTests
 {
     public sealed class Dependency;
