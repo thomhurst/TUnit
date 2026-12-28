@@ -5353,12 +5353,18 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
                     bool TryAddMethodRow(ITypeSymbol provider)
                     {
-                        if (ResolveMethodDataSourceMember(provider, source.Name, attribute, compilationContext.Compilation) is not { } member) return false;
+                        if (ResolveMethodDataSourceMember(provider, source.Name, attribute, compilationContext.Compilation, runtimeProperty: target is IPropertySymbol) is not { } member) return false;
                         Add(GetDeclaredMethodDataSourceRow(member, compilationContext.MethodDataSourceRowTypes, compilationContext.Compilation)?.Type);
                         return true;
                     }
                 }
-                Add(DataSourceAttributeHelper.GetTypedDataSourceType(attribute.AttributeClass));
+                var row = DataSourceAttributeHelper.GetTypedDataSourceType(attribute.AttributeClass);
+                // Discovery unwraps typed rows before injecting class and method arguments.
+                if (row != null && target is not IPropertySymbol && TypedDataSourceInference.GetInjectedRowTypes(row) is { } arguments)
+                {
+                    foreach (var argument in arguments) Add(argument);
+                }
+                else Add(row);
                 continue;
             }
             foreach (var argument in attribute.AttributeClass!.TypeArguments) Add(argument);
@@ -7933,7 +7939,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// resolution on the target type would discard a base overload once a derived one is applicable
     /// (https://github.com/thomhurst/TUnit/issues/7202).
     /// </summary>
-    internal static ISymbol? ResolveMethodDataSourceMember(ITypeSymbol targetType, string memberName, AttributeData attr, Compilation compilation)
+    internal static ISymbol? ResolveMethodDataSourceMember(ITypeSymbol targetType, string memberName, AttributeData attr, Compilation compilation, bool runtimeProperty = false)
     {
         var argumentsProperty = attr.NamedArguments.FirstOrDefault(x => x.Key == "Arguments");
         var arguments = argumentsProperty is { Key: not null, Value: { IsNull: false, Kind: TypedConstantKind.Array } }
@@ -7941,6 +7947,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             : ImmutableArray<TypedConstant>.Empty;
 
         ImmutableArray<ISymbol> firstDeclaredMembers = default;
+        ISymbol? inheritedValue = null;
         IMethodSymbol? bestMethod = null;
         IMethodSymbol? firstMethod = null;
         var bestScore = -1;
@@ -7968,15 +7975,20 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             {
                 if (member is not IMethodSymbol method)
                 {
+                    // ResolveInheritedProvider falls back to the nearest readable property
+                    // or field when no method accepts the supplied arguments.
+                    if (runtimeProperty && inheritedValue == null && (!isBaseType || member.DeclaredAccessibility != Accessibility.Private)
+                        && member is IFieldSymbol or IPropertySymbol { IsIndexer: false, GetMethod: not null })
+                        inheritedValue = member;
                     continue;
                 }
 
                 // Reflection never returns a private base member, nor a base method that a derived one overrides
-                // or hides by signature. A base method the generated class cannot call (protected, or internal to
-                // another assembly) is skipped as well, so choosing it cannot break the build.
+                // or hides by signature. Only generated calls need an accessible member.
+                // Injected properties resolve their provider through reflection at runtime.
                 if (isBaseType
                     && (method.DeclaredAccessibility == Accessibility.Private
-                        || !compilation.IsSymbolAccessibleWithin(method, compilation.Assembly)
+                        || !runtimeProperty && !compilation.IsSymbolAccessibleWithin(method, compilation.Assembly)
                         || IsHiddenBySignature(method, candidates)))
                 {
                     continue;
@@ -8010,6 +8022,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             return bestMethod;
         }
 
+        if (runtimeProperty) return inheritedValue;
         if (firstDeclaredMembers.IsDefault)
         {
             return null;

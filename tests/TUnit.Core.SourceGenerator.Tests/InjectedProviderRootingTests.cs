@@ -7,6 +7,58 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task PropertySourcesKeepRowsFromProtectedIntermediateProviders()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class BaseRow
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class FromMethod : BaseRow { private new static int Rows() => 2; }
+            public class FromProperty : BaseRow { private new static int Rows() => 3; }
+            public class FromField : BaseRow { private new static int Rows() => 4; }
+            public class Unused : BaseRow { private new static int Rows() => 5; }
+            public class Holder
+            {
+                public static BaseRow Make() => new();
+                public static BaseRow Property => new();
+                public static BaseRow Field = new();
+                public static BaseRow Hidden() => new();
+                [MethodDataSource(nameof(Make))] public BaseRow First { get; set; }
+                [MethodDataSource(nameof(Property))] public BaseRow Second { get; set; }
+                [MethodDataSource(nameof(Field))] public BaseRow Third { get; set; }
+                [MethodDataSource(nameof(Hidden))] public BaseRow Control { get; set; }
+            }
+            public class Middle : Holder
+            {
+                protected new static FromMethod Make() => new();
+                protected new static FromProperty Property => new();
+                protected new static FromField Field = new();
+                private new static Unused Hidden() => new();
+            }
+            public class Tests : Middle
+            {
+                public new static Unused Property(int value) => new();
+                public new static Unused Field(int value) => new();
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+
+        await Assert.That(diagnostics).IsEmpty();
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        foreach (var type in new[] { "FromMethod", "FromProperty", "FromField" })
+            await Assert.That(generated).Contains($"DynamicDependency(\"Rows\", \"{type}\", \"Consumer\")");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"Unused\"");
+    }
+
+    [Test]
     public async Task InheritedPropertySourcesKeepBothTheRegistrationAndInstanceRows()
     {
         const string source = """
@@ -123,6 +175,33 @@ public class InjectedProviderRootingTests
             public class Async : Base { private new static int Rows() => 3; }
             public class Inherited : Base { private new static int Rows() => 4; }
             public class RuntimeOnly : Base { private new static int Rows() => 5; }
+            public class Wrapped : Base { private new static int Rows() => 6; }
+            public class Factory : Base { private new static int Rows() => 7; }
+            public class FromReference : Base { private new static int Rows() => 8; }
+            public class FromNullable : Base { private new static int Rows() => 9; }
+            public class WrappedRowsAttribute : TypedDataSourceAttribute<TestDataRow<Wrapped>>
+            {
+                public override async IAsyncEnumerable<Func<Task<TestDataRow<Wrapped>>>> GetTypedDataRowsAsync(DataGeneratorMetadata metadata)
+                {
+                    await Task.CompletedTask;
+                    yield return () => Task.FromResult(new TestDataRow<Wrapped>(new Wrapped()));
+                }
+            }
+            public class FactoryRowsAttribute : DataSourceGeneratorAttribute<TestDataRow<Func<Factory>>>
+            {
+                protected override IEnumerable<Func<TestDataRow<Func<Factory>>>> GenerateDataSources(DataGeneratorMetadata metadata)
+                    => [() => new(() => new Factory())];
+            }
+            public class ReferenceRowsAttribute : DataSourceGeneratorAttribute<TestDataRow<Tuple<FromReference, int>>>
+            {
+                protected override IEnumerable<Func<TestDataRow<Tuple<FromReference, int>>>> GenerateDataSources(DataGeneratorMetadata metadata)
+                    => [() => new(Tuple.Create(new FromReference(), 1))];
+            }
+            public class NullableRowsAttribute : DataSourceGeneratorAttribute<TestDataRow<(FromNullable, int)?>>
+            {
+                protected override IEnumerable<Func<TestDataRow<(FromNullable, int)?>>> GenerateDataSources(DataGeneratorMetadata metadata)
+                    => [() => new((new FromNullable(), 1))];
+            }
             public class SyncRowsAttribute : DataSourceGeneratorAttribute<Sync>
             {
                 protected override IEnumerable<Func<Sync>> GenerateDataSources(DataGeneratorMetadata metadata)
@@ -153,6 +232,10 @@ public class InjectedProviderRootingTests
                 [AsyncRows] public Base Second { get; set; }
                 [InheritedRows] public Base Third { get; set; }
                 [UnknownRows] public Base Control { get; set; }
+                [Test, WrappedRows] public void WrappedArgument(object value) { }
+                [Test, FactoryRows] public void FactoryArgument(object value) { }
+                [Test, ReferenceRows] public void ReferenceArguments(object value, int number) { }
+                [Test, NullableRows] public void NullableArguments(object value, int number) { }
                 [Test] public void Verify() { }
             }
             """;
@@ -164,7 +247,7 @@ public class InjectedProviderRootingTests
         await Assert.That(diagnostics).IsEmpty();
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
-        foreach (var type in new[] { "Sync", "Async", "Inherited" })
+        foreach (var type in new[] { "Sync", "Async", "Inherited", "Wrapped", "Factory", "FromReference", "FromNullable" })
             await Assert.That(generated).Contains($"DynamicDependency(\"Rows\", \"{type}\", \"Consumer\")");
         await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"RuntimeOnly\"");
     }

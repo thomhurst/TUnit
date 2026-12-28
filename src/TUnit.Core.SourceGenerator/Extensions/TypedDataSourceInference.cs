@@ -157,12 +157,20 @@ internal static class TypedDataSourceInference
     // The argument types after the same invocation, unwrapping and spreading used by discovery.
     // Null means the row shape does not declare its element types reliably.
     public static ImmutableArray<ITypeSymbol>? GetRowArgumentTypes(ITypeSymbol rowType)
+        => GetRowArgumentTypesCore(rowType, forInjection: false);
+
+    // Injection can still walk a reference or nullable tuple's declared elements
+    // even when the row cannot determine a single generic method instantiation.
+    public static ImmutableArray<ITypeSymbol>? GetInjectedRowTypes(ITypeSymbol rowType)
+        => GetRowArgumentTypesCore(rowType, forInjection: true);
+
+    private static ImmutableArray<ITypeSymbol>? GetRowArgumentTypesCore(ITypeSymbol rowType, bool forInjection)
     {
         // The row reaches the method as ToObjectArray and TestDataRowUnwrapper.UnwrapArray produce it: a
         // Func<T> row is invoked once, a TestDataRow<T> row is unwrapped, and a Func<T> inside it is invoked
         // once, so the value binds as that T.
         rowType = UnwrapSingleArgument(rowType, "Func", "System");
-        if (IsNullableTuple(rowType))
+        if (!forInjection && IsNullableTuple(rowType))
         {
             return null;
         }
@@ -173,7 +181,7 @@ internal static class TypedDataSourceInference
         if (testDataRowType is not null)
         {
             rowType = UnwrapSingleArgument(testDataRowType.TypeArguments[0], "Func", "System");
-            if (IsNullableTuple(rowType))
+            if (!forInjection && IsNullableTuple(rowType))
             {
                 return null;
             }
@@ -200,13 +208,13 @@ internal static class TypedDataSourceInference
             var elements = tupleType.TupleElements;
             if (!isTestDataRow && elements.Length == 1 && IsTestDataRow(elements[0].Type))
             {
-                return GetRowArgumentTypes(elements[0].Type);
+                return GetRowArgumentTypesCore(elements[0].Type, forInjection);
             }
 
             return elements.Select(e => e.Type).ToImmutableArray();
         }
 
-        if (!spreadsReferenceArray && IsSpreadWithoutElementTypes(rowType))
+        if (!forInjection && !spreadsReferenceArray && IsSpreadWithoutElementTypes(rowType))
         {
             return null;
         }
