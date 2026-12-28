@@ -125,7 +125,23 @@ This capability covers the **test-class instance**. It does not move discovery, 
 
 Each retry re-enters construction and follows TUnit's normal instance lifecycle. Native class constructors retain responsibility for the instances they return. A test skipped before construction does not enter this lifecycle. Existing failure and cancellation semantics are preserved, including the existing handling of exceptions from instance disposal; implementing this interface does not change the final-result policy.
 
-Dependency graph traversal may read injected property getters outside these callbacks. A getter that itself accesses a thread-bound UI object is therefore outside this contract; the property-assignment callback controls setters. The interface does not marshal every access the engine makes to the instance or its object graph.
+### Dependency getters on the fixture
+
+The assignment callback controls setters. During execution, TUnit can also read a fixture property to discover dependencies before initialization. The getter may return a different object from the value that was assigned. TUnit skips this read for injected strings, primitives, enums, `decimal`, `DateTime`, `DateTimeOffset`, `TimeSpan` and `Guid`, including nullable forms of these value types.
+
+If a getter needs the fixture's execution context, implement `ITestInstancePropertyExecutor` on the selected executor. It extends `ITestInstanceExecutor` with `ValueTask<object?> GetTestInstanceProperty(TestContext, Func<object?>, CancellationToken)`. Executors implementing only `ITestInstanceExecutor` keep ordinary getter execution.
+
+Invoke the supplied getter exactly once in the fixture's execution context and return its actual result, including null. Await any work you start, even after cancellation. The token is the session token. The same cancellation and deferred cleanup rules apply as for dispatched fixture initialization.
+
+TUnit calls the executor for instance getters it discovers and reads directly on the fixture during the injected-property and `IAsyncInitializer` passes, including inherited getters. The executor does not change which properties TUnit discovers. A property eligible for both passes can be read twice.
+
+Static getters, nested getters and dependency initialization and disposal stay outside the callback. A dependency can be shared by tests with different execution contexts. If it needs a UI thread, keep its getters free of UI access and dispatch the UI work explicitly during setup or cleanup.
+
+Reading a getter does not transfer disposal ownership. If the getter returns a different disposable initializer from the injected value, make sure the fixture or another owner disposes it. Leave objects already owned by TUnit or a DI scope to their existing owner.
+
+**Avoid reentrancy.** If the executor serializes operations with a semaphore, invoke the getter directly in the target context. Queuing another dispatch behind the active operation can deadlock.
+
+Completing a task on the dispatcher thread can let TUnit's continuation run inline on that thread. If your executor uses a `TaskCompletionSource<T>` and needs to prevent this, use `TaskCreationOptions.RunContinuationsAsynchronously`.
 
 ### Resources spanning the complete test
 

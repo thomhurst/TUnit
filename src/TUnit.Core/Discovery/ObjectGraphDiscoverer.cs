@@ -43,7 +43,7 @@ internal readonly record struct DiscoveryError(string TypeName, string PropertyN
 /// rather than thrown, allowing discovery to continue despite individual property failures.
 /// </para>
 /// </remarks>
-internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
+internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
 {
     /// <summary>
     /// Maximum recursion depth for object graph discovery.
@@ -879,6 +879,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         TypeHierarchyCache.Clear();
         ShouldSkipTypeCache.Clear();
         FlattenedInitializerPropertiesCache.Clear();
+        FixtureProperties.Clear();
         MayHaveNestedObjectsCache.Clear();
         ClearDiscoveryErrors();
     }
