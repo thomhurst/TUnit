@@ -5354,20 +5354,26 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                     bool TryAddMethodRow(ITypeSymbol provider)
                     {
                         if (ResolveMethodDataSourceMember(provider, source.Name, attribute, compilationContext.Compilation, runtimeProperty: target is IPropertySymbol) is not { } member) return false;
-                        Add(GetDeclaredMethodDataSourceRow(member, compilationContext.MethodDataSourceRowTypes, compilationContext.Compilation)?.Type);
+                        Add(GetMethodDataSourceRowType(member, compilationContext.MethodDataSourceRowTypes, compilationContext.Compilation,
+                            normalizeReferenceArray: true, out _, out _, (target as IPropertySymbol)?.Type));
                         return true;
                     }
                 }
                 var row = DataSourceAttributeHelper.GetTypedDataSourceType(attribute.AttributeClass);
                 // Discovery unwraps typed rows before injecting class and method arguments.
-                if (row != null && target is not IPropertySymbol && TypedDataSourceInference.GetInjectedRowTypes(row) is { } arguments)
+                if (row != null && target is IPropertySymbol destination)
+                    Add(GetPropertySourceValue(row, destination.Type, compilationContext.MethodDataSourceRowTypes));
+                else if (row != null && TypedDataSourceInference.GetInjectedRowTypes(row) is { } arguments)
                 {
                     foreach (var argument in arguments) Add(argument);
                 }
                 else Add(row);
                 continue;
             }
-            foreach (var argument in attribute.AttributeClass!.TypeArguments) Add(argument);
+            // ClassDataSource<T> also produces a typed row. The non-generic
+            // attribute below returns its resolved instances directly.
+            foreach (var argument in attribute.AttributeClass!.TypeArguments)
+                Add(target is IPropertySymbol property ? GetPropertySourceValue(argument, property.Type, compilationContext.MethodDataSourceRowTypes) : argument);
             foreach (var argument in attribute.ConstructorArguments)
             {
                 if (argument.Kind == TypedConstantKind.Array && !argument.IsNull)
@@ -5396,6 +5402,30 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 (types == null || !types.Contains(type, SymbolEqualityComparer.Default)))
                 (types ??= ImmutableArray.CreateBuilder<INamedTypeSymbol>()).Add(type);
         }
+    }
+
+    private static ITypeSymbol GetPropertySourceValue(ITypeSymbol row, ITypeSymbol propertyType, MethodDataSourceRowTypes types, bool methodSource = false)
+    {
+        // ToObjectArray invokes one Func before splitting a tuple. Method sources
+        // keep a tuple whole when the destination itself expects a tuple.
+        row = InvokeFunc(row);
+        propertyType = propertyType.GetNullableUnderlyingType() ?? propertyType;
+        var elements = GetTupleElementTypes(row.GetNullableUnderlyingType() ?? row, remainingTupleBases: 50);
+        if (methodSource && GetTupleElementTypes(propertyType, remainingTupleBases: 50) != null)
+        {
+            if (elements != null) return row;
+            row = InvokeFunc(row); // A non-tuple continues through ToObjectArrayWithTypes.
+        }
+        else if (elements is { Length: > 0 } && (!propertyType.IsTupleType || elements.Length == 1))
+            row = elements[0];
+
+        // After TupleValueResolver selects a value, PropertyValueProcessor invokes
+        // a parameterless delegate once, including a custom delegate.
+        return row is INamedTypeSymbol { DelegateInvokeMethod: { Parameters.Length: 0 } invoke } ? invoke.ReturnType : row;
+
+        ITypeSymbol InvokeFunc(ITypeSymbol type)
+            => type is INamedTypeSymbol { TypeArguments: [var result] } named && SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, types.FuncType)
+                ? result : type;
     }
 
     private static void PreserveInheritedPropertyProviders(CodeWriter writer, INamedTypeSymbol fixture, CompilationContext compilationContext)
@@ -8232,7 +8262,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             : null;
 
     private static ITypeSymbol? GetMethodDataSourceRowType(ISymbol dataSourceMember, MethodDataSourceRowTypes wellKnown, Compilation compilation,
-        bool normalizeReferenceArray, out bool wrapperRemoved, out bool spreadsReferenceArray)
+        bool normalizeReferenceArray, out bool wrapperRemoved, out bool spreadsReferenceArray, ITypeSymbol? injectedPropertyType = null)
     {
         wrapperRemoved = false;
         spreadsReferenceArray = false;
@@ -8286,6 +8316,9 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 return null;
             }
         }
+
+        if (injectedPropertyType != null)
+            return GetPropertySourceValue(type, injectedPropertyType, wellKnown, methodSource: true);
 
         // Peel only the layers the row reader removes: DataSourceHelpers.ToObjectArray invokes one
         // outer Func, then TestDataRowUnwrapper.UnwrapArray strips one TestDataRow and invokes one

@@ -7,6 +7,74 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task PropertySourcesKeepProvidersForTheSelectedAndInvokedValue()
+    {
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            using TUnit.Core;
+            public class BaseRow
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Single : BaseRow { private new static int Rows() => 2; }
+            public class Nested : BaseRow { private new static int Rows() => 3; }
+            public class First : BaseRow { private new static int Rows() => 4; }
+            public class Custom : BaseRow { private new static int Rows() => 5; }
+            public class MethodFirst : BaseRow { private new static int Rows() => 6; }
+            public class MethodNested : BaseRow { private new static int Rows() => 7; }
+            public class Selected : BaseRow { private new static int Rows() => 8; }
+            public class Unused : BaseRow { private new static int Rows() => 9; }
+            public class ClassFirst : BaseRow { private new static int Rows() => 10; }
+            public class ClassFactory : BaseRow { private new static int Rows() => 11; }
+            public class TypedTuple : Tuple<ClassFirst, Unused> { public TypedTuple() : base(new(), new()) { } }
+            public class FactoryTuple : Tuple<Func<ClassFactory>, int> { public FactoryTuple() : base(() => new(), 1) { } }
+            public class DirectTuple : Tuple<Unused, int> { public DirectTuple() : base(new(), 1) { } }
+            public delegate Custom Factory();
+            public class SourceAttribute<T> : DataSourceGeneratorAttribute<T>
+            {
+                protected override IEnumerable<Func<T>> GenerateDataSources(DataGeneratorMetadata metadata)
+                    => [() => default!];
+            }
+            public class Tests
+            {
+                [Source<Func<Single>>] public object Child { get; set; }
+                [Source<Func<Func<Nested>>>] public object NestedChild { get; set; }
+                [Source<(First, Unused)>] public object TupleChild { get; set; }
+                [Source<Factory>] public object CustomChild { get; set; }
+                [Source<Func<Tuple<Func<Selected>, Unused>>>] public object SelectedChild { get; set; }
+                [Source<Func<Func<Func<Unused>>>>] public object NotInvoked { get; set; }
+                [Source<TestDataRow<Unused>>] public object NotUnwrapped { get; set; }
+                [Source<(Unused, int)>] public (Unused, int) PreservedTuple { get; set; }
+                [ClassDataSource<TypedTuple>] public object ClassTuple { get; set; }
+                [ClassDataSource<FactoryTuple>] public object ClassFactoryTuple { get; set; }
+                [ClassDataSource(typeof(DirectTuple))] public object ClassControl { get; set; }
+                public static (MethodFirst, Unused) MakeTuple() => (new(), new());
+                public static Func<Func<MethodNested>> MakeNested() => () => () => new();
+                public static Func<Func<Func<Unused>>> MakeUnused() => () => () => () => new();
+                public static TestDataRow<Unused> MakeWrapper() => new(new Unused());
+                [MethodDataSource(nameof(MakeTuple))] public object MethodTuple { get; set; }
+                [MethodDataSource(nameof(MakeNested))] public object MethodChild { get; set; }
+                [MethodDataSource(nameof(MakeUnused))] public object MethodControl { get; set; }
+                [MethodDataSource(nameof(MakeWrapper))] public object MethodWrapper { get; set; }
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+
+        await Assert.That(diagnostics).IsEmpty();
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        foreach (var type in new[] { "Single", "Nested", "First", "Custom", "Selected", "MethodFirst", "MethodNested", "ClassFirst", "ClassFactory" })
+            await Assert.That(generated).Contains($"DynamicDependency(\"Rows\", \"{type}\", \"Consumer\")");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Rows\", \"Unused\"");
+    }
+
+    [Test]
     public async Task PropertySourcesKeepRowsFromProtectedIntermediateProviders()
     {
         const string source = """
