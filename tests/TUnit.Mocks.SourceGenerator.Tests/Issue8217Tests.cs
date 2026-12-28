@@ -1,4 +1,6 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using TUnit.Tests.Shared;
 
 namespace TUnit.Mocks.SourceGenerator.Tests;
 
@@ -93,6 +95,59 @@ public class Issue8217Tests : SnapshotTestBase
     }
 
     [Test]
+    public async Task Each_Interface_Slot_Keeps_Its_Own_Annotations()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using TUnit.Mocks;
+
+            public interface IBase
+            {
+                T Resolve<T>();
+                IEnumerable<T> GetAll<T>();
+            }
+
+            public interface IMiddle : IBase
+            {
+                new T Resolve<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] T>();
+            }
+
+            public interface IDerived : IMiddle
+            {
+                new T Resolve<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>();
+                new List<T> GetAll<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>();
+            }
+
+            public class Usage
+            {
+                void M()
+                {
+                    _ = Mock.Of<IDerived>();
+                }
+            }
+            """;
+
+        AssertMockCodeCompiles(source);
+        var sources = RunGenerator(source);
+        var impl = sources.Single(s => s.Contains("class IDerivedMockImpl"));
+        var wrapper = sources.Single(s => s.Contains("class IDerivedMock "));
+        const string types = "(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)";
+        const string constructors = $"[{Attribute}({types}(3))] T";
+        const string methods = $"[{Attribute}({types}(8))] T";
+
+        await Assert.That(impl).Contains($"public T Resolve<{constructors}>()");
+        await Assert.That(impl).Contains($"T global::IMiddle.Resolve<{methods}>()");
+        await Assert.That(impl).Contains("T global::IBase.Resolve<T>()");
+        await Assert.That(wrapper).Contains($"T global::IDerived.Resolve<{constructors}>()");
+        await Assert.That(wrapper).Contains($"T global::IMiddle.Resolve<{methods}>()");
+        await Assert.That(wrapper).Contains("T global::IBase.Resolve<T>()");
+
+        // The explicit implementation cannot call the public method, whose T is annotated (IL2091).
+        await Assert.That(impl).Contains("global::IBase.GetAll<T>() => __GetAll_Unannotated_");
+    }
+
+    [Test]
     public async Task Internal_Copy_In_The_Mocked_Assembly_Resolves_To_The_Framework_Attribute()
     {
         var reference = CreateExternalAssemblyReference(ExternalContract.Replace("ACCESSIBILITY", "internal"));
@@ -121,13 +176,23 @@ public class Issue8217Tests : SnapshotTestBase
     }
 
     private static void AssertMockCodeCompiles(MetadataReference reference)
+        => AssertMockCodeCompiles(ExternalUsage, [reference]);
+
+    private static void AssertMockCodeCompiles(string source, MetadataReference[]? references = null)
     {
-        // The pinned test Roslyn predates C# 14 extension blocks, so the files that hold them do not parse.
-        // TUnit.Mocks.Aot.Tests compiles the complete output with the SDK.
-        var errors = GetGeneratedCompilationErrors(ExternalUsage, [reference])
-            .Where(error => error.Location.SourceTree?.FilePath is not { } path
-                || !(path.EndsWith("_MockStaticExtension.g.cs", StringComparison.Ordinal)
-                    || path.EndsWith("_MockMembers.g.cs", StringComparison.Ordinal)))
+        var parseOptions = GeneratorTestInput.ParseOptions;
+        var trees = RunGenerator(source, references)
+            .Select(RemoveExtensionBlocks)
+            .Prepend(source)
+            .Select(text => CSharpSyntaxTree.ParseText(text, parseOptions));
+
+        var errors = CSharpCompilation.Create(
+                "TestAssembly",
+                trees,
+                [.. GetCachedReferences(), .. references ?? []],
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
+            .GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .ToList();
 
         if (errors.Count > 0)
@@ -135,5 +200,40 @@ public class Issue8217Tests : SnapshotTestBase
             throw new InvalidOperationException(
                 $"Generated compilation failed:{Environment.NewLine}{string.Join(Environment.NewLine, errors)}");
         }
+    }
+
+    /// <summary>
+    /// The pinned test Roslyn predates C# 14 extension blocks, and one it cannot parse derails the rest
+    /// of its file. Without them, everything else in the file has to compile. TUnit.Mocks.Aot.Tests
+    /// compiles the complete output with the SDK.
+    /// </summary>
+    private static string RemoveExtensionBlocks(string source)
+    {
+        var kept = new List<string>();
+        string? blockEnd = null;
+
+        foreach (var line in source.ReplaceLineEndings("\n").Split('\n'))
+        {
+            if (blockEnd is not null)
+            {
+                if (line == blockEnd)
+                {
+                    blockEnd = null;
+                }
+
+                continue;
+            }
+
+            var content = line.TrimStart();
+            if (content.StartsWith("extension<", StringComparison.Ordinal) || content.StartsWith("extension(", StringComparison.Ordinal))
+            {
+                blockEnd = line[..^content.Length] + "}";
+                continue;
+            }
+
+            kept.Add(line);
+        }
+
+        return string.Join('\n', kept);
     }
 }
