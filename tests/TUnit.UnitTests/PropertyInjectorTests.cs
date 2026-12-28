@@ -51,6 +51,14 @@ public class PropertyInjectorTests
         => AssertRegisteredValueAsync(() => new HidesInstanceProvider(1), fixture => fixture.Value);
 
     [Test]
+    public Task Registration_Keeps_A_Constructible_Base_Receiver_For_An_Instance_Provider()
+        => AssertRegisteredValueAsync(() => new ThrowingInstanceProvider(1), fixture => fixture.Value);
+
+    [Test]
+    public Task Registration_Uses_The_Derived_Instance_Provider_When_Only_It_Can_Be_Constructed()
+        => AssertRegisteredValueAsync(() => new ConstructibleProvider(), fixture => fixture.Value, expected: 43);
+
+    [Test]
     public async Task Registration_Keeps_A_Static_Provider_Without_Constructing_A_Derived_Fixture()
     {
         await AssertRegisteredValueAsync(() => new HidesStaticProvider(1), fixture => fixture.Value, expected: 1);
@@ -71,6 +79,27 @@ public class PropertyInjectorTests
     public sealed class HidesInstanceProvider : InstanceProvider
     {
         public HidesInstanceProvider(int argument) { }
+        public new int Rows() => 43;
+    }
+
+    public sealed class ThrowingInstanceProvider : InstanceProvider
+    {
+        public ThrowingInstanceProvider() => throw new InvalidOperationException("Registration must use the base receiver.");
+        public ThrowingInstanceProvider(int argument) { }
+        public new int Rows() => 43;
+    }
+
+    public class ProviderWithArgument
+    {
+        public ProviderWithArgument(int argument) { }
+        [InstanceMethodDataSource(nameof(Rows))]
+        public int Value { get; set; }
+        public int Rows() => 42;
+    }
+
+    public sealed class ConstructibleProvider : ProviderWithArgument
+    {
+        public ConstructibleProvider() : base(1) { }
         public new int Rows() => 43;
     }
 

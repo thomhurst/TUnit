@@ -269,10 +269,11 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
                     targetType = declaration;
                 else if (dataGeneratorMetadata.InstanceFactory == null && RequiresInstance(provider) &&
                          ResolveInheritedProvider(declaration) is { } original &&
-                         (!RequiresInstance(original) || targetType.GetConstructor(Type.EmptyTypes) == null))
+                         (!RequiresInstance(original) || declaration.GetConstructor(Type.EmptyTypes) != null ||
+                          targetType.GetConstructor(Type.EmptyTypes) == null))
                 {
-                    // Don't construct a derived fixture just to replace a static provider.
-                    // A fixture requiring arguments also needs its original provider here.
+                    // Keep the original provider during registration unless only the derived
+                    // receiver can be constructed. Its constructor may require test setup.
                     provider = original;
                     targetType = declaration;
                 }
