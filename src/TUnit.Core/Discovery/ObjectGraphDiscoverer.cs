@@ -205,14 +205,19 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
     // Failed assignments need actual dependencies: aliases can reach the same value at
     // different depths, and a cycle can put both parent and child in the final bucket.
-    internal static List<(object Value, HashSet<object> Dependencies)> DiscoverPropertyCleanup(object root)
+    internal static List<(object Value, HashSet<object> Dependencies)> DiscoverPropertyCleanup(IEnumerable<object> roots, Dictionary<object, List<object>>? captured = null)
     {
         // Discover each identity at its shortest distance from the root. A long path
         // listed first must not exhaust the getter budget for a shallower alias.
-        var edges = new Dictionary<object, List<object>>(ReferenceComparer) { [root] = [] };
+        var edges = new Dictionary<object, List<object>>(ReferenceComparer);
         var order = new List<(object Value, HashSet<object> Dependencies)>();
         var pending = new Queue<(object Item, int Depth)>();
-        pending.Enqueue((root, 1));
+        foreach (var root in roots)
+        {
+            if (edges.ContainsKey(root)) continue;
+            edges.Add(root, []);
+            pending.Enqueue((root, 1));
+        }
         while (pending.Count > 0)
         {
             var (item, depth) = pending.Dequeue();
@@ -230,6 +235,17 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             {
                 if (CheckRecursionDepth(item, depth) && MayHaveNestedObjects(item.GetType()))
                 {
+                    // This pass can defer another scope sharing the same objects.
+                    // Reuse its getter results, keeping the new root's depth budget.
+                    if (captured != null)
+                    {
+                        if (captured.TryGetValue(item, out var previous))
+                        {
+                            foreach (var child in previous) AddDependency(child, depth + 1);
+                            continue;
+                        }
+                        captured.Add(item, children);
+                    }
                     TraverseInjectableProperties(item, static (_, _) => true, AddDependency, depth, default, useSourceRegistrarCheck: true, retainPartialGraphOnError: true);
                     TraverseInitializerProperties(item, static (_, _) => true, AddDependency, depth, default, retainPartialGraphOnError: true);
                 }

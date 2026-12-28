@@ -1610,16 +1610,20 @@ public class PropertyInjectorTests
     }
 
     [Test]
-    [Arguments(false, false)]
-    [Arguments(true, false)]
-    [Arguments(true, true)]
-    public async Task Deferring_A_Rejected_Root_Keeps_Its_Siblings_Dependencies_Alive(bool late, bool cloneFirst)
+    [Arguments(false, false, false, 2)]
+    [Arguments(false, false, false, 3)]
+    [Arguments(true, false, false, 2)]
+    [Arguments(true, true, false, 2)]
+    [Arguments(true, false, true, 1)]
+    [Arguments(true, false, true, 2)]
+    [Arguments(true, true, true, 2)]
+    public async Task Deferring_A_Rejected_Root_Keeps_All_Roots_Dependencies_Alive(bool late, bool cloneFirst, bool inGraph, int rootCount)
     {
         var sibling = new GraphChild();
         var rejected = new GraphDependency();
         var unrelated = new GraphDependency();
         var receiverSawLiveValue = false;
-        var receiver = new CleanupNode { OnDispose = () => receiverSawLiveValue = rejected.DisposeCount == 0 };
+        var receiver = new CleanupNode { OnDispose = () => receiverSawLiveValue = (inGraph ? sibling.DisposeCount : rejected.DisposeCount) == 0 };
         var context = CreateContext<PropertyInjectorTests>();
         var scopes = context.InternalEvents.GetOrCreateDataRowScopes();
         void InjectSibling()
@@ -1636,12 +1640,13 @@ public class PropertyInjectorTests
         }
         if (!late) InjectSibling();
         scopes.RegisterObject(scopes.Register(unrelated), unrelated);
-        var shared = scopes.Register(new SharedGraphScope(sibling, rejected));
+        var shared = scopes.Register(rootCount == 1 ? sibling : new SharedGraphScope(sibling, rejected));
         scopes.RegisterObject(shared, sibling);
-        scopes.RegisterObject(shared, rejected);
+        if (rootCount > 1) scopes.RegisterObject(shared, rejected);
+        if (rootCount > 2) scopes.RegisterObject(shared, new GraphFixture { Child = sibling });
 
         var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
-        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, receiver, rejected, context.InternalEvents)).Throws<InvalidOperationException>();
+        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, receiver, inGraph ? sibling : rejected, context.InternalEvents)).Throws<InvalidOperationException>();
         if (late) InjectSibling();
         context.TestDetails.TestMethodArguments = [sibling.Injected, sibling.Service, sibling, rejected, receiver, unrelated];
         var clone = scopes.Clone();
@@ -1661,10 +1666,34 @@ public class PropertyInjectorTests
         sibling.ThrowOnRead = true;
         await (cloneFirst ? scopes : clone).CompleteAsync();
 
-        await Assert.That((reads, sibling.ReadFailures)).IsEqualTo((1, 0));
         await Assert.That(beforeCompletion).IsEqualTo((0, 0, 0, 1));
+        await Assert.That((reads, sibling.ReadFailures)).IsEqualTo((1, 0));
         await Assert.That((receiver.DisposeCount, receiverSawLiveValue, rejected.DisposeCount)).IsEqualTo((1, true, 1));
         await sibling.AssertDisposedAsync();
+    }
+
+    [Test]
+    public async Task A_Late_Service_Of_A_Displaced_Root_Is_Read_Once_When_Its_Scope_Is_Also_Deferred()
+    {
+        var service = new CleanupNode();
+        var serviceWasAlive = false;
+        var root = new CleanupNode { OnDispose = () => serviceWasAlive = service.DisposeCount == 0 };
+        var receiver = new CleanupNode();
+        var events = new TestContextEvents();
+        var scopes = events.GetOrCreateDataRowScopes();
+        scopes.RegisterObject(scopes.Register(root), root);
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => { });
+        Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, receiver, root, events);
+        Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, receiver, null, events);
+
+        scopes.RegisterObject(scopes.Register(service), service);
+        root.Next = service;
+        await scopes.ReleaseAsync(service);
+        var early = service.DisposeCount;
+        await scopes.CompleteAsync();
+
+        await Assert.That((early, service.Reads, serviceWasAlive)).IsEqualTo((0, 1, true));
+        await Assert.That((root.DisposeCount, service.DisposeCount)).IsEqualTo((1, 1));
     }
 
     [Test]

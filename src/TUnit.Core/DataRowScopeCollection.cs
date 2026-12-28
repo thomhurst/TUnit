@@ -14,8 +14,8 @@ internal sealed class DataRowScopeCollection
     private readonly List<ScopeOwner> _owners = [];
     private readonly Dictionary<object, List<ScopeOwner>> _objects = new(Helpers.ReferenceEqualityComparer<object>.Instance);
     private HashSet<ScopeOwner>? _deferredPropertyCleanup;
-    private Dictionary<object, ScopeOwner>? _deferredSiblings;
-    private int _preparingSiblings;
+    private HashSet<ScopeOwner>? _pendingPropertyScopes;
+    private int _preparingRoots;
     private List<(ScopeOwner Parent, ScopeOwner Dependency)>? _propertyCleanupEdges;
 
     internal ScopeOwner Register(object? scope)
@@ -54,11 +54,8 @@ internal sealed class DataRowScopeCollection
             dependencies.ExceptWith(parents);
             if (dependencies.Count == 0) return;
             foreach (var dependency in dependencies)
-            {
-                if (!(_deferredPropertyCleanup ??= []).Add(dependency)) continue;
-                foreach (var root in dependency.GetOtherRoots(children))
-                    (_deferredSiblings ??= new(Helpers.ReferenceEqualityComparer<object>.Instance))[root] = dependency;
-            }
+                if ((_deferredPropertyCleanup ??= []).Add(dependency))
+                    (_pendingPropertyScopes ??= []).Add(dependency);
 
             // Different roots of a shared scope can supply different edges. Moving the
             // scope on each registration can undo an earlier consumer's ordering.
@@ -109,14 +106,14 @@ internal sealed class DataRowScopeCollection
         // Snapshot the source before locking the destination to avoid lock-order inversions.
         ScopeOwner[] owners;
         ScopeOwner[]? deferred;
-        KeyValuePair<object, ScopeOwner>[]? siblings;
+        ScopeOwner[]? pending;
         (ScopeOwner Parent, ScopeOwner Dependency)[]? edges;
         KeyValuePair<object, ScopeOwner[]>[] objects;
         lock (scopes._lock)
         {
             owners = scopes._owners.ToArray();
             deferred = scopes._deferredPropertyCleanup?.ToArray();
-            siblings = scopes._deferredSiblings?.ToArray();
+            pending = scopes._pendingPropertyScopes?.ToArray();
             edges = scopes._propertyCleanupEdges?.ToArray();
             objects = scopes._objects.Select(pair =>
                 new KeyValuePair<object, ScopeOwner[]>(pair.Key, pair.Value.ToArray())).ToArray();
@@ -127,9 +124,7 @@ internal sealed class DataRowScopeCollection
         {
             _owners.AddRange(owners);
             if (deferred != null) (_deferredPropertyCleanup ??= []).UnionWith(deferred);
-            if (siblings != null)
-                foreach (var pair in siblings)
-                    (_deferredSiblings ??= new(Helpers.ReferenceEqualityComparer<object>.Instance))[pair.Key] = pair.Value;
+            if (pending != null) (_pendingPropertyScopes ??= []).UnionWith(pending);
             if (edges != null) (_propertyCleanupEdges ??= []).AddRange(edges);
             foreach (var pair in objects)
             {
@@ -141,41 +136,40 @@ internal sealed class DataRowScopeCollection
         }
     }
 
-    // Deferring a multi-root DI scope also delays the other roots. Capture their
-    // dependencies once injection has settled, before releasing even an early alias.
-    private bool PrepareDeferredSiblings()
+    // Even roots in the failed assignment can finish injection on another branch.
+    // Refresh all deferred roots after setup, before releasing even an early alias.
+    private bool PrepareDeferredRoots()
     {
         lock (_lock)
         {
             // A getter can re-enter cleanup. Let the outer call finish preparing
             // the row, while an independent release must still run afterwards.
-            if (_preparingSiblings == Environment.CurrentManagedThreadId) return false;
-            while (_preparingSiblings != 0) Monitor.Wait(_lock);
-            _preparingSiblings = Environment.CurrentManagedThreadId;
+            if (_preparingRoots == Environment.CurrentManagedThreadId) return false;
+            while (_preparingRoots != 0) Monitor.Wait(_lock);
+            _preparingRoots = Environment.CurrentManagedThreadId;
         }
         try
         {
+            var captured = new Dictionary<object, List<object>>(Helpers.ReferenceEqualityComparer<object>.Instance);
             while (true)
             {
-                KeyValuePair<object, ScopeOwner>[] roots;
+                ScopeOwner[] pending;
                 lock (_lock)
                 {
-                    if (_deferredSiblings is not { Count: > 0 }) return true;
-                    roots = _deferredSiblings.ToArray();
-                    _deferredSiblings.Clear();
+                    if (_pendingPropertyScopes is not { Count: > 0 }) return true;
+                    pending = _pendingPropertyScopes.ToArray();
+                    _pendingPropertyScopes.Clear();
                 }
-                foreach (var pair in roots)
+                // A clone may already have completed a shared owner.
+                var roots = pending.Where(owner => !owner.IsDisposed).SelectMany(owner => owner.GetRoots());
+                foreach (var (value, children) in ObjectGraphDiscoverer.DiscoverPropertyCleanup(roots, captured))
                 {
-                    if (pair.Value.IsDisposed) continue; // An earlier clone completed this owner.
-                    foreach (var (value, children) in ObjectGraphDiscoverer.DiscoverPropertyCleanup(pair.Key))
-                    {
-                        // A non-owning scope records a lookup but leaves disposal to the tracker.
-                        bool retained;
-                        lock (_lock) retained = _objects.TryGetValue(value, out var owners) && owners.Exists(static owner => owner.OwnsCreatedObjects);
-                        var lease = !retained && value is IDisposable or IAsyncDisposable && !ObjectTracker.IsExternallyOwned(value)
-                            ? ObjectTracker.RetainForRowCleanup(value) : null;
-                        RegisterPropertyCleanup(lease, value, children);
-                    }
+                    // A non-owning scope records a lookup but leaves disposal to the tracker.
+                    bool retained;
+                    lock (_lock) retained = _objects.TryGetValue(value, out var owners) && owners.Exists(static owner => owner.OwnsCreatedObjects);
+                    var lease = !retained && value is IDisposable or IAsyncDisposable && !ObjectTracker.IsExternallyOwned(value)
+                        ? ObjectTracker.RetainForRowCleanup(value) : null;
+                    RegisterPropertyCleanup(lease, value, children);
                 }
             }
         }
@@ -183,8 +177,8 @@ internal sealed class DataRowScopeCollection
         {
             lock (_lock)
             {
-                _preparingSiblings = 0;
-                _deferredSiblings = null;
+                _preparingRoots = 0;
+                _pendingPropertyScopes = null;
                 Monitor.PulseAll(_lock);
             }
         }
@@ -192,7 +186,7 @@ internal sealed class DataRowScopeCollection
 
     internal ValueTask<List<Exception>?> ReleaseAsync(object instance, List<Exception>? exceptions = null)
     {
-        if (_deferredSiblings != null && !PrepareDeferredSiblings()) return new ValueTask<List<Exception>?>(exceptions);
+        if (_pendingPropertyScopes != null && !PrepareDeferredRoots()) return new ValueTask<List<Exception>?>(exceptions);
         ScopeOwner[] owners;
         lock (_lock)
         {
@@ -205,7 +199,7 @@ internal sealed class DataRowScopeCollection
 
     internal ValueTask<List<Exception>?> CompleteAsync(List<Exception>? exceptions = null)
     {
-        if (_deferredSiblings != null && !PrepareDeferredSiblings()) return new ValueTask<List<Exception>?>(exceptions);
+        if (_pendingPropertyScopes != null && !PrepareDeferredRoots()) return new ValueTask<List<Exception>?>(exceptions);
         ScopeOwner[] owners;
         lock (_lock)
             owners = GetCompletionOrder();
@@ -276,10 +270,9 @@ internal sealed class DataRowScopeCollection
         private int _disposed;
         internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
-        internal object[] GetOtherRoots(HashSet<object> children)
+        internal object[] GetRoots()
         {
-            lock (_ownershipLock)
-                return _roots.Count > 1 ? _roots.Where(root => !children.Contains(root)).ToArray() : [];
+            lock (_ownershipLock) return _roots.ToArray();
         }
 
         internal ScopeOwner(object? scope)

@@ -77,7 +77,7 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
     {
         // The retired getter no longer exposes this graph to normal tracking.
         // Keep the original setup error even if a nested getter also fails.
-        var graph = ObjectGraphDiscoverer.DiscoverPropertyCleanup(value);
+        var graph = ObjectGraphDiscoverer.DiscoverPropertyCleanup([value]);
         for (var i = graph.Count - 1; i >= 0; i--)
         {
             var item = graph[i].Value;
