@@ -301,10 +301,16 @@ public class TypedConstantFormatter(Compilation? compilation = null) : ITypedCon
 
     private string FormatArrayForCode(TypedConstant constant, ITypeSymbol? targetType = null)
     {
+        if (targetType is IArrayTypeSymbol { ElementType: IArrayTypeSymbol } jaggedType
+            && GetInnermostElementType(jaggedType) is { IsValueType: true, TypeKind: not TypeKind.TypeParameter }
+            && ContainsString(constant))
+        {
+            return FormatConvertedArray(constant, jaggedType);
+        }
+
         // For arrays, determine the element type from the target type if available
         ITypeSymbol? elementType = null;
-        // String elements for a value type stay strings, so neither they nor an array holding them
-        // can go in an array of the target type.
+        // String elements for a value type stay strings, so they can't go in an array of that type.
         if (targetType is IArrayTypeSymbol arrayTargetType
             && !(GetInnermostElementType(arrayTargetType).IsValueType && ContainsString(constant)))
         {
@@ -319,6 +325,13 @@ public class TypedConstantFormatter(Compilation? compilation = null) : ITypedCon
         var elementTypeString = elementType?.GloballyQualified() ?? "object";
         return $"new {elementTypeString}[] {{ {string.Join(", ", elements)} }}";
     }
+
+    // Native AOT cannot convert the inner arrays of a jagged row at runtime, so build the declared array
+    // type here and leave only the elements to the runtime conversion, which accepts any constant.
+    private string FormatConvertedArray(TypedConstant constant, ITypeSymbol targetType)
+        => constant is { Kind: TypedConstantKind.Array, IsNull: false } && targetType is IArrayTypeSymbol { IsSZArray: true } arrayType
+            ? $"new {arrayType.GloballyQualified()} {{ {string.Join(", ", constant.Values.Select(v => FormatConvertedArray(v, arrayType.ElementType)))} }}"
+            : $"global::TUnit.Core.Helpers.CastHelper.Cast<{targetType.GloballyQualified()}>({FormatForCode(constant)})";
 
     private static ITypeSymbol GetInnermostElementType(ITypeSymbol type)
     {

@@ -86,6 +86,56 @@ public abstract class NullableNumericStringArgumentsBase
             throw new InvalidOperationException($"Expected [empty guid] and 99 but got [{string.Join(", ", values)}] and {other}");
         }
     }
+
+    [Test]
+    [Arguments(0, new object[] { null, new string[] { "42", null } })]
+    public void NullableIntJaggedArrayFromStrings(int marker, int?[][] values)
+    {
+        if (values is not [null, [42, null]])
+        {
+            throw new InvalidOperationException($"Unexpected {marker} and {values.Length} inner arrays");
+        }
+    }
+
+    [Test]
+    [Arguments(0, new object[] { new string[] { "00000000-0000-0000-0000-000000000000" } })]
+    public void NullableGuidJaggedArrayFromStrings(int marker, System.Guid?[][] values)
+    {
+        if (values is not [[{ } value]] || value != System.Guid.Empty)
+        {
+            throw new InvalidOperationException($"Unexpected {marker} and {values.Length} inner arrays");
+        }
+    }
+
+    [Test]
+    [Arguments(0, new object[] { new string[] { "a" } })]
+    public void CharJaggedArrayFromStrings(int marker, char[][] values)
+    {
+        if (values is not [['a']])
+        {
+            throw new InvalidOperationException($"Unexpected {marker} and {values.Length} inner arrays");
+        }
+    }
+
+    [Test]
+    [Arguments(0, new object[] { new string[] { "Friday" } })]
+    public void EnumJaggedArrayFromStrings(int marker, DayOfWeek[][] values)
+    {
+        if (values is not [[DayOfWeek.Friday]])
+        {
+            throw new InvalidOperationException($"Unexpected {marker} and {values.Length} inner arrays");
+        }
+    }
+
+    [Test]
+    [Arguments(new object[] { new object[] { new string[] { "42" } } })]
+    public void IntJaggedArrayFromStringsWithOptional(int[][] values, int other = 99)
+    {
+        if (values is not [[42]] || other != 99)
+        {
+            throw new InvalidOperationException($"Unexpected {values.Length} inner arrays and {other}");
+        }
+    }
 #pragma warning restore TUnit0001
 }
 #endif
