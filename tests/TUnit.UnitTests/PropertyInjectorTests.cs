@@ -1673,6 +1673,107 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Rejected_Container_Descendant_Outlives_Its_Nested_Receiver(bool captured)
+    {
+        var child = new CleanupNode();
+        var root = new CleanupNode { Next = child, OnDispose = child.Dispose };
+        var host = new DescendantHost();
+        host.Receiver.Source = child;
+        var context = CreateContext<PropertyInjectorTests>();
+        context.TestDetails.TestMethodArguments = [root, host];
+        var scopes = context.InternalEvents.GetOrCreateDataRowScopes();
+        var owner = scopes.Register(root);
+        scopes.RegisterObject(owner, root);
+        if (captured) scopes.CaptureOwnership();
+        await Assert.That(owner.Owns(child)).IsEqualTo(captured);
+
+        ObjectLifecycleService? service = null;
+        var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => service!), "session"));
+        service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), new(new(), GlobalContext.Current.Disposer));
+        var previous = TestContext.Current;
+        try
+        {
+            var failure = await Assert.That(() => new TestArgumentRegistrationService(service).RegisterTestArgumentsAsync(context).AsTask()).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Setter failed");
+            await Assert.That(owner.Owns(child)).IsTrue();
+        }
+        finally
+        {
+            TestContext.Current = previous;
+            await service.CleanupTestAsync(context);
+            await scopes.CompleteAsync();
+        }
+        await Assert.That((root.DisposeCount, child.DisposeCount, host.Receiver.ChildWasAlive)).IsEqualTo((1, 1, true));
+    }
+
+    public sealed class DescendantHost
+    {
+        [ClassDataSource<DescendantReceiver>] public DescendantReceiver Receiver { get; set; } = new();
+    }
+
+    public class DescendantBase
+    {
+        public CleanupNode Source = null!;
+        public CleanupNode Provide() => Source;
+        [MethodDataSource(nameof(Provide))] public virtual CleanupNode? Child { get; set; }
+    }
+
+    public sealed class DescendantReceiver : DescendantBase, IDisposable
+    {
+        public bool ChildWasAlive;
+        public override CleanupNode? Child
+        {
+            [Obsolete("Retired", true)] get => throw new InvalidOperationException();
+            set
+            {
+                base.Child = value;
+                throw new InvalidOperationException("Setter failed");
+            }
+        }
+        public void Dispose() => ChildWasAlive = base.Child?.DisposeCount == 0;
+    }
+
+    [Test]
+    public async Task Displaced_Container_Descendant_Uses_Only_Owners_In_The_Cloned_Row()
+    {
+        var child = new CleanupNode();
+        var root = new CleanupNode { Next = child, OnDispose = child.Dispose };
+        var alive = false;
+        var receiver = new CleanupNode { OnDispose = () => alive = child.DisposeCount == 0 };
+        var parent = new CleanupNode { Next = receiver, OnDispose = receiver.Dispose };
+        var unrelated = new CleanupNode();
+        var events = new TestContextEvents();
+        var scopes = events.GetOrCreateDataRowScopes();
+        scopes.RegisterObject(scopes.Register(root), root);
+        scopes.RegisterObject(scopes.Register(parent), parent);
+        scopes.RegisterObject(scopes.Register(unrelated), unrelated);
+        scopes.CaptureOwnership();
+        var foreign = new DataRowScopeCollection();
+        var other = new CleanupNode { Next = child };
+        foreign.RegisterObject(foreign.Register(other), other);
+        foreign.CaptureOwnership();
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => { });
+        Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, receiver, child, events);
+        Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, receiver, null, events);
+
+        var clone = scopes.Clone();
+        var reads = other.Reads;
+        await clone.ReleaseAsync(root);
+        await clone.ReleaseAsync(unrelated);
+        var early = (root.DisposeCount, parent.DisposeCount, unrelated.DisposeCount);
+        await clone.CompleteAsync();
+        await scopes.CompleteAsync();
+        var untouched = (other.DisposeCount, other.Reads);
+        await foreign.CompleteAsync();
+
+        await Assert.That(early).IsEqualTo((0, 0, 1));
+        await Assert.That(untouched).IsEqualTo((0, reads));
+        await Assert.That((receiver.DisposeCount, child.DisposeCount, alive)).IsEqualTo((1, 1, true));
+    }
+
+    [Test]
     public async Task A_Late_Service_Of_A_Displaced_Root_Is_Read_Once_When_Its_Scope_Is_Also_Deferred()
     {
         var service = new CleanupNode();

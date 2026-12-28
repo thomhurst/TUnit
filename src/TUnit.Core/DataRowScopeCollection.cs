@@ -14,9 +14,10 @@ internal sealed class DataRowScopeCollection
     private readonly List<ScopeOwner> _owners = [];
     private readonly Dictionary<object, List<ScopeOwner>> _objects = new(Helpers.ReferenceEqualityComparer<object>.Instance);
     private HashSet<ScopeOwner>? _deferredPropertyCleanup;
-    private HashSet<ScopeOwner>? _pendingPropertyScopes;
+    private List<PropertyCleanup>? _pendingPropertyCleanup;
     private int _preparingRoots;
     private List<(ScopeOwner Parent, ScopeOwner Dependency)>? _propertyCleanupEdges;
+    private readonly record struct PropertyCleanup(object Instance, object[] Children, ScopeOwner[] Parents, ScopeOwner[] Dependencies, bool IsReceiver);
 
     internal ScopeOwner Register(object? scope)
     {
@@ -33,16 +34,15 @@ internal sealed class DataRowScopeCollection
         var owner = cleanup == null ? null : new ScopeOwner(cleanup);
         lock (_lock)
         {
-            // Reuse a DI parent's existing row scopes. Never acquire a second disposal
-            // reference or bring a foreign row's scope into this cleanup.
+            // Snapshot direct edges in child-first registration order. A later
+            // cleanup lease must not turn a back-edge into a second disposal path.
             _objects.TryGetValue(instance, out var existing);
-            if (owner == null && existing == null && (!isReceiver || instance is not IDisposable and not IAsyncDisposable)) return;
-            List<ScopeOwner> parents = owner == null ? existing ?? [] : [owner];
+            ScopeOwner[] parents = owner == null ? existing?.ToArray() ?? [] : [owner];
             var dependencies = new HashSet<ScopeOwner>();
             if (owner != null)
             {
                 _owners.Add(owner);
-                if (existing == null) _objects.Add(instance, parents);
+                if (existing == null) _objects.Add(instance, [owner]);
                 else
                 {
                     dependencies.UnionWith(existing);
@@ -51,17 +51,43 @@ internal sealed class DataRowScopeCollection
             }
             foreach (var child in children)
                 if (_objects.TryGetValue(child, out var owners)) dependencies.UnionWith(owners);
+            if (children.Count > 0 || dependencies.Count > 0)
+                (_pendingPropertyCleanup ??= []).Add(new(instance, children.ToArray(), parents, dependencies.ToArray(), isReceiver));
+        }
+    }
+
+    // Failed registration tracks its arguments after the setter throws. Resolve
+    // ownership here, once the row's scopes have captured their initializer graphs.
+    private HashSet<ScopeOwner> ResolvePropertyScopes(List<PropertyCleanup> assignments)
+    {
+        var pending = new HashSet<ScopeOwner>();
+        foreach (var assignment in assignments)
+        {
+            var parents = new HashSet<ScopeOwner>(assignment.Parents);
+            AddCapturedOwners(assignment.Instance, parents);
+            if (parents.Count == 0 && (!assignment.IsReceiver || assignment.Instance is not IDisposable and not IAsyncDisposable)) continue;
+            var dependencies = new HashSet<ScopeOwner>(assignment.Dependencies);
+            foreach (var child in assignment.Children)
+                AddCapturedOwners(child, dependencies);
             dependencies.ExceptWith(parents);
-            if (dependencies.Count == 0) return;
             foreach (var dependency in dependencies)
                 if ((_deferredPropertyCleanup ??= []).Add(dependency))
-                    (_pendingPropertyScopes ??= []).Add(dependency);
+                    pending.Add(dependency);
 
             // Different roots of a shared scope can supply different edges. Moving the
             // scope on each registration can undo an earlier consumer's ordering.
             foreach (var parent in parents)
                 foreach (var dependency in dependencies)
                     (_propertyCleanupEdges ??= []).Add((parent, dependency));
+        }
+        assignments.Clear();
+        return pending;
+
+        void AddCapturedOwners(object value, HashSet<ScopeOwner> owners)
+        {
+            // Descendants are not release keys. Only use owners already in this row.
+            foreach (var owner in ExternalObjectOwnership.FindOwners(value))
+                if (_owners.Contains(owner)) owners.Add(owner);
         }
     }
 
@@ -106,14 +132,14 @@ internal sealed class DataRowScopeCollection
         // Snapshot the source before locking the destination to avoid lock-order inversions.
         ScopeOwner[] owners;
         ScopeOwner[]? deferred;
-        ScopeOwner[]? pending;
+        PropertyCleanup[]? pending;
         (ScopeOwner Parent, ScopeOwner Dependency)[]? edges;
         KeyValuePair<object, ScopeOwner[]>[] objects;
         lock (scopes._lock)
         {
             owners = scopes._owners.ToArray();
             deferred = scopes._deferredPropertyCleanup?.ToArray();
-            pending = scopes._pendingPropertyScopes?.ToArray();
+            pending = scopes._pendingPropertyCleanup?.ToArray();
             edges = scopes._propertyCleanupEdges?.ToArray();
             objects = scopes._objects.Select(pair =>
                 new KeyValuePair<object, ScopeOwner[]>(pair.Key, pair.Value.ToArray())).ToArray();
@@ -124,7 +150,7 @@ internal sealed class DataRowScopeCollection
         {
             _owners.AddRange(owners);
             if (deferred != null) (_deferredPropertyCleanup ??= []).UnionWith(deferred);
-            if (pending != null) (_pendingPropertyScopes ??= []).UnionWith(pending);
+            if (pending != null) (_pendingPropertyCleanup ??= []).AddRange(pending);
             if (edges != null) (_propertyCleanupEdges ??= []).AddRange(edges);
             foreach (var pair in objects)
             {
@@ -153,12 +179,12 @@ internal sealed class DataRowScopeCollection
             var captured = new Dictionary<object, List<object>>(Helpers.ReferenceEqualityComparer<object>.Instance);
             while (true)
             {
-                ScopeOwner[] pending;
+                HashSet<ScopeOwner> pending;
                 lock (_lock)
                 {
-                    if (_pendingPropertyScopes is not { Count: > 0 }) return true;
-                    pending = _pendingPropertyScopes.ToArray();
-                    _pendingPropertyScopes.Clear();
+                    if (_pendingPropertyCleanup is not { Count: > 0 }) return true;
+                    pending = ResolvePropertyScopes(_pendingPropertyCleanup);
+                    if (pending.Count == 0) return true;
                 }
                 // A clone may already have completed a shared owner.
                 var roots = pending.Where(owner => !owner.IsDisposed).SelectMany(owner => owner.GetRoots());
@@ -178,7 +204,7 @@ internal sealed class DataRowScopeCollection
             lock (_lock)
             {
                 _preparingRoots = 0;
-                _pendingPropertyScopes = null;
+                _pendingPropertyCleanup = null;
                 Monitor.PulseAll(_lock);
             }
         }
@@ -186,7 +212,7 @@ internal sealed class DataRowScopeCollection
 
     internal ValueTask<List<Exception>?> ReleaseAsync(object instance, List<Exception>? exceptions = null)
     {
-        if (_pendingPropertyScopes != null && !PrepareDeferredRoots()) return new ValueTask<List<Exception>?>(exceptions);
+        if (_pendingPropertyCleanup != null && !PrepareDeferredRoots()) return new ValueTask<List<Exception>?>(exceptions);
         ScopeOwner[] owners;
         lock (_lock)
         {
@@ -199,7 +225,7 @@ internal sealed class DataRowScopeCollection
 
     internal ValueTask<List<Exception>?> CompleteAsync(List<Exception>? exceptions = null)
     {
-        if (_pendingPropertyScopes != null && !PrepareDeferredRoots()) return new ValueTask<List<Exception>?>(exceptions);
+        if (_pendingPropertyCleanup != null && !PrepareDeferredRoots()) return new ValueTask<List<Exception>?>(exceptions);
         ScopeOwner[] owners;
         lock (_lock)
             owners = GetCompletionOrder();
