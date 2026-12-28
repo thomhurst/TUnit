@@ -236,7 +236,7 @@ public class InfrastructureGenerator : IIncrementalGenerator
 
                     // A by-name Assembly.Load keeps nothing under trimming/AOT — trimming annotations
                     // describe types, not assemblies — so each hook member is declared to the trimmer
-                    // as an assembly-level [DynamicDependency] instead. Rooting the hook keeps its
+                    // as a [DynamicDependency] on the generated loader instead. Rooting the hook keeps its
                     // assembly (and with it the module initializer that registers the remaining hooks).
                     foreach (var root in FindHookRoots(assembly))
                     {
@@ -744,9 +744,8 @@ public class InfrastructureGenerator : IIncrementalGenerator
                     sourceBuilder.Unindent();
                     sourceBuilder.AppendLine("}");
                     sourceBuilder.AppendLine("catch { /* TUnit.Core not available - skip logging */ }");
-                    // Best-effort by-name load: a link-time trimmer has no way to keep a whole assembly
-                    // that no accessible symbol anchors, so a trimmed deployment may lose it; the catch
-                    // below surfaces the failure as a trace diagnostic instead of a silent skip (#7968).
+                    // The [DynamicDependency] roots on the loader keep the assembly under trimming. If it is
+                    // missing anyway, the catch below reports that as a trace diagnostic (#7968).
                     sourceBuilder.AppendLine($"LoadAndInitialize(\"{assemblyName.Replace("\"", "\\\"")}\");");
                     sourceBuilder.Unindent();
                     sourceBuilder.AppendLine("}");

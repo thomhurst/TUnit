@@ -26,8 +26,8 @@ public sealed class AssemblyInfoModel : IEquatable<AssemblyInfoModel>
     public required EquatableArray<string> AssembliesToInitialize { get; init; }
 
     /// <summary>
-    /// Linker roots for the anchor-less assemblies: hook members declared through assembly-level
-    /// [DynamicDependency] attributes, so a trimmer keeps each assembly even though no accessible
+    /// Linker roots for the anchor-less assemblies: hook members declared through
+    /// [DynamicDependency] attributes on the generated loader, so a trimmer keeps each assembly even though no accessible
     /// symbol in the consumer references it.
     /// </summary>
     public required EquatableArray<AssemblyHookRootModel> AnchorlessRoots { get; init; }

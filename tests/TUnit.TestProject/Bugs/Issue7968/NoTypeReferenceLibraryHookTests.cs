@@ -8,9 +8,9 @@ namespace TUnit.TestProject.Bugs.Issue7968;
 /// Companion to <see cref="InternalOnlyLibraryHookTests"/> for https://github.com/thomhurst/TUnit/issues/7968:
 /// the test project references this hook library without ever using one of its types in code, so besides the
 /// absence of a typeof() anchor there is no compile-time type reference to keep the library alive under
-/// trimming either. Source-gen mode must initialize it by name through the
-/// [DynamicallyAccessedMembers]-annotated generated loader, and reflection mode must find it by walking
-/// assembly references. The flags are read via reflection to keep the consumer free of type references.
+/// trimming either. Source-gen mode must initialize it by name through the generated loader, whose
+/// [DynamicDependency] attributes root its hooks, and reflection mode must find it by probing the
+/// application directory. The flags are read via reflection to keep the consumer free of type references.
 /// Only the [Before(TestSession)] flag is asserted — a session-level [After] hook runs after every test,
 /// so no test can observe it.
 /// </summary>
