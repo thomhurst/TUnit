@@ -13,6 +13,7 @@ internal sealed class DataRowScopeCollection
     private readonly List<ScopeOwner> _owners = [];
     private readonly Dictionary<object, List<ScopeOwner>> _objects = new(Helpers.ReferenceEqualityComparer<object>.Instance);
     private HashSet<ScopeOwner>? _deferredPropertyCleanup;
+    private List<(ScopeOwner Parent, ScopeOwner Dependency)>? _propertyCleanupEdges;
 
     internal ScopeOwner Register(object? scope)
     {
@@ -41,7 +42,11 @@ internal sealed class DataRowScopeCollection
 
             if (owner != null) _owners.Add(owner);
             dependencies.ExceptWith(parents);
-            MoveBeforeDependencies(_owners);
+            // Different roots of a shared scope can supply different edges. Moving the
+            // scope on each registration can undo an earlier consumer's ordering.
+            foreach (var parent in parents)
+                foreach (var dependency in dependencies)
+                    (_propertyCleanupEdges ??= []).Add((parent, dependency));
             if (owner == null)
             {
                 // A receiver or independently scoped parent has its own release point.
@@ -49,7 +54,11 @@ internal sealed class DataRowScopeCollection
                 if (dependencies.Count != 0) (_deferredPropertyCleanup ??= []).UnionWith(dependencies);
                 return;
             }
-            foreach (var registered in _objects.Values) MoveBeforeDependencies(registered);
+            foreach (var registered in _objects.Values)
+            {
+                var before = registered.FindIndex(dependencies.Contains);
+                if (before >= 0) registered.Insert(before, owner);
+            }
             if (existing == null) _objects.Add(instance, [owner]);
 
             // A shared child's release list can already include another parent.
@@ -59,19 +68,6 @@ internal sealed class DataRowScopeCollection
                 if (!_objects.TryGetValue(value, out var owners)) return;
                 foreach (var scope in owners)
                     if (scope.ReleasesDirectly(value)) dependencies.Add(scope);
-            }
-
-            void MoveBeforeDependencies(List<ScopeOwner> registered)
-            {
-                var before = registered.FindIndex(dependencies.Contains);
-                if (before < 0) return;
-                foreach (var parent in parents)
-                {
-                    var current = registered.IndexOf(parent);
-                    if (current >= 0 && current < before) continue;
-                    if (current >= 0) registered.RemoveAt(current);
-                    registered.Insert(before++, parent);
-                }
             }
         }
     }
@@ -117,11 +113,13 @@ internal sealed class DataRowScopeCollection
         // Snapshot the source before locking the destination to avoid lock-order inversions.
         ScopeOwner[] owners;
         ScopeOwner[]? deferred;
+        (ScopeOwner Parent, ScopeOwner Dependency)[]? edges;
         KeyValuePair<object, ScopeOwner[]>[] objects;
         lock (scopes._lock)
         {
             owners = scopes._owners.ToArray();
             deferred = scopes._deferredPropertyCleanup?.ToArray();
+            edges = scopes._propertyCleanupEdges?.ToArray();
             objects = scopes._objects.Select(pair =>
                 new KeyValuePair<object, ScopeOwner[]>(pair.Key, pair.Value.ToArray())).ToArray();
         }
@@ -131,6 +129,7 @@ internal sealed class DataRowScopeCollection
         {
             _owners.AddRange(owners);
             if (deferred != null) (_deferredPropertyCleanup ??= []).UnionWith(deferred);
+            if (edges != null) (_propertyCleanupEdges ??= []).AddRange(edges);
             foreach (var pair in objects)
             {
                 if (!_objects.TryGetValue(pair.Key, out var registered))
@@ -165,8 +164,39 @@ internal sealed class DataRowScopeCollection
     {
         ScopeOwner[] owners;
         lock (_lock)
-            owners = _owners.ToArray();
+            owners = GetCompletionOrder();
         return DisposeAsync(owners, exceptions);
+    }
+
+    private ScopeOwner[] GetCompletionOrder()
+    {
+        var owners = _owners.ToArray();
+        if (_propertyCleanupEdges == null) return owners;
+
+        // A consumer reaches more scopes than its dependency unless they share
+        // a cycle. Keep registration order for ties and leave unrelated scopes
+        // in their original positions.
+        var dependencies = _propertyCleanupEdges.ToLookup(edge => edge.Parent, edge => edge.Dependency);
+        var affected = new HashSet<ScopeOwner>(_propertyCleanupEdges.Select(edge => edge.Dependency));
+        affected.UnionWith(dependencies.Select(group => group.Key));
+        var pending = new Stack<ScopeOwner>();
+        var reached = new HashSet<ScopeOwner>();
+        var ordered = owners.Where(affected.Contains).OrderByDescending(CountReachable).ToArray();
+        var next = 0;
+        for (var i = 0; i < owners.Length; i++)
+            if (affected.Contains(owners[i])) owners[i] = ordered[next++];
+        return owners;
+
+        int CountReachable(ScopeOwner owner)
+        {
+            reached.Clear();
+            reached.Add(owner);
+            pending.Push(owner);
+            while (pending.Count > 0)
+                foreach (var dependency in dependencies[pending.Pop()])
+                    if (reached.Add(dependency)) pending.Push(dependency);
+            return reached.Count;
+        }
     }
 
     private static async ValueTask<List<Exception>?> DisposeAsync(ScopeOwner[] owners, List<Exception>? exceptions)

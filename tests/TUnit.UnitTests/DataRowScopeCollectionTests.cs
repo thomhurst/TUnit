@@ -56,6 +56,25 @@ public class DataRowScopeCollectionTests
         await Assert.That((consumer.DisposeCount, service.DisposeCount)).IsEqualTo((1, 1));
     }
 
+    [Test]
+    public async Task CyclicScopeDependenciesCloseBeforeTheirExternalService()
+    {
+        var scopes = new DataRowScopeCollection();
+        var service = new Scope();
+        var first = new ConsumerScope(service);
+        var second = new ConsumerScope(service);
+        scopes.RegisterObject(scopes.Register(service), service);
+        scopes.RegisterObject(scopes.Register(first), first);
+        scopes.RegisterObject(scopes.Register(second), second);
+        scopes.RegisterPropertyCleanup(null, first, [second, service]);
+        scopes.RegisterPropertyCleanup(null, second, [first]);
+
+        await scopes.Clone().CompleteAsync();
+        await scopes.CompleteAsync();
+        await Assert.That((first.ServiceWasAlive, second.ServiceWasAlive)).IsEqualTo((true, true));
+        await Assert.That((first.DisposeCount, second.DisposeCount, service.DisposeCount)).IsEqualTo((1, 1, 1));
+    }
+
     private sealed class ConsumerScope(Scope service) : IDisposable
     {
         public int DisposeCount;

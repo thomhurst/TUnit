@@ -1127,6 +1127,41 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Failed_Assignments_Preserve_Both_Dependencies_Of_A_Shared_Scope(bool reverse, bool clone)
+    {
+        // A uses D and B uses C. The scope owning A and C must close after B but before D.
+        var d = new GraphDependency();
+        var c = new GraphDependency();
+        var a = new GraphChild { Injected = d, Service = d };
+        var b = new GraphChild { Injected = c, Service = c };
+        var events = new TestContextEvents();
+        var scopes = events.GetOrCreateDataRowScopes();
+        var disposedBeforeUnrelatedScope = -1;
+        scopes.Register(new CleanupNode { OnDispose = () => disposedBeforeUnrelatedScope = a.DisposeCount + b.DisposeCount });
+        scopes.RegisterObject(scopes.Register(d), d);
+        var shared = scopes.Register(new SharedGraphScope(a, c));
+        scopes.RegisterObject(shared, a);
+        scopes.RegisterObject(shared, c);
+        scopes.RegisterObject(scopes.Register(b), b);
+
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
+        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), reverse ? a : b, events)).Throws<InvalidOperationException>();
+        if (clone) events.DataRowScopes = scopes.Clone();
+        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), reverse ? b : a, events)).Throws<InvalidOperationException>();
+
+        await events.DataRowScopes!.ReleaseAsync(c);
+        await events.DataRowScopes.CompleteAsync();
+        await scopes.CompleteAsync();
+        await Assert.That(disposedBeforeUnrelatedScope).IsEqualTo(0);
+        await a.AssertDisposedAsync();
+        await b.AssertDisposedAsync();
+    }
+
+    [Test]
     public async Task Releasing_A_Shallow_Alias_First_Disposes_The_Parent_Of_The_Deeper_Dependency()
     {
         var parent = new GraphChild { Injected = new(), Service = new() };
