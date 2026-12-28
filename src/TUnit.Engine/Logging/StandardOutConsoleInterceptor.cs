@@ -20,12 +20,7 @@ internal class StandardOutConsoleInterceptor : OptimizedConsoleInterceptor
 
     static StandardOutConsoleInterceptor()
     {
-        // Synchronized here, not by each consumer: the wrapper only locks writes made through
-        // itself, and overlapping sessions share this writer between sinks and reporters.
-        DefaultOut = TextWriter.Synchronized(new StreamWriter(Console.OpenStandardOutput())
-        {
-            AutoFlush = true
-        });
+        DefaultOut = new ConsoleStreamWriter(Console.OpenStandardOutput());
     }
 
     public void Initialize()

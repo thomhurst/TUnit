@@ -18,11 +18,7 @@ internal class StandardErrorConsoleInterceptor : OptimizedConsoleInterceptor
 
     static StandardErrorConsoleInterceptor()
     {
-        // Synchronized for the same reason as StandardOutConsoleInterceptor.DefaultOut.
-        DefaultError = TextWriter.Synchronized(new StreamWriter(Console.OpenStandardError())
-        {
-            AutoFlush = true
-        });
+        DefaultError = new ConsoleStreamWriter(Console.OpenStandardError());
     }
 
     public void Initialize()
