@@ -7,6 +7,60 @@ namespace TUnit.Core.SourceGenerator.Tests;
 public class InjectedProviderRootingTests
 {
     [Test]
+    public async Task RuntimeMethodSourceWrappersKeepCandidateProvidersOnlyOnTheirFixtureHierarchy()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class RowsAttribute : MethodDataSourceAttribute
+            {
+                public RowsAttribute() : base("Rows") { }
+            }
+            public class ForwardAttribute(string name) : MethodDataSourceAttribute(name);
+            public class ExplicitAttribute() : MethodDataSourceAttribute<Base>("Rows");
+            public class Base
+            {
+                [Rows] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Middle : Base { protected new static int Rows() => 2; }
+            public class Derived : Middle
+            {
+                private new static int Rows => 3;
+                private void Helper() { }
+                [Test] public void Verify() { }
+            }
+            public class Fixture : Base { private new static int Rows = 4; }
+            public class Known
+            {
+                [Forward(nameof(Rows))] public int Value { get; set; }
+                [Arguments(9)] public int Constant { get; set; }
+                [Explicit] public int Other { get; set; }
+                public static int Rows => 5;
+            }
+            public class Control : Known
+            {
+                [ClassDataSource<Fixture>] public Fixture Injected { get; set; }
+                private new static int Rows => 6;
+                private static int Unrelated => 7;
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(source)],
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", typeof(global::Derived))");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Middle\", \"Consumer\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Fixture\", \"Consumer\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", typeof(global::Control))");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Helper\"");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Unrelated\"");
+    }
+
+    [Test]
     public async Task NonTestFixturesKeepInheritedProvidersAcrossClassMethodAndCustomSources()
     {
         const string source = """

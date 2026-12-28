@@ -5372,23 +5372,38 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
                 foreach (var attribute in property.GetAttributes())
                 {
-                    if (attribute.AttributeClass is not { IsGenericType: false } ||
-                        !DataSourceAttributeHelper.CanReadMethodSourceArguments(attribute) ||
-                        attribute.ConstructorArguments is not [{ Kind: TypedConstantKind.Primitive, Value: string name }])
+                    if (attribute.AttributeClass is not { } source || !DataSourceAttributeHelper.IsMethodSource(source))
                         continue;
+
+                    string? name = null;
+                    if (DataSourceAttributeHelper.CanReadMethodSourceArguments(attribute))
+                    {
+                        if (source.IsGenericType || attribute.ConstructorArguments is not [{ Kind: TypedConstantKind.Primitive, Value: string provider }])
+                            continue;
+                        name = provider;
+                    }
+                    else if (source.GetBaseTypes().Any(t => t.IsGenericType && DataSourceAttributeHelper.IsBuiltIn(t, "MethodDataSourceAttribute")))
+                        continue; // MethodDataSource<T> always specifies a provider type.
 
                     for (var type = fixture; type != null && !SymbolEqualityComparer.Default.Equals(type, owner); type = type.BaseType)
                     {
-                        if (!type.GetMembers(name).Any(m => m is IFieldSymbol || m is IMethodSymbol && !testFixture ||
-                            m is IMethodSymbol or IPropertySymbol && m.DeclaredAccessibility != Accessibility.Public))
-                            continue;
+                        // A runtime wrapper can choose the name in its constructor. Keep only possible
+                        // providers between the concrete fixture and the property's declaration.
+                        var candidates = name != null ? type.GetMembers(name) : type.GetMembers().Where(m => !m.IsImplicitlyDeclared &&
+                            m is IFieldSymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary, ReturnsVoid: false } or IPropertySymbol { IsIndexer: false, GetMethod: not null });
+                        foreach (var candidate in candidates)
+                        {
+                            if (!(candidate is IFieldSymbol || candidate is IMethodSymbol && !testFixture ||
+                                candidate is IMethodSymbol or IPropertySymbol && candidate.DeclaredAccessibility != Accessibility.Public))
+                                continue;
 
-                        // An intermediate base can require an extern alias. DynamicDependency accepts
-                        // its documentation ID without the T: prefix, including nested generic types.
-                        var target = (!testFixture || !SymbolEqualityComparer.Default.Equals(type, fixture)) && type.OriginalDefinition.GetDocumentationCommentId() is { } typeId
-                            ? $"{SymbolDisplay.FormatLiteral(typeId.Substring(2), quote: true)}, {SymbolDisplay.FormatLiteral(type.ContainingAssembly.Name, quote: true)}"
-                            : $"typeof({type.GloballyQualified()})";
-                        yield return $"[global::System.Diagnostics.CodeAnalysis.DynamicDependency({SymbolDisplay.FormatLiteral(name, quote: true)}, {target})]";
+                            // An intermediate base can require an extern alias. DynamicDependency accepts
+                            // its documentation ID without the T: prefix, including nested generic types.
+                            var target = (!testFixture || !SymbolEqualityComparer.Default.Equals(type, fixture)) && type.OriginalDefinition.GetDocumentationCommentId() is { } typeId
+                                ? $"{SymbolDisplay.FormatLiteral(typeId.Substring(2), quote: true)}, {SymbolDisplay.FormatLiteral(type.ContainingAssembly.Name, quote: true)}"
+                                : $"typeof({type.GloballyQualified()})";
+                            yield return $"[global::System.Diagnostics.CodeAnalysis.DynamicDependency({SymbolDisplay.FormatLiteral(candidate.Name, quote: true)}, {target})]";
+                        }
                     }
                 }
             }
