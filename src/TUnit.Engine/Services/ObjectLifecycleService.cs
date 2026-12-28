@@ -268,6 +268,8 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         {
             foreach (var metadata in plan.SourceGeneratedProperties)
             {
+                // The session assigned it. The test only borrows the value, for its event receivers.
+                if (metadata.StaticDeclaringType != null) continue;
                 var cacheKey = PropertyCacheKeyGenerator.GetCacheKey(metadata);
 
                 if (cachedProperties.TryGetValue(cacheKey, out var cachedValue) && cachedValue != null)
@@ -282,6 +284,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         {
             foreach (var injection in plan.ReflectionProperties)
             {
+                if (injection.StaticDeclaringType != null) continue;
                 var property = injection.Property;
                 var cacheKey = PropertyCacheKeyGenerator.GetCacheKey(property);
 
@@ -593,6 +596,15 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             // Regular IAsyncInitializer objects will be initialized during execution via InitializeTrackedObjectsAsync.
             return obj;
         }
+
+        // Only injected properties can lead back to an object that is still being prepared.
+        InitializationChain.Wait wait = default;
+        if (PropertyInjectionCache.HasInjectableProperties(obj.GetType()) && !InitializationChain.TryEnter(obj, out wait))
+        {
+            return obj;
+        }
+
+        using var _ = wait;
 
         // Slow path: need to initialize
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

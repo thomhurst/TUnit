@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using TUnit.Core.Enums;
 
 namespace TUnit.Core;
 
@@ -128,6 +127,33 @@ public static class StaticPropertyReflectionInitializer
     }
 
     /// <summary>
+    /// Finds the static properties with a data source on the exported types of the loaded test assemblies.
+    /// </summary>
+    internal static IEnumerable<PropertyInfo> GetExportedStaticProperties(Action<Assembly, Exception> onScanFailed)
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            PropertyInfo[] properties;
+            try
+            {
+                if (assembly.IsDynamic || !ShouldScanAssembly(assembly)) continue;
+                properties = assembly.GetExportedTypes()
+                    .Where(t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false })
+                    .SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+                    .Where(p => p.CanWrite && GetFirstDataSourceAttribute(p) != null).ToArray();
+            }
+            catch (Exception ex)
+            {
+                // Some assemblies might not be accessible
+                onScanFailed(assembly, ex);
+                continue;
+            }
+
+            foreach (var property in properties) yield return property;
+        }
+    }
+
+    /// <summary>
     /// Initializes static properties with data sources for all loaded types
     /// </summary>
     [RequiresUnreferencedCode("Data source initialization may require dynamic code generation")]
@@ -222,17 +248,9 @@ public static class StaticPropertyReflectionInitializer
     [RequiresUnreferencedCode("Data source initialization may require dynamic code generation")]
     private static async Task InitializeStaticProperty(PropertyInfo property, IDataSourceAttribute dataSourceAttr, TestBuilderContext context)
     {
-        // Create metadata for the data source
-        var metadata = new DataGeneratorMetadata
-        {
-            TestBuilderContext = new TestBuilderContextAccessor(context),
-            MembersToGenerate = [],
-            TestInformation = null!,
-            Type = DataGeneratorType.Property,
-            TestSessionId = string.Empty,
-            TestClassInstance = null,
-            ClassInstanceArguments = null
-        };
+        // Create metadata for the data source, including the member that dependency injection must resolve
+        var metadata = DataGeneratorMetadataCreator.CreateForPropertyInjection(
+            property, property.DeclaringType!, null, dataSourceAttr, string.Empty, events: context.Events);
 
         // Get the first value from the data source
         await foreach (var dataFactory in dataSourceAttr.GetDataRowsAsync(metadata))

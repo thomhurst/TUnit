@@ -151,6 +151,8 @@ internal static class PropertyInjectionPlanBuilder
 internal readonly record struct ReflectedInjection(PropertyInfo Property, PropertyInfo? Readable, Func<IDataSourceAttribute> CreateDataSource)
 {
     internal Func<object, object?>? Getter { get; init; } = Readable == null ? null : PropertyInjectionMetadata.CreateReflectedGetter(Readable);
+
+    internal Type? StaticDeclaringType => (Property.GetMethod ?? Property.SetMethod)?.IsStatic == true ? Property.DeclaringType : null;
 }
 
 /// <summary>

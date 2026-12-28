@@ -158,7 +158,7 @@ internal sealed class PropertyInitializationContext
         ConcurrentDictionary<string, object?> objectBag,
         MethodMetadata? methodMetadata,
         TestContextEvents events,
-        TestContext testContext)
+        TestContext? testContext)
     {
         return new PropertyInitializationContext
         {
@@ -185,7 +185,7 @@ internal sealed class PropertyInitializationContext
         ConcurrentDictionary<string, object?> objectBag,
         MethodMetadata? methodMetadata,
         TestContextEvents events,
-        TestContext testContext)
+        TestContext? testContext)
     {
         return new PropertyInitializationContext
         {
