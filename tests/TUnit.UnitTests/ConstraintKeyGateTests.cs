@@ -136,4 +136,38 @@ public class ConstraintKeyGateTests
 
         await Assert.That(Started(gate.Release(["k"]))).IsEquivalentTo(new[] { "next" });
     }
+
+    // The engine assigns each waiter a unique Sequence under the gate's lock, so no path in
+    // the engine produces two live waiters that share one. The index must not depend on that:
+    // its per-key sets match by comparer, and a comparer that called two waiters equal would
+    // silently drop one from its key's queue and later delete the survivor. The IndexOrder
+    // tiebreak makes the order total, and this is the direct test of it - a shared Sequence
+    // can only be set up against WaitingTestIndex itself.
+    [Test]
+    public async Task TwoWaitersSharingASequence_AreBothIndexed_AndRemovingOneKeepsTheOther()
+    {
+        var index = new WaitingTestIndex();
+        var first = Waiter("first", "k");
+        var second = Waiter("second", "k");
+        first.Sequence = 7;
+        second.Sequence = 7;
+
+        index.Add(first);
+        index.Add(second);
+
+        await Assert.That(index.Count).IsEqualTo(2);
+        await Assert.That(index.HasWaiterFor("k")).IsTrue();
+        await Assert.That(index.EarliestWaiterFor("k")).IsSameReferenceAs(first);
+
+        index.Remove(first);
+
+        await Assert.That(index.Count).IsEqualTo(1);
+        await Assert.That(index.HasWaiterFor("k")).IsTrue();
+        await Assert.That(index.EarliestWaiterFor("k")).IsSameReferenceAs(second);
+
+        index.Remove(second);
+
+        await Assert.That(index.Count).IsEqualTo(0);
+        await Assert.That(index.HasWaiterFor("k")).IsFalse();
+    }
 }
