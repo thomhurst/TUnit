@@ -1013,12 +1013,14 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
 
         // Async Task methods and Task.CompletedTask can use Task<VoidTaskResult> internally.
         // That runtime implementation detail is not a data-source result.
-        if (GetTaskResultType(taskType)?.FullName == "System.Threading.Tasks.VoidTaskResult")
+        var resultType = GetTaskResultType(taskType);
+        if (resultType?.FullName == "System.Threading.Tasks.VoidTaskResult")
         {
             return null;
         }
 
-        if (taskType.IsGenericType)
+        // A class that derives from Task<T> need not be generic itself.
+        if (resultType is not null)
         {
             var resultProperty = taskType.GetProperty("Result");
             return resultProperty?.GetValue(task);

@@ -427,7 +427,8 @@ internal sealed class StaticPropertyHandler
             // A row can hold a task for the value.
             if (source is Task task && context?.PropertyType.IsInstanceOfType(task) == false)
             {
-                await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                // As when a row is awaited, do not abandon the task: its result may need to be released.
+                await task.ConfigureAwait(false);
                 source = MethodDataSourceAttribute.GetTaskResult(task);
             }
             if (source == null) return null;
@@ -437,7 +438,8 @@ internal sealed class StaticPropertyHandler
             var value = CastHelper.CastIfNeeded(context.PropertyType, source);
             if (value == null) return null;
             if (!ReferenceEquals(value, source)) Track(value);
-            context.PropertySetter(null!, value);
+            // Setters that an older generator emitted unbox the instance of a struct. Do not run its constructor.
+            context.PropertySetter(property.DeclaringType.IsValueType ? CreateDefault(property.DeclaringType) : null!, value);
             Volatile.Write(ref _value, value);
             return value;
 
@@ -447,6 +449,14 @@ internal sealed class StaticPropertyHandler
                 _trackedObjects.Add(item);
             }
         }
+
+        [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "No constructor runs.")]
+        private static object CreateDefault(Type type)
+#if NET
+            => RuntimeHelpers.GetUninitializedObject(type);
+#else
+            => System.Runtime.Serialization.FormatterServices.GetUninitializedObject(type);
+#endif
 
         private async ValueTask ReleaseAsync(StaticPropertyHandler handler)
         {

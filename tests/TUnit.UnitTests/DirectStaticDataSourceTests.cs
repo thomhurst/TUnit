@@ -19,21 +19,32 @@ public class DirectStaticDataSourceTests
     [AsyncValueSource]
     public static Task<string>? Unawaited { get; set; }
 
+    [AsyncValueSource(UseSubclass = true)]
+    public static string? AwaitedSubclass { get; set; }
+
+    // Not generic itself, although it has a result.
+    private sealed class TextTask : Task<string>
+    {
+        public TextTask() : base(static () => "subclass") => Start(TaskScheduler.Default);
+    }
+
     [Test]
     public async Task A_Task_In_A_Row_Is_Awaited_Unless_The_Property_Is_A_Task()
     {
         await Assert.That(Awaited).IsEqualTo("async");
         await Assert.That(await Unawaited!).IsEqualTo("async");
+        await Assert.That(AwaitedSubclass).IsEqualTo("subclass");
     }
 
     public sealed class AsyncValueSourceAttribute : Attribute, IDataSourceAttribute
     {
+        public bool UseSubclass { get; set; }
         public bool SkipIfEmpty { get; set; }
         public bool DeferEnumeration { get; set; }
 
         public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata metadata)
         {
-            yield return static () => Task.FromResult<object?[]?>([CreateAsync()]);
+            yield return () => Task.FromResult<object?[]?>([UseSubclass ? new TextTask() : CreateAsync()]);
             await Task.CompletedTask;
         }
 

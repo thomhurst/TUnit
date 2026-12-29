@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using TUnit.Core.Discovery;
 using TUnit.Core.Interfaces;
+using TUnit.Core.Interfaces.SourceGenerator;
 using TUnit.Core.Tracking;
 using TUnit.Engine.Services;
 
@@ -163,6 +164,17 @@ public class StaticPropertySessionOwnershipTests
         await session.InjectAsync(new ThrowingStruct(1));
 
         await Assert.That(ThrowingStruct.Shared).IsEqualTo("value");
+        await session.EndAsync();
+    }
+
+    [Test]
+    public async Task A_Struct_Setter_From_An_Older_Generator_Still_Works()
+    {
+        PropertySourceRegistry.Register(typeof(LegacyStruct), new LegacyStructSource());
+        var session = new Session();
+        await session.InjectAsync(new LegacyStruct(1));
+
+        await Assert.That(LegacyStruct.Shared).IsEqualTo("value");
         await session.EndAsync();
     }
 
@@ -413,6 +425,38 @@ public class StaticPropertySessionOwnershipTests
             {
                 resource.IsOpen = false;
             }
+        }
+    }
+
+    // Private, so that no source is generated for it.
+    private readonly struct LegacyStruct
+    {
+        public LegacyStruct() => throw new NotSupportedException();
+        public LegacyStruct(int value) => Value = value;
+
+        public int Value { get; }
+
+        [Arguments("value")]
+        public static string? Shared { get; set; }
+    }
+
+    private sealed class LegacyStructSource : IPropertySource
+    {
+        public Type Type => typeof(LegacyStruct);
+        public bool ShouldInitialize => true;
+
+        public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata()
+        {
+            yield return new PropertyInjectionMetadata
+            {
+                ContainingType = typeof(LegacyStruct), PropertyName = nameof(LegacyStruct.Shared), PropertyType = typeof(string),
+                CreateDataSource = static () => new ArgumentsAttribute("value"),
+                SetProperty = static (instance, value) =>
+                {
+                    _ = (LegacyStruct) instance;
+                    LegacyStruct.Shared = (string?) value;
+                }
+            };
         }
     }
 
