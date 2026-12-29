@@ -16,8 +16,8 @@ internal sealed class PropertyInjectionSource_dc251b93 : IPropertySource
     public bool ShouldInitialize => true;
 
 #if NET8_0_OR_GREATER
-    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Db>k__BackingField")]
-    private static extern ref global::Core.Api.Tests.InMemoryDatabase GetDbBackingField(global::Core.Api.Tests.Tests instance);
+    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_Db")]
+    private static extern void SetDb(global::Core.Api.Tests.Tests instance, global::Core.Api.Tests.InMemoryDatabase value);
 #endif
 
     public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata()
@@ -38,11 +38,9 @@ internal sealed class PropertyInjectionSource_dc251b93 : IPropertySource
             {
                 var typedInstance = (global::Core.Api.Tests.Tests)instance;
 #if NET8_0_OR_GREATER
-                GetDbBackingField(typedInstance) = (global::Core.Api.Tests.InMemoryDatabase)value;
+                SetDb(typedInstance, (global::Core.Api.Tests.InMemoryDatabase)value);
 #else
-                var backingField = typeof(global::Core.Api.Tests.Tests).GetField("<Db>k__BackingField",
-                    global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.NonPublic);
-                backingField.SetValue(typedInstance, value);
+                typeof(global::Core.Api.Tests.Tests).GetProperty("Db", global::System.Reflection.BindingFlags.DeclaredOnly | global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic, null, null, global::System.Type.EmptyTypes, null).SetValue(instance, value);
 #endif
             }
         };
@@ -116,11 +114,9 @@ internal sealed class PropertyInjectionSource_Generic_f3d9d05d : IPropertySource
             {
                 var typedInstance = (global::Core.Api.Tests.GenericFixtureBase<global::Core.Api.Tests.Tests>)instance;
 #if NET9_0_OR_GREATER
-                Core_Api_Tests_GenericFixtureBase_Core_Api_Tests_Tests__Database_GenericAccessor<global::Core.Api.Tests.Tests>.GetBackingField(typedInstance) = (global::Core.Api.Tests.InMemoryDatabase)value;
+                Core_Api_Tests_GenericFixtureBase_Core_Api_Tests_Tests__Database_GenericAccessor<global::Core.Api.Tests.Tests>.Set(typedInstance, (global::Core.Api.Tests.InMemoryDatabase)value);
 #else
-                var backingField = typeof(global::Core.Api.Tests.GenericFixtureBase<global::Core.Api.Tests.Tests>).GetField("<Database>k__BackingField",
-                    global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.NonPublic);
-                backingField.SetValue(typedInstance, value);
+                typeof(global::Core.Api.Tests.GenericFixtureBase<global::Core.Api.Tests.Tests>).GetProperty("Database", global::System.Reflection.BindingFlags.DeclaredOnly | global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic, null, null, global::System.Type.EmptyTypes, null).SetValue(instance, value);
 #endif
             }
         };
@@ -131,8 +127,8 @@ internal sealed class PropertyInjectionSource_Generic_f3d9d05d : IPropertySource
 #if NET9_0_OR_GREATER
 internal static class Core_Api_Tests_GenericFixtureBase_Core_Api_Tests_Tests__Database_GenericAccessor<TProgram> where TProgram : class, global::Core.Api.Tests.IMarker
 {
-    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Database>k__BackingField")]
-    public static extern ref global::Core.Api.Tests.InMemoryDatabase GetBackingField(global::Core.Api.Tests.GenericFixtureBase<TProgram> instance);
+    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_Database")]
+    public static extern void Set(global::Core.Api.Tests.GenericFixtureBase<TProgram> instance, global::Core.Api.Tests.InMemoryDatabase value);
 }
 #endif
 }

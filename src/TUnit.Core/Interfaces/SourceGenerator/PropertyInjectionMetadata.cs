@@ -135,21 +135,34 @@ public sealed class PropertyInjectionMetadata
             return ReferenceEquals(cached, s_notReadableSentinel) ? null : cached;
         }
 
-        var property = FindDeclaration();
-        // A setter-only override inherits the getter from its virtual slot. A new
-        // write-only property has its own slot and must not read the hidden property.
-        if (property is { CanRead: false, SetMethod.IsVirtual: true } &&
-            property.SetMethod.GetBaseDefinition().DeclaringType is { } origin && origin != property.DeclaringType)
-            property = origin.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
-                BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null);
-        var computed = property is null || !property.CanRead
-            ? s_notReadableSentinel
-            : CreateReflectedGetter(property);
+        var computed = FindDeclaration() is { } property && FindReadableDeclaration(property) is { } readable
+            ? CreateReflectedGetter(readable)
+            : s_notReadableSentinel;
 
         // Benign race: both racers compute equivalent delegates; CompareExchange makes the
         // winner visible to any subsequent reader without a lock.
         Interlocked.CompareExchange(ref _cachedGetter, computed, null);
         var winner = _cachedGetter!;
         return ReferenceEquals(winner, s_notReadableSentinel) ? null : winner;
+    }
+
+    /// <summary>
+    /// Returns the declaration to read <paramref name="property"/> through, or null when it is not readable.
+    /// A setter-only override inherits the getter from its virtual slot. A new write-only property has its
+    /// own slot and must not read the hidden property.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2075",
+        Justification = "The base declaration is preserved with the annotated type whose properties are injected.")]
+    internal static PropertyInfo? FindReadableDeclaration(PropertyInfo property)
+    {
+        if (property is { CanRead: false, SetMethod.IsVirtual: true } &&
+            property.SetMethod.GetBaseDefinition().DeclaringType is { } origin && origin != property.DeclaringType &&
+            origin.GetProperty(property.Name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+                BindingFlags.DeclaredOnly, null, property.PropertyType, Type.EmptyTypes, null) is { } inherited)
+        {
+            property = inherited;
+        }
+
+        return property.CanRead ? property : null;
     }
 }
