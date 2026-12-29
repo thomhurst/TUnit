@@ -2,7 +2,7 @@
 
 A TUnit test project usually takes longer to compile than the amount of test
 code in it suggests. Most of that time is spent compiling code you never wrote:
-the source generator emits a test registration for every test case, and the
+the source generator emits a test registration for every test method, and the
 compiler has to parse, bind and emit all of it.
 
 Two MSBuild properties can cut a cold test build by more than half. Neither
@@ -244,8 +244,13 @@ whether this is worth the conditions attached to it.
   pays it on all of its code.
 - **Build once, test many.** `dotnet build` followed by `dotnet test --no-build`
   avoids rebuilding per test step when you shard or split a run.
-- **Prefer `[Arguments]` over large generated matrices** where the extra cases
-  do not add coverage. Every case is a registration that has to be compiled.
+- **Keep an eye on how much the generator has to emit per test method.** Each
+  `[Arguments]` attribute is compiled into the registration for its method, so a
+  method with many rows costs more to build than one with few. Data sources that
+  expand at run time, such as `[MatrixDataSource]` and `[MethodDataSource]`, emit
+  one registration however many cases they produce, so switching between the two
+  styles trades build time against run-time expansion rather than simply
+  reducing work.
 
 For making the tests themselves run faster once they are built, see
 [Performance Best Practices](./performance.md).
