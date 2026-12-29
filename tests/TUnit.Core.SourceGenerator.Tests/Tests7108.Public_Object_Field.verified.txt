@@ -58,6 +58,10 @@ internal static class TUnit_TestProject_Bugs__7108_PublicObjectFieldDataSourceTe
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7108.PublicObjectFieldDataSourceTests>[] Entries;
     static TUnit_TestProject_Bugs__7108_PublicObjectFieldDataSourceTests__TestSource()
     {
@@ -90,10 +94,7 @@ internal static class TUnit_TestProject_Bugs__7108_PublicObjectFieldDataSourceTe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7108.PublicObjectFieldDataSourceTests.StaticObjectFieldRows),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.PublicObjectFieldDataSourceTests), "Static_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.PublicObjectFieldDataSourceTests), "Static_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element", false, __Sig0()),
                 methodIndex: 0,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -107,10 +108,7 @@ internal static class TUnit_TestProject_Bugs__7108_PublicObjectFieldDataSourceTe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => ((global::TUnit.TestProject.Bugs._7108.PublicObjectFieldDataSourceTests)instance).InstanceObjectFieldRows),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.PublicObjectFieldDataSourceTests), "Instance_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.PublicObjectFieldDataSourceTests), "Instance_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
         };

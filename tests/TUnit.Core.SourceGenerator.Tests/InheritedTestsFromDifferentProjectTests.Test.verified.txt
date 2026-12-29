@@ -71,6 +71,10 @@ internal static class TUnit_TestProject_InheritedTestsFromDifferentProjectTests_
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests>[] Entries;
     static TUnit_TestProject_InheritedTestsFromDifferentProjectTests__TestSource()
     {
@@ -110,10 +114,7 @@ internal static class TUnit_TestProject_InheritedTestsFromDifferentProjectTests_
     },
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests), "GenericMethodDataSource", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests), "GenericMethodDataSource", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -128,10 +129,7 @@ internal static class TUnit_TestProject_InheritedTestsFromDifferentProjectTests_
     },
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests), "NonGenericMethodDataSource", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests), "NonGenericMethodDataSource", false, __Sig0()),
                 methodIndex: 2,
                 attributeGroupIndex: 0),
             __builder.CreateTask(

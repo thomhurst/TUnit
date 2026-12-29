@@ -324,6 +324,10 @@ internal static class TUnit_TestProject_Bugs__7402_StaticTupleDataSourceTests__T
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<int, int>, int>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<int, int>, int>)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests>[] Entries;
     static TUnit_TestProject_Bugs__7402_StaticTupleDataSourceTests__TestSource()
     {
@@ -502,10 +506,7 @@ internal static class TUnit_TestProject_Bugs__7402_StaticTupleDataSourceTests__T
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.ImplicitNestedValue()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Nested_Tuple_Uses_Implicit_Conversion", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<int, int>, int>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<int, int>, int>)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Nested_Tuple_Uses_Implicit_Conversion", false, __Sig0()),
             methodIndex: 7,
             attributeGroupIndex: 0);
         entries[8] = __builder.Create(
@@ -519,10 +520,7 @@ internal static class TUnit_TestProject_Bugs__7402_StaticTupleDataSourceTests__T
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.ExplicitNestedValue()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Nested_Tuple_Uses_Explicit_Conversion", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<int, int>, int>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<int, int>, int>)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Nested_Tuple_Uses_Explicit_Conversion", false, __Sig0()),
             methodIndex: 8,
             attributeGroupIndex: 0);
         entries[9] = __builder.Create(
@@ -536,10 +534,7 @@ internal static class TUnit_TestProject_Bugs__7402_StaticTupleDataSourceTests__T
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.NullNestedValue()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Null_Nested_Tuple_Uses_Default", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<int, int>, int>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<int, int>, int>)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Null_Nested_Tuple_Uses_Default", false, __Sig0()),
             methodIndex: 9,
             attributeGroupIndex: 0);
     }

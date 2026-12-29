@@ -98,6 +98,10 @@ internal static class TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTe
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests>[] Entries;
     static TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTests__TestSource()
     {
@@ -187,10 +191,7 @@ internal static class TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests.PropertyRows),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests), "Property", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests), "Property", false, __Sig0()),
                 methodIndex: 0,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -204,10 +205,7 @@ internal static class TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests.MethodRows()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests), "Method", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests), "Method", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -221,10 +219,7 @@ internal static class TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => ((global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests)instance).InstanceMethodRows()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests), "InstanceMethod", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests), "InstanceMethod", false, __Sig0()),
                 methodIndex: 2,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -238,10 +233,7 @@ internal static class TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests.InterfaceRows),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests), "Interface", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests), "Interface", false, __Sig0()),
                 methodIndex: 3,
                 attributeGroupIndex: 0),
             __builder.Create(

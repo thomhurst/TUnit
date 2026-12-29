@@ -140,6 +140,14 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "value", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig1() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "credit", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[] Entries;
     static TUnit_TestProject_DecimalArgumentTests__TestSource()
     {
@@ -191,10 +199,7 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute(123.456m),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "SimpleDecimal", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "value", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "SimpleDecimal", false, __Sig0()),
             methodIndex: 1,
             attributeGroupIndex: 0);
         entries[2] = __builder.Create(
@@ -205,10 +210,7 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute(0.00000000000000001m),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "SmallDecimal", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "value", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "SmallDecimal", false, __Sig0()),
             methodIndex: 2,
             attributeGroupIndex: 0);
         entries[3] = __builder.Create(
@@ -219,10 +221,7 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute("79228162514264337593543950335"),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "MaxDecimal", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "value", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "MaxDecimal", false, __Sig0()),
             methodIndex: 3,
             attributeGroupIndex: 0);
         entries[4] = __builder.Create(
@@ -233,10 +232,7 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute("-79228162514264337593543950335"),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "MinDecimal", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "value", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "MinDecimal", false, __Sig0()),
             methodIndex: 4,
             attributeGroupIndex: 0);
         entries[5] = __builder.Create(
@@ -247,10 +243,7 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute("123.456"),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "ExplicitDecimalValue", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "value", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "ExplicitDecimalValue", false, __Sig0()),
             methodIndex: 5,
             attributeGroupIndex: 0);
         entries[6] = __builder.Create(
@@ -316,10 +309,7 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute(2_000.00000000000000001m),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Equality3", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "credit", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Equality3", false, __Sig1()),
             methodIndex: 9,
             attributeGroupIndex: 0);
     }
@@ -333,10 +323,7 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute(123_999.00000000000000001m),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Equality4", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "credit", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Equality4", false, __Sig1()),
             methodIndex: 10,
             attributeGroupIndex: 0);
         entries[11] = __builder.Create(

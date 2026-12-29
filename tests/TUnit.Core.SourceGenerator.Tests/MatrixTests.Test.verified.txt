@@ -157,6 +157,10 @@ internal static class TUnit_TestProject_MatrixTests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "item", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.MatrixTests>[] Entries;
     static TUnit_TestProject_MatrixTests__TestSource()
     {
@@ -300,10 +304,7 @@ internal static class TUnit_TestProject_MatrixTests__TestSource
 {
     new global::TUnit.Core.MatrixDataSourceAttribute(),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method1", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "item", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method1", false, __Sig0()),
             methodIndex: 7,
             attributeGroupIndex: 0);
         entries[8] = __builder.Create(
@@ -314,10 +315,7 @@ internal static class TUnit_TestProject_MatrixTests__TestSource
 {
     new global::TUnit.Core.MatrixDataSourceAttribute(),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method2", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "item", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method2", false, __Sig0()),
             methodIndex: 8,
             attributeGroupIndex: 0);
         entries[9] = __builder.Create(
@@ -328,10 +326,7 @@ internal static class TUnit_TestProject_MatrixTests__TestSource
 {
     new global::TUnit.Core.MatrixDataSourceAttribute(),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method3", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "item", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method3", false, __Sig0()),
             methodIndex: 9,
             attributeGroupIndex: 0);
     }
@@ -345,10 +340,7 @@ internal static class TUnit_TestProject_MatrixTests__TestSource
 {
     new global::TUnit.Core.MatrixDataSourceAttribute(),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method4", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "item", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method4", false, __Sig0()),
             methodIndex: 10,
             attributeGroupIndex: 0);
         entries[11] = __builder.Create(

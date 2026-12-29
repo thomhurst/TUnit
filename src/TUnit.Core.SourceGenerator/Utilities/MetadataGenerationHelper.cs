@@ -149,6 +149,35 @@ internal static class MetadataGenerationHelper
     }
 
     /// <summary>
+    /// The same expression as <see cref="GenerateParameterMetadataArrayForMethodExpression"/>, split into the two
+    /// halves that <c>Attach</c> (<c>ForMethod</c>, <c>ForGenericMethod</c>, <c>ForNonPublicMethod</c>) joins:
+    /// <list type="bullet">
+    /// <item><description><c>Attach</c>: the factory call up to and including its last comma, which names the
+    /// method and therefore differs for every test.</description></item>
+    /// <item><description><c>Array</c>: the <c>new ParameterMetadata[] { ... }</c> expression, which depends only on
+    /// the parameter list and is therefore identical for every test with the same signature.</description></item>
+    /// </list>
+    /// Concatenating <c>Attach</c>, <c>Array</c> and <c>")"</c> reproduces the single-expression form exactly. The
+    /// per-class emitter uses the split to write one array expression per distinct signature instead of one per
+    /// test. Returns null when the method has no parameters.
+    /// </summary>
+    public static (string Attach, string Array)? GenerateParameterMetadataPartsForMethod(IMethodSymbol method, int indentLevel = 0)
+    {
+        if (method.Parameters.Length == 0)
+        {
+            return null;
+        }
+
+        var attachWriter = new CodeWriter("", includeHeader: false).SetIndentLevel(indentLevel);
+        WriteReflectionInfoAttachStart(attachWriter, method);
+
+        var arrayWriter = new CodeWriter("", includeHeader: false).SetIndentLevel(indentLevel);
+        WriteParameterMetadataArray(arrayWriter, method.Parameters);
+
+        return (attachWriter.ToString(), arrayWriter.ToString());
+    }
+
+    /// <summary>
     /// Writes ClassMetadata with recursive parent generation for nested types
     /// </summary>
     private static void WriteClassMetadataGetOrAddWithParent(ICodeWriter writer, INamedTypeSymbol typeSymbol)
@@ -381,6 +410,17 @@ internal static class MetadataGenerationHelper
         }
 
         WriteReflectionInfoAttachStart(writer, method);
+        WriteParameterMetadataArray(writer, method.Parameters);
+        writer.Append(")");
+    }
+
+    /// <summary>
+    /// Writes the bare <c>new ParameterMetadata[] { ... }</c> expression, without the surrounding
+    /// <c>ParameterMetadataFactory.For*</c> call. It depends only on the parameters, so two members with the
+    /// same signature produce the same text.
+    /// </summary>
+    private static void WriteParameterMetadataArray(ICodeWriter writer, ImmutableArray<IParameterSymbol> parameters)
+    {
         writer.AppendLine("new global::TUnit.Core.ParameterMetadata[]");
         writer.AppendLine("{");
 
@@ -388,12 +428,11 @@ internal static class MetadataGenerationHelper
         var currentIndent = writer.IndentLevel;
         writer.SetIndentLevel(currentIndent + 1);
 
-        for (var i = 0; i < method.Parameters.Length; i++)
+        for (var i = 0; i < parameters.Length; i++)
         {
-            var param = method.Parameters[i];
-            WriteParameterMetadata(writer, param);
+            WriteParameterMetadata(writer, parameters[i]);
 
-            if (i < method.Parameters.Length - 1)
+            if (i < parameters.Length - 1)
             {
                 writer.AppendLine(",");
             }
@@ -402,7 +441,7 @@ internal static class MetadataGenerationHelper
         // Manually restore indent level
         writer.SetIndentLevel(currentIndent);
         writer.AppendLine();
-        writer.Append("})");
+        writer.Append("}");
     }
 
     /// <summary>
@@ -427,28 +466,8 @@ internal static class MetadataGenerationHelper
         }
 
         WriteReflectionInfoAttachStart(writer, constructor);
-        writer.AppendLine("new global::TUnit.Core.ParameterMetadata[]");
-        writer.AppendLine("{");
-
-        // Manually increment indent level without calling EnsureNewLine
-        var currentIndent = writer.IndentLevel;
-        writer.SetIndentLevel(currentIndent + 1);
-
-        for (var i = 0; i < constructor.Parameters.Length; i++)
-        {
-            var param = constructor.Parameters[i];
-            WriteParameterMetadata(writer, param);
-
-            if (i < constructor.Parameters.Length - 1)
-            {
-                writer.AppendLine(",");
-            }
-        }
-
-        // Manually restore indent level
-        writer.SetIndentLevel(currentIndent);
-        writer.AppendLine();
-        writer.Append("})");
+        WriteParameterMetadataArray(writer, constructor.Parameters);
+        writer.Append(")");
     }
 
     /// <summary>
@@ -463,23 +482,8 @@ internal static class MetadataGenerationHelper
 
         var writer = new CodeWriter("", includeHeader: false).SetIndentLevel(currentIndentLevel);
         WriteReflectionInfoAttachStart(writer, constructor);
-        writer.AppendLine("new global::TUnit.Core.ParameterMetadata[]");
-        writer.AppendLine("{");
-        writer.Indent();
-
-        for (var i = 0; i < constructor.Parameters.Length; i++)
-        {
-            var param = constructor.Parameters[i];
-            WriteParameterMetadata(writer, param);
-
-            if (i < constructor.Parameters.Length - 1)
-            {
-                writer.AppendLine(",");
-            }
-        }
-
-        writer.Unindent();
-        writer.Append("})");
+        WriteParameterMetadataArray(writer, constructor.Parameters);
+        writer.Append(")");
 
         return writer.ToString();
     }

@@ -60,6 +60,10 @@ internal static class TUnit_TestProject_ClassDataSourceDrivenTestsSharedKeyed__T
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.Library.Models.SomeAsyncDisposableClass), "value", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Library.Models.SomeAsyncDisposableClass)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.ClassDataSourceDrivenTestsSharedKeyed>[] Entries;
     static TUnit_TestProject_ClassDataSourceDrivenTestsSharedKeyed__TestSource()
     {
@@ -91,10 +95,7 @@ internal static class TUnit_TestProject_ClassDataSourceDrivenTestsSharedKeyed__T
 {Shared = global::TUnit.Core.SharedType.Keyed,Key = "🔑",},
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ClassDataSourceDrivenTestsSharedKeyed), "DataSource_Class", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.Library.Models.SomeAsyncDisposableClass), "value", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Library.Models.SomeAsyncDisposableClass)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ClassDataSourceDrivenTestsSharedKeyed), "DataSource_Class", false, __Sig0()),
                 methodIndex: 0,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -107,10 +108,7 @@ internal static class TUnit_TestProject_ClassDataSourceDrivenTestsSharedKeyed__T
 {Shared = global::TUnit.Core.SharedType.Keyed,Key = "🔑",},
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ClassDataSourceDrivenTestsSharedKeyed), "DataSource_Class_Generic", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.Library.Models.SomeAsyncDisposableClass), "value", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Library.Models.SomeAsyncDisposableClass)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ClassDataSourceDrivenTestsSharedKeyed), "DataSource_Class_Generic", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
         };

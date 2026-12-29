@@ -5086,6 +5086,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         var writer = new CodeWriter(includeHeader: false);
         WriteFilterDataArguments(writer, testMethod, includeHasDataSource: false);
         var method = testMethod.MethodSymbol;
+        var parameterParts = MetadataGenerationHelper.GenerateParameterMetadataPartsForMethod(method);
         var returnType = ClassifyReturnType(method);
         var methodName = testMethod.MethodSymbol.Name;
         var namespaceName = testMethod.TypeSymbol.GetMetadataNamespace();
@@ -5106,7 +5107,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             FilterDataArgumentsCode = writer.ToString(),
             ReturnType = returnType,
             CustomReturnTypeCode = returnType == StandardReturnType.Custom ? $"typeof({ReturnTypeForTypeOf(method.ReturnType)})" : null,
-            ParametersCode = method.Parameters.Length == 0 ? null : MetadataGenerationHelper.GenerateParameterMetadataArrayForMethodExpression(method),
+            ParametersAttachCode = parameterParts?.Attach,
+            ParametersArrayCode = parameterParts?.Array,
             InvokeBodyCode = PreGenerateInvokeBody(testMethod),
             TestDataSourcesCode = PreGenerateMethodDataSourcesExpression(testMethod),
             DependenciesCode = PreGenerateDependenciesExpression(method),
@@ -5335,6 +5337,24 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 // Deduplicate attribute factory bodies
                 var bodyToIndex = new Dictionary<string, int>();
                 var distinctBodies = new List<string>();
+
+                // Deduplicate parameter-metadata array expressions. Only an expression that more than one method
+                // uses becomes a __SigN() factory: hoisting one that is used once would add a method and a call
+                // without removing anything. Counting first, then assigning indices in the order the shared
+                // expressions are first used, keeps the numbering a function of the methods alone.
+                var signatureUseCount = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var m in methodsList)
+                {
+                    if (m.Method.ParametersArrayCode is { } arrayCode)
+                    {
+                        signatureUseCount.TryGetValue(arrayCode, out var count);
+                        signatureUseCount[arrayCode] = count + 1;
+                    }
+                }
+
+                var signatureToIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+                var sharedSignatures = new List<string>();
+
                 var methodSourceCodes = new List<TestMethodSourceCode>(methodsList.Count);
                 for (var i = 0; i < methodsList.Count; i++)
                 {
@@ -5348,10 +5368,22 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                         distinctBodies.Add(m.AttributesCode);
                     }
 
+                    var signatureIndex = -1;
+                    if (m.Method.ParametersArrayCode is { } methodArrayCode && signatureUseCount[methodArrayCode] > 1)
+                    {
+                        if (!signatureToIndex.TryGetValue(methodArrayCode, out signatureIndex))
+                        {
+                            signatureIndex = sharedSignatures.Count;
+                            signatureToIndex[methodArrayCode] = signatureIndex;
+                            sharedSignatures.Add(methodArrayCode);
+                        }
+                    }
+
                     methodSourceCodes.Add(m.Method with
                     {
                         MethodIndex = i,
                         AttributeGroupIndex = attributeGroupIndex,
+                        ParameterSignatureIndex = signatureIndex,
                     });
                 }
 
@@ -5361,6 +5393,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                     TestSourceName = first.TestSourceName,
                     Methods = methodSourceCodes.ToEquatableArray(),
                     AttributeGroups = distinctBodies.ToEquatableArray(),
+                    ParameterSignatures = sharedSignatures.ToEquatableArray(),
                     InstanceFactoryBodyCode = first.InstanceFactoryBodyCode,
                     ReflectionFieldAccessorsCode = first.ReflectionFieldAccessorsCode,
                     ClassMetadataExpression = first.ClassMetadataExpression,
@@ -5461,6 +5494,16 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             writer.Unindent();
             writer.AppendLine("}");
 
+            // One __SigN factory per parameter signature that more than one test in this class uses. Each call
+            // returns a new array of new ParameterMetadata instances: ParameterMetadataFactory.Attach writes the
+            // resolver and the parameter index into the elements it is given, so a test's metadata objects must
+            // belong to that test alone. Only the expression that builds them is shared, never the result.
+            for (var i = 0; i < classGroup.ParameterSignatures.Length; i++)
+            {
+                writer.AppendRaw(
+                    $"private static global::TUnit.Core.ParameterMetadata[] __Sig{i.ToString(CultureInfo.InvariantCulture)}() => {classGroup.ParameterSignatures[i]};");
+            }
+
             var entryType = $"global::TUnit.Core.TestEntry<{classGroup.ClassFullyQualified}>";
             writer.AppendLine($"public static readonly {entryType}[] Entries;");
             writer.AppendLine($"static {classGroup.TestSourceName}()");
@@ -5543,7 +5586,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     {
         return method.TestDataSourcesCode != null
             || method.DependenciesCode != null
-            || method.ParametersCode != null
+            || method.ParametersArrayCode != null
             || method.CustomReturnTypeCode != null;
     }
 
@@ -5659,9 +5702,16 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 : "global::TUnit.Core.TestEntryFactory.ValueTaskReturnType");
             writer.AppendLine($"returnType: {returnType},");
         }
-        if (method.ParametersCode != null)
+        if (method.ParametersArrayCode != null)
         {
-            writer.AppendRaw($"parameters: {method.ParametersCode},");
+            if (method.ParameterSignatureIndex >= 0)
+            {
+                writer.AppendLine($"parameters: {method.ParametersAttachCode}__Sig{method.ParameterSignatureIndex.ToString(CultureInfo.InvariantCulture)}()),");
+            }
+            else
+            {
+                writer.AppendRaw($"parameters: {method.ParametersAttachCode}{method.ParametersArrayCode}),");
+            }
         }
         writer.AppendLine($"methodIndex: {method.MethodIndex.ToString(CultureInfo.InvariantCulture)},");
         writer.AppendLine($"attributeGroupIndex: {method.AttributeGroupIndex.ToString(CultureInfo.InvariantCulture)}){terminator}");
