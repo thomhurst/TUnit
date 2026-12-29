@@ -435,6 +435,90 @@ public class EquivalencyComparerTests
         await TUnitAssert.That(comparer.CallCount).IsEqualTo(0);
     }
 
+    // ---------------------------------------------------------------------------------------
+    // A value that is not of the comparer's type.
+    //
+    // The declared type resolves the comparer but does not guarantee that both values are of it:
+    // at the root it describes the asserted value only, and for a member it is read from the
+    // expected type while the actual value comes from a same-named member that may be typed
+    // differently. Such a value is not the comparer's to judge, so the walk falls through to the
+    // ordinary comparison and reports a mismatch, which is what these inputs did before comparers
+    // existed. Invoking the comparer would throw InvalidCastException out of its unboxing cast,
+    // and an exception that is not an AssertionException also escapes .Or chains.
+    // ---------------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Root_Expected_Value_Of_Another_Type_Falls_Through_To_The_Ordinary_Comparison()
+    {
+        // The declared type is int, so the comparer is found, but the expected side is a long.
+        var action = async () => await TUnitAssert.That(1)
+            .IsEquivalentTo(1L)
+            .Using<int>((a, b) => a == b);
+
+        await TUnitAssert.That(action).Throws<AssertionException>();
+    }
+
+    [Test]
+    public async Task A_Root_Comparer_Still_Decides_When_Both_Sides_Are_Of_Its_Type()
+    {
+        await TUnitAssert.That(1)
+            .IsEquivalentTo(2)
+            .Using<int>((_, _) => true);
+    }
+
+    [Test]
+    public async Task A_Root_IEqualityComparer_Is_Never_Handed_A_Value_Of_Another_Type()
+    {
+        var action = async () => await TUnitAssert.That(1.0d)
+            .IsEquivalentTo(1)
+            .Using(new ApproximateDoubleComparer(1e-9));
+
+        await TUnitAssert.That(action).Throws<AssertionException>();
+    }
+
+    [Test]
+    public async Task WithTolerance_Is_Never_Handed_A_Value_That_Is_Not_A_DateTime()
+    {
+        var action = async () => await TUnitAssert.That(Noon)
+            .IsEquivalentTo(new DateTimeOffset(Noon))
+            .WithTolerance(TimeSpan.FromDays(3650));
+
+        await TUnitAssert.That(action).Throws<AssertionException>();
+    }
+
+    [Test]
+    public async Task A_Member_Typed_Differently_On_Each_Side_Falls_Through_To_The_Ordinary_Comparison()
+    {
+        // The member loop walks the expected type, so the declared type is long while the value
+        // read from actual is an int.
+        var actual = new { Value = 1 };
+        var expected = new { Value = 1L };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<long>((a, b) => a == b);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("Value");
+    }
+
+    [Test]
+    public async Task A_Member_Typed_Differently_Under_Partial_Equivalency_Falls_Through_As_Well()
+    {
+        var actual = new Measurement { Value = 1, Note = "first" };
+        var expected = new { Value = 1L };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithPartialEquivalency()
+            .Using<long>((a, b) => a == b);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("Value");
+    }
+
     private static Report BuildReport(DateTime at) => new()
     {
         Name = "quarterly",
@@ -603,5 +687,11 @@ public class EquivalencyComparerTests
     {
         public string Name { get; init; } = string.Empty;
         public DateTime? ClosesAt { get; init; }
+    }
+
+    private class Measurement
+    {
+        public int Value { get; init; }
+        public string Note { get; init; } = string.Empty;
     }
 }

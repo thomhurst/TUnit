@@ -156,15 +156,32 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// member's declared type alone tells a reader which comparer runs. A nullable value type
     /// resolves to the comparer of its underlying type, as <see cref="ShouldIgnoreType"/> does.
     /// </summary>
-    private bool TryGetComparer(Type? declaredType, [NotNullWhen(true)] out Func<object?, object?, bool>? comparer)
+    /// <param name="declaredType">The static type the two values were read through.</param>
+    /// <param name="comparer">The comparer registered for that type, when there is one.</param>
+    /// <param name="comparerType">
+    /// The type the comparer was registered for, which is also the type its delegate casts its
+    /// arguments to. The caller checks both values against it before invoking the comparer.
+    /// </param>
+    private bool TryGetComparer(
+        Type? declaredType,
+        [NotNullWhen(true)] out Func<object?, object?, bool>? comparer,
+        [NotNullWhen(true)] out Type? comparerType)
     {
         if (_comparers == null || declaredType == null)
         {
             comparer = null;
+            comparerType = null;
             return false;
         }
 
-        return _comparers.TryGetValue(NormalizeComparerType(declaredType), out comparer);
+        comparerType = NormalizeComparerType(declaredType);
+        if (_comparers.TryGetValue(comparerType, out comparer))
+        {
+            return true;
+        }
+
+        comparerType = null;
+        return false;
     }
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<TValue> metadata)
@@ -233,7 +250,17 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
         // already a mismatch, and handing that null to a comparer written for a non-null value —
         // every comparer for a value type, and most for a reference type — would turn a readable
         // failure into an exception from inside user code.
-        if (TryGetComparer(declaredType, out var registeredComparer))
+        //
+        // The declared type resolves the comparer, but it does not guarantee that both values are
+        // of it. At the root the declared type describes the asserted value only, and the expected
+        // side is an unconstrained object; for a member it is read from the expected type while the
+        // value on the actual side comes from a same-named member that may be typed differently.
+        // A value that is not of the comparer's type is not that comparer's to judge, so the walk
+        // falls through to the ordinary comparison and reports a mismatch, rather than throwing an
+        // InvalidCastException out of the adapter's unboxing cast.
+        if (TryGetComparer(declaredType, out var registeredComparer, out var comparerType)
+            && comparerType.IsInstanceOfType(actual)
+            && comparerType.IsInstanceOfType(expected))
         {
             if (!registeredComparer(actual, expected))
             {
