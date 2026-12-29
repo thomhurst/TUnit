@@ -306,6 +306,7 @@ internal sealed class SourceImpact
         bool UsesStaticState(string key) => _static.Contains("type:" + TypeOf(key)) || _calls.TryGetValue(key, out var calls) && calls.Overlaps(_static);
     }
 
+    private bool _changesBases;
     private readonly HashSet<string> _addedTypes = new(StringComparer.Ordinal);
     private readonly HashSet<(string Type, string Base)> _addedBases = [];
     private HashSet<string>? _usersOfStaticState;
@@ -633,6 +634,7 @@ internal sealed class SourceImpact
         var (oldRoot, newRoot) = (CSharpSyntaxTree.ParseText(before ?? "").GetRoot(), CSharpSyntaxTree.ParseText(after ?? "").GetRoot());
         RecordInitialization(oldRoot, newRoot);
         RecordAdded(oldRoot, newRoot);
+        _changesBases |= TypeChanges.ChangesBases(oldRoot, newRoot);
 
         if (before == null && after == null)
         {
@@ -1283,7 +1285,10 @@ internal sealed class SourceImpact
             }
 
             // The arguments of a base call are in the base list too, but they only change what the constructor runs.
-            if (node.FirstAncestorOrSelf<BaseTypeSyntax>()?.Type.Contains(node) == true)
+            // The base of a type that this file adds named nothing before. But when an existing type gains or loses a base, the types
+            // nested in it or in a type derived from it can find other nested types, and nothing records that their bases changed.
+            if (node.FirstAncestorOrSelf<BaseTypeSyntax>()?.Type.Contains(node) == true &&
+                (_changesBases || !changes.AddedTypes.Contains(TypeChanges.Key(type))))
             {
                 // The base type reads the same, but nothing here tells what it named before.
                 change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);

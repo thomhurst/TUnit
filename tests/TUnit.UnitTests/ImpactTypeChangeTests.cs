@@ -430,6 +430,70 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("new type", "", "public class New : IStart { }", "", "", "")]
+    [Arguments("new nested type", "public class Outer { }", "public class Outer { public class New : IStart { } }", "", "", "")]
+    [Arguments("new generic type", "", "public class New<T> : Start<T> { }", "", "", "")]
+    [Arguments("type argument of the base of a new type", "", "public class New : Start<IStart> { }", "", "", "")]
+    [Arguments("new type whose base has nested types", "", "public class New : Shared { }", "", "", "")]
+    [Arguments("new configuration", "", "public class New : ConfigurationBase<Lib.Order> { }", "", "", "Builds")]
+    [Arguments("rebound base", "public class Fixture : Other { }", "public class Fixture : Other { }", "", "", "all")]
+    [Arguments("rebound base of a nested type", "public class Outer { public class Fixture : Other { } }", "public class Outer { public class Fixture : Other { } }", "", "", "all")]
+    [Arguments("rebound base beside a new generic type of that name", "public class Fixture : Other { }", "public class Fixture : Other { } public class Fixture<T> : IStart { }", "", "", "all")]
+    [Arguments("existing type gains the imported base", "public class Fixture { }", "public class Fixture : IStart { }", "", "", "all")]
+    [Arguments("existing type gains the imported base and another", "public class Outer { public class Fixture : Hidden { } }", "public class Outer : Holder, IStart { public class Fixture : Hidden { } }", "", "", "all")]
+    [Arguments("existing type gains a base beside a new type", "public class Outer { public class Fixture : Hidden { } }", "public class Outer : Holder { public class Fixture : Hidden { } } public class New : IStart { }", "", "", "all")]
+    [Arguments("partial type gains a base beside a new type", "public partial class Outer { public class Fixture : Hidden { } }",
+        "public partial class Outer : Holder { public class Fixture : Hidden { } } public class New : IStart { }", "", "", "all")]
+    [Arguments("new part of an existing type", "", "public partial class Outer : IStart { }", "public partial class Outer { }", "public partial class Outer { }", "all")]
+    [Arguments("new part in another file gains a base", "public partial class Outer { public class Fixture : Hidden { } }", "public partial class Outer { public class Fixture : Hidden { } } public class New : IStart { }",
+        "", "public partial class Outer : Holder { }", "all")]
+    [Arguments("existing type in another file gains the new type as a base", "", "public class Middle : Holder, IStart { }",
+        "public class Outer { public class Fixture : Hidden { } }", "public class Outer : Middle { public class Fixture : Hidden { } }", "all")]
+    [Arguments("existing type in another file gains a base", "", "public class New : IStart { }",
+        "public class Outer { public class Fixture : Hidden { } }", "public class Outer : Holder { public class Fixture : Hidden { } }", "all")]
+    [Arguments("existing type in another file loses a base", "", "public class New : IStart { }",
+        "public class Outer : Former { public class Fixture : Shown { } }", "public class Outer { public class Fixture : Shown { } }", "all")]
+    [Arguments("type moves from another file and gains a base", "", "public class Middle : Holder, IStart { }",
+        "public class Middle { } public class Outer : Middle { public class Fixture : Hidden { } }", "public class Outer : Middle { public class Fixture : Hidden { } }", "all")]
+    public async Task An_Added_Import_Only_Narrows_New_Types_When_No_Other_Base_List_Changes(string scenario, string old, string text, string oldOther, string other, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "public class Hidden : Lib.Start.ConfigurationBase<Lib.Order> { } public class Other : Hidden { } public class Shown { } namespace Lib { public class Order { } } " +
+                "namespace Lib.Start { public interface IStart { } public class Start<T> { } public class Other { } public class Shared { public class Options { } } " +
+                "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } } " +
+                "namespace Suite { public class Holder { public class Hidden { } } public class Former { public class Shown : global::Hidden { } } }",
+            ["Code.cs"] = "namespace Suite { public class Existing { } " + old + " }",
+            ["Other.cs"] = "namespace Suite { " + oldOther + " }",
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Order).Assembly); }",
+            ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
+        };
+        var after = new Dictionary<string, string>(files)
+        {
+            ["Code.cs"] = "namespace Suite { using Lib.Start; public class Existing { } " + text + " }",
+            ["Other.cs"] = "namespace Suite { " + other + " }"
+        };
+        await Assert.That(Select(files, after)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task An_Added_Type_Does_Not_Hide_A_Rebound_Base_Of_A_Type_With_That_Name_In_Another_Project()
+    {
+        const string existing = " public class Fixture : Hidden { } }";
+        const string text = "namespace Suite { using Lib.Start;" + existing;
+        var source = new SourceImpact();
+        // The generic type makes the analysis compare the types of the file.
+        source.Read("Added/Fixture.cs", null, "namespace Suite { public class Fixture { } public class Unrelated<T> { } }", true);
+        source.Read("Existing/Fixture.cs", "namespace Suite {" + existing, text, true);
+        var tree = CSharpSyntaxTree.ParseText(text, path: Path.GetFullPath("Existing/Fixture.cs"));
+        var compilation = CSharpCompilation.Create("Existing",
+            [tree, CSharpSyntaxTree.ParseText("public class Hidden { } namespace Lib.Start { public class Hidden { } }")], ImpactReachabilityTests.References);
+        source.ResolveImports("Existing/Fixture.cs", compilation.GetSemanticModel(tree));
+        await Assert.That(source.RemovedBases.Count()).IsEqualTo(1);
+    }
+
+    [Test]
     [Arguments("delegate parameter", "public delegate void Target([Marker] int value);")]
     [Arguments("delegate return value", "[return: Marker] public delegate int Target();")]
     [Arguments("delegate type parameter", "public delegate void Target<[Marker] T>();")]

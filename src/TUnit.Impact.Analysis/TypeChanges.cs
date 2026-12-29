@@ -430,6 +430,17 @@ internal sealed class TypeChanges
     private static IEnumerable<TypeSyntax> Bases(SyntaxNode[] parts) =>
         parts.OfType<BaseTypeDeclarationSyntax>().SelectMany(part => part.BaseList?.Types.Select(type => type.Type) ?? []);
 
+    /// <summary>Whether a type gains or loses a base, other than a type that is new as a whole. A new part can belong to an existing type.</summary>
+    internal static bool ChangesBases(SyntaxNode before, SyntaxNode after)
+    {
+        var (old, current) = (Declarations(before), Declarations(after));
+        return current.Where(pair => pair.Value.OfType<BaseTypeDeclarationSyntax>().Any(type => type.Modifiers.Any(SyntaxKind.PartialKeyword)))
+            .Select(pair => pair.Key).Concat(old.Keys).Any(key => !Listed(old, key).SetEquals(Listed(current, key)));
+
+        static HashSet<string> Listed(Dictionary<string, SyntaxNode[]> types, string key) =>
+            Bases(types.GetValueOrDefault(key) ?? []).Select(Text).ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <summary>The name of a base type as written, without its namespace but with its number of type arguments.</summary>
     internal static string BaseName(TypeSyntax type) => type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>().LastOrDefault() is { } name
         ? name.Identifier.ValueText + (name is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : "") : "";
