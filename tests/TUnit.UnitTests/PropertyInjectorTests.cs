@@ -171,23 +171,7 @@ public class PropertyInjectorTests
     public async Task Legacy_Setter_Override_Keeps_The_Inherited_Initializer()
     {
         var fixture = new SetterOverride();
-        var source = new InitializerSource(typeof(SetterOverride));
-        PropertySourceRegistry.Register(typeof(SetterOverride), source);
-        if (!SourceRegistrar.IsEnabled)
-        {
-            // Reflection ignores property sources, and the setter-only override hides the
-            // base initializer. Register the legacy getter explicitly for this graph walk.
-            var metadata = source.GetPropertyMetadata().Single();
-            await Assert.That(metadata.GetterDeclaringType).IsEqualTo(typeof(VirtualInitializer));
-            InitializerPropertyRegistry.Register(typeof(SetterOverride),
-            [
-                new()
-                {
-                    DeclaringType = metadata.GetterDeclaringType, PropertyName = metadata.PropertyName, PropertyType = metadata.PropertyType,
-                    GetValue = metadata.GetOrCreateGetter()!
-                }
-            ]);
-        }
+        PropertySourceRegistry.Register(typeof(SetterOverride), new InitializerSource(typeof(SetterOverride)));
 
         var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
         await Assert.That(fixture.Reads).IsEqualTo(1);
