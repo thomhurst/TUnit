@@ -389,15 +389,14 @@ public class AotConverterGenerator : IIncrementalGenerator
                 && !CodeGenerationHelpers.ContainsTypeParameter(namedType)
                 && namedType.IsParsableFromString() && IsAccessibleType(namedType, compilation)
                 && !((CSharpCompilation)compilation).ClassifyConversion(compilation.GetSpecialType(SpecialType.System_String), namedType).Exists
-                && FindPublicParse(namedType) is { } takesFormatProvider)
+                && FindPublicParse(namedType, compilation) is { } parseMethod)
             {
                 conversions.Add(ToConversionEntry(new ConversionInfo
                 {
                     SourceType = compilation.GetSpecialType(SpecialType.System_String),
                     TargetType = namedType,
                     IsImplicit = false,
-                    ParseFromString = true,
-                    ParseTakesFormatProvider = takesFormatProvider,
+                    ParseMethod = parseMethod,
                 }));
             }
             // A string argument for a [TypeConverter] type is converted by constructing the declared
@@ -471,8 +470,9 @@ public class AotConverterGenerator : IIncrementalGenerator
                 conversion.TargetType.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or
                     SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or
                     SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64,
-            ParseFromString = conversion.ParseFromString,
-            ParseTakesFormatProvider = conversion.ParseTakesFormatProvider,
+            ParseDeclaringType = conversion.ParseMethod?.ContainingType.GloballyQualified(),
+            ParseTakesFormatProvider = conversion.ParseMethod is { Parameters.Length: 2 },
+            ParseReturnsTargetType = SymbolEqualityComparer.Default.Equals(conversion.ParseMethod?.ReturnType, conversion.TargetType),
             TypeConverter = conversion.TypeConverter?.GloballyQualified(),
             PassTargetTypeToConverter = conversion.PassTargetTypeToConverter,
         });
@@ -724,10 +724,19 @@ public class AotConverterGenerator : IIncrementalGenerator
                 writer.Indent();
                 // For explicit conversions, we need to use an explicit cast
                 // For implicit conversions, variable assignment works fine
-                if (conversion.ParseFromString)
+                if (conversion.ParseDeclaringType is { } parseDeclaringType)
                 {
                     var formatProvider = conversion.ParseTakesFormatProvider ? ", global::System.Globalization.CultureInfo.InvariantCulture" : "";
-                    writer.AppendLine($"{targetTypeName} converted = {targetTypeName}.Parse(sourceTypedValue{formatProvider});");
+                    if (conversion.ParseReturnsTargetType)
+                    {
+                        writer.AppendLine($"{targetTypeName} converted = {parseDeclaringType}.Parse(sourceTypedValue{formatProvider});");
+                    }
+                    else
+                    {
+                        // Only the created value tells whether it fits. If not, leave the string for the binder to reject.
+                        writer.AppendLine($"object? converted = {parseDeclaringType}.Parse(sourceTypedValue{formatProvider});");
+                        writer.AppendLine($"if (converted is not (null or {targetType.PatternTypeName})) return value;");
+                    }
                 }
                 else if (conversion.TypeConverter is { } typeConverter)
                 {
@@ -808,8 +817,9 @@ public class AotConverterGenerator : IIncrementalGenerator
         public required bool TypesAreDifferent { get; init; }
         public required bool IsImplicit { get; init; }
         public bool RoundsDecimalToIntegral { get; init; }
-        public bool ParseFromString { get; init; }
+        public string? ParseDeclaringType { get; init; }
         public bool ParseTakesFormatProvider { get; init; }
+        public bool ParseReturnsTargetType { get; init; }
         public string? TypeConverter { get; init; }
         public bool PassTargetTypeToConverter { get; init; }
     }
@@ -973,40 +983,44 @@ public class AotConverterGenerator : IIncrementalGenerator
         public required ITypeSymbol SourceType { get; init; }
         public required ITypeSymbol TargetType { get; init; }
         public required bool IsImplicit { get; init; }
-        public bool ParseFromString { get; init; }
-        public bool ParseTakesFormatProvider { get; init; }
+        public IMethodSymbol? ParseMethod { get; init; }
         public INamedTypeSymbol? TypeConverter { get; init; }
         public bool PassTargetTypeToConverter { get; init; }
     }
 
     /// <summary>
-    /// Returns whether the public static Parse overload to call takes an <see cref="IFormatProvider"/>, or null
-    /// when there is none (e.g. Parse implemented explicitly). Older frameworks lack Guid.Parse(string, IFormatProvider).
+    /// Finds the public static Parse method to call, or null when there is none (e.g. Parse implemented explicitly).
+    /// Like the reflection lookup in CastHelper, this takes the most derived Parse(string, IFormatProvider), which a
+    /// base type may declare. Parse(string) is only for older frameworks, which lack Guid.Parse(string, IFormatProvider).
     /// </summary>
-    private static bool? FindPublicParse(INamedTypeSymbol type)
+    private static IMethodSymbol? FindPublicParse(INamedTypeSymbol type, Compilation compilation)
     {
-        bool? found = null;
-        foreach (var method in type.GetMembers("Parse").OfType<IMethodSymbol>())
+        for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
         {
-            if (method is not { IsStatic: true, IsGenericMethod: false, DeclaredAccessibility: Accessibility.Public } || IsObsoleteAsError(method)
-                || method.Parameters.Length == 0 || method.Parameters[0].Type.SpecialType != SpecialType.System_String
-                || method.Parameters.Any(static p => p.RefKind is RefKind.Ref or RefKind.Out)
-                || !SymbolEqualityComparer.Default.Equals(method.ReturnType, type))
+            if (FindParseOverload(current, takesFormatProvider: true) is { } method)
             {
-                continue;
-            }
+                if (IsCallableFor(method))
+                {
+                    return method;
+                }
 
-            if (method.Parameters is [_, { Type.Name: "IFormatProvider", Type.ContainingNamespace.Name: "System" }])
-            {
-                return true;
-            }
-
-            if (method.Parameters.Length == 1)
-            {
-                found = false;
+                break;
             }
         }
 
-        return found;
+        return FindParseOverload(type, takesFormatProvider: false) is { } parse && IsCallableFor(parse) ? parse : null;
+
+        // A base type can declare its own type as the result and still create the derived one.
+        bool IsCallableFor(IMethodSymbol method)
+            => !IsObsoleteAsError(method)
+                && ((CSharpCompilation)compilation).ClassifyConversion(method.ReturnType, type) is { IsIdentity: true } or { IsReference: true } or { IsUnboxing: true };
     }
+
+    private static IMethodSymbol? FindParseOverload(INamedTypeSymbol type, bool takesFormatProvider)
+        => type.GetMembers("Parse").OfType<IMethodSymbol>().FirstOrDefault(method =>
+            method is { IsStatic: true, IsGenericMethod: false, DeclaredAccessibility: Accessibility.Public }
+            && method.Parameters.Length == (takesFormatProvider ? 2 : 1)
+            && method.Parameters[0].Type.SpecialType == SpecialType.System_String
+            && method.Parameters.All(static p => p.RefKind is not (RefKind.Ref or RefKind.Out))
+            && (!takesFormatProvider || method.Parameters[1].Type is { Name: "IFormatProvider", ContainingNamespace.Name: "System" }));
 }

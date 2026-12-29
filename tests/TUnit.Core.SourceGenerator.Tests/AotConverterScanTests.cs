@@ -135,6 +135,64 @@ public class AotConverterScanTests
     }
 
     [Test]
+    public async Task GeneratesParseConversionsForInheritedParse()
+    {
+        const string source = """
+            using System;
+            using System.Globalization;
+            using TUnit.Core;
+            public abstract class SelfBase<TSelf> : IParsable<TSelf> where TSelf : SelfBase<TSelf>
+            {
+                public static TSelf Parse(string s, IFormatProvider? provider) => null!;
+                static bool IParsable<TSelf>.TryParse(string? s, IFormatProvider? provider, out TSelf result) { result = null!; return true; }
+            }
+            public class Self : SelfBase<Self>;
+            public class Hiding : SelfBase<Hiding>, IParsable<Hiding>
+            {
+                public static new Hiding Parse(string s, IFormatProvider? provider) => null!;
+            }
+            public class NotHiding : SelfBase<NotHiding>
+            {
+                internal static new NotHiding Parse(string s, IFormatProvider? provider) => null!;
+                public static NotHiding Parse(string s, CultureInfo provider) => null!;
+            }
+            public abstract class ExplicitBase<TSelf> : IParsable<TSelf> where TSelf : ExplicitBase<TSelf>
+            {
+                static TSelf IParsable<TSelf>.Parse(string s, IFormatProvider? provider) => null!;
+                static bool IParsable<TSelf>.TryParse(string? s, IFormatProvider? provider, out TSelf result) { result = null!; return true; }
+                public static ExplicitBase<TSelf> Parse(string s, IFormatProvider? provider) => null!;
+            }
+            public class BaseTyped : ExplicitBase<BaseTyped>;
+            public class Unrelated : ExplicitBase<Unrelated>
+            {
+                public static new int Parse(string s, IFormatProvider? provider) => 0;
+            }
+            public abstract class ProtectedBase<TSelf> : IParsable<TSelf> where TSelf : ProtectedBase<TSelf>
+            {
+                static TSelf IParsable<TSelf>.Parse(string s, IFormatProvider? provider) => null!;
+                static bool IParsable<TSelf>.TryParse(string? s, IFormatProvider? provider, out TSelf result) { result = null!; return true; }
+                protected static TSelf Parse(string s, IFormatProvider? provider) => null!;
+            }
+            public class Protected : ProtectedBase<Protected>;
+            public class Tests
+            {
+                [Test, Arguments("a", "b", "c", "d", "e", "f")]
+                public void Parse(Self a, Hiding b, NotHiding c, BaseTyped d, Unrelated e, Protected f) { }
+            }
+            """;
+        var generated = await GenerateTypeConverters(source);
+
+        const string arguments = "(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);";
+        await Assert.That(generated).Contains("global::Self converted = global::SelfBase<global::Self>.Parse" + arguments);
+        await Assert.That(generated).Contains("global::Hiding converted = global::Hiding.Parse" + arguments);
+        await Assert.That(generated).Contains("global::NotHiding converted = global::SelfBase<global::NotHiding>.Parse" + arguments);
+        await Assert.That(generated).Contains("object? converted = global::ExplicitBase<global::BaseTyped>.Parse" + arguments);
+        await Assert.That(generated).Contains("if (converted is not (null or global::BaseTyped)) return value;");
+        await Assert.That(generated).DoesNotContain("global::Unrelated");
+        await Assert.That(generated).DoesNotContain("global::Protected");
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task GeneratesConversionsForClosedInheritedTestParameters(bool useMetadataReference)
