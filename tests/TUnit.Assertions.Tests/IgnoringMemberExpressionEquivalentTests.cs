@@ -574,4 +574,62 @@ public class IgnoringMemberExpressionEquivalentTests
         public int Id { get; set; }
         public string? Name { get; set; }
     }
+
+    public class EntityWithExplicitName : IHasName
+    {
+        public int Id { get; set; }
+
+        string? IHasName.Name => "explicit";
+    }
+
+    public class EntityWithBothNames : IHasName
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+
+        string? IHasName.Name => "explicit";
+    }
+
+    /// <summary>
+    /// The comparison only reads public members, so no path corresponds to an explicit interface
+    /// implementation: accepting the selector would add a path that excludes nothing, which is the
+    /// fail-open behaviour the expression overload exists to remove.
+    /// </summary>
+    [Test]
+    public async Task Member_Read_Through_An_Explicitly_Implemented_Interface_Is_Rejected()
+    {
+        var actual = new EntityWithExplicitName { Id = 1 };
+        var expected = new EntityWithExplicitName { Id = 1 };
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => ((IHasName)x).Name))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("implements explicitly");
+        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
+    }
+
+    /// <summary>
+    /// The sharper half of the same mistake: when an unrelated public member shares the name, the
+    /// selector reads the explicit implementation but the path would exclude the public member.
+    /// </summary>
+    [Test]
+    public async Task An_Interface_Cast_Does_Not_Exclude_An_Unrelated_Public_Member_Of_The_Same_Name()
+    {
+        var actual = new EntityWithBothNames { Id = 1, Name = "a" };
+        var expected = new EntityWithBothNames { Id = 1, Name = "b" };
+
+        await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => ((IHasName)x).Name))
+            .Throws<ArgumentException>();
+
+        // Named directly, the public member is excluded as always.
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => x.Name);
+    }
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 
@@ -20,6 +21,7 @@ internal static class MemberPathResolver
     /// <exception cref="ArgumentException">
     /// The selector is not a chain of property or field accesses rooted at its parameter.
     /// </exception>
+    [RequiresUnreferencedCode("Reads interface maps to validate a member selected through an interface cast.")]
     public static string Resolve<TValue, TMember>(Expression<Func<TValue, TMember>> selector, string paramName)
     {
         if (selector == null)
@@ -58,10 +60,32 @@ internal static class MemberPathResolver
                 continue;
             }
 
-            parts.Insert(0, memberExpression.Member.Name);
-
             // Null for a static member: the loop ends and the parameter check below rejects it.
-            body = UnwrapChainConversion(memberExpression.Expression);
+            var source = UnwrapChainConversion(memberExpression.Expression);
+
+            // A member read through a cast to an interface binds to the interface member. When the
+            // cast source implements it implicitly, that is the same public member the comparison
+            // reads by name, so the cast is transparent. When it implements it explicitly, the
+            // selector reads a member the comparison never visits - and if an unrelated public
+            // member shares the name, the path would silently exclude that one instead.
+            if (memberExpression.Member is PropertyInfo { DeclaringType.IsInterface: true } interfaceProperty
+                && memberExpression.Expression is UnaryExpression
+                && source is not null
+                && !source.Type.IsInterface
+                && !source.Type.IsGenericParameter
+                && interfaceProperty.DeclaringType!.IsAssignableFrom(source.Type)
+                && !IsImplementedPublicly(source.Type, interfaceProperty))
+            {
+                throw new ArgumentException(
+                    $"The member selector '{selector}' reads '{interfaceProperty.Name}' through an interface " +
+                    $"that '{source.Type.Name}' implements explicitly. Equivalency comparison only reads public " +
+                    "members, so no path corresponds to an explicit implementation. Select the public member " +
+                    "directly, or pass the path to IgnoringMember(string).",
+                    paramName);
+            }
+
+            parts.Insert(0, memberExpression.Member.Name);
+            body = source;
         }
 
         // The chain has to start at the lambda's parameter. Anything else - a captured variable,
@@ -76,6 +100,31 @@ internal static class MemberPathResolver
         }
 
         return string.Join(".", parts);
+    }
+
+    /// <summary>
+    /// Whether the type's implementation of the interface property is a public member, which is
+    /// what an ordinary implicit implementation is and an explicit one is not.
+    /// </summary>
+    [RequiresUnreferencedCode("Reads the interface map of the cast source type.")]
+    private static bool IsImplementedPublicly(Type type, PropertyInfo interfaceProperty)
+    {
+        var accessor = interfaceProperty.GetMethod ?? interfaceProperty.SetMethod;
+        if (accessor is null)
+        {
+            return false;
+        }
+
+        var map = type.GetInterfaceMap(interfaceProperty.DeclaringType!);
+        for (var i = 0; i < map.InterfaceMethods.Length; i++)
+        {
+            if (map.InterfaceMethods[i] == accessor)
+            {
+                return map.TargetMethods[i].IsPublic;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsNullableMember(MemberInfo member)
