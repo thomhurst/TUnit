@@ -438,4 +438,28 @@ public class TimeToleranceAssertionTests
             return new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
         }
     }
+
+    // The default DateTime rendering drops sub-second precision, so two values that differ by
+    // less than a second would print identically. The found value is rendered round-trip,
+    // which keeps the exact timestamp visible next to the exact difference.
+    [Test]
+    public async Task DateTime_Failure_Message_Shows_The_Found_Value_With_Sub_Second_Precision()
+    {
+        var exception = await Assert.ThrowsAsync<AssertionException>(
+            async () => await Assert.That(Noon.AddMilliseconds(250)).IsCloseTo(Noon, TimeSpan.FromMilliseconds(100)));
+
+        await Assert.That(exception.Message).Contains("found 2026-03-14T12:00:00.2500000Z");
+        await Assert.That(exception.Message).Contains("which differs by 00:00:00.2500000");
+    }
+
+    [Test]
+    public async Task DateTimeOffset_Failure_Message_Shows_The_Found_Value_With_Sub_Second_Precision()
+    {
+        var noon = new DateTimeOffset(2024, 6, 15, 12, 0, 0, TimeSpan.FromHours(2));
+
+        var exception = await Assert.ThrowsAsync<AssertionException>(
+            async () => await Assert.That(noon.AddMilliseconds(250)).IsCloseTo(noon, TimeSpan.FromMilliseconds(100)));
+
+        await Assert.That(exception.Message).Contains("found 2024-06-15T12:00:00.2500000+02:00");
+    }
 }

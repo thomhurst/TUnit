@@ -23,7 +23,7 @@ internal static class TimeIsCloseToAssertionExtensions
 
         return difference <= tolerance
             ? AssertionResult.Passed
-            : AssertionResult.Failed($"found {value}, which differs by {difference}");
+            : AssertionResult.Failed($"found {value:O}, which differs by {difference}");
     }
 
     /// <summary>
@@ -38,7 +38,7 @@ internal static class TimeIsCloseToAssertionExtensions
 
         return difference > tolerance
             ? AssertionResult.Passed
-            : AssertionResult.Failed($"found {value}, which differs by only {difference}");
+            : AssertionResult.Failed($"found {value:O}, which differs by only {difference}");
     }
 
     /// <summary>
@@ -55,7 +55,7 @@ internal static class TimeIsCloseToAssertionExtensions
 
         return difference <= tolerance
             ? AssertionResult.Passed
-            : AssertionResult.Failed($"found {value}, which differs by {difference}");
+            : AssertionResult.Failed($"found {value:O}, which differs by {difference}");
     }
 
     /// <summary>
@@ -70,7 +70,7 @@ internal static class TimeIsCloseToAssertionExtensions
 
         return difference > tolerance
             ? AssertionResult.Passed
-            : AssertionResult.Failed($"found {value}, which differs by only {difference}");
+            : AssertionResult.Failed($"found {value:O}, which differs by only {difference}");
     }
 
     /// <summary>
