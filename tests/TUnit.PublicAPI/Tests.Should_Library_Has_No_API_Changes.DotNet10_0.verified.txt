@@ -887,6 +887,15 @@ namespace .
         public static ..ShouldAssertion<string> StartWith(this ..IShouldSource<string> source, string expected, [.("expected")] string? expectedExpression = null) { }
         public static ..ShouldAssertion<string> StartWith(this ..IShouldSource<string> source, string expected,  comparison, [.("expected")] string? expectedExpression = null, [.("comparison")] string? comparisonExpression = null) { }
     }
+    public static class ShouldTimeIsCloseToAssertionExtensions
+    {
+        public static ..ShouldAssertion<> BeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ..ShouldAssertion<> BeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ..ShouldAssertion<> BeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ..ShouldAssertion<> NotBeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ..ShouldAssertion<> NotBeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ..ShouldAssertion<> NotBeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+    }
     public static class ShouldTimeOnlyAssertionExtensions
     {
         public static ..ShouldAssertion<> BeAM(this ..IShouldSource<> source) { }
