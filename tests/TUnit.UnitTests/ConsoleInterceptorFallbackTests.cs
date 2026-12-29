@@ -32,6 +32,41 @@ public class ConsoleInterceptorFallbackTests
     }
 
     [Test]
+    public async Task Context_Free_Partial_Writes_Without_Sinks_Reach_The_Original_Stream_Unchanged()
+    {
+        await RunWithoutContext(async () =>
+        {
+            _interceptor.Write("pre");
+            _interceptor.Flush();
+            _interceptor.Write('f');
+            await _interceptor.FlushAsync();
+            _interceptor.Write("ix".ToCharArray());
+            _interceptor.WriteLine(" suffix");
+            _interceptor.WriteLine();
+            _interceptor.WriteLine(string.Empty);
+            // Never flushed or terminated, as in a ProcessExit handler.
+            _interceptor.Write("end");
+        });
+
+        await Assert.That(_interceptor.Original.ToString()).IsEqualTo("prefix suffix\n\n\nend");
+    }
+
+    [Test]
+    public async Task Text_Buffered_While_A_Sink_Was_Registered_Comes_First()
+    {
+        TUnitLoggerFactory.SinkCollection.Add(new RecordingSink(), _contextFreeSinks);
+
+        await RunWithoutContext(() =>
+        {
+            _interceptor.Write("before ");
+            _contextFreeSinks.Drain();
+            return WriteLine("after", async: false);
+        });
+
+        await Assert.That(_interceptor.Original.ToString()).IsEqualTo("before after\n");
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Context_Free_Output_With_A_Sink_Goes_Only_To_The_Sink(bool async)
