@@ -316,7 +316,15 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
             // element type stands in for one. That is what lets a comparer reach a DateTime in a
             // List<DateTime> or the value side of a Dictionary<string, DateTime>. Resolving a
             // comparer is all it feeds, so it is skipped when there are none.
-            var elementType = _comparers == null ? null : ReflectionHelper.GetEnumerableElementType(expectedType);
+            //
+            // It comes from the collection's declared type, not from the runtime type of the
+            // instance, so that items follow the same rule as members: a member declared
+            // IEnumerable<Animal> holding a List<Dog> gives its items the declared type Animal
+            // whatever the list is made of. Taking the runtime type instead would make the
+            // comparer that runs depend on what the code under test happened to allocate.
+            var elementType = _comparers == null || declaredType == null
+                ? null
+                : ReflectionHelper.GetEnumerableElementType(declaredType);
 
             var maxCount = Math.Max(actualList.Count, expectedList.Count);
 

@@ -90,7 +90,8 @@ internal static class ReflectionHelper
     /// <summary>
     /// Gets the declared element type of an enumerable type, or null when it has none that is
     /// unambiguous: a non-generic enumerable, or one that implements <see cref="IEnumerable{T}"/>
-    /// more than once. Result is cached per <see cref="Type"/>.
+    /// more than once. <see cref="IEnumerable{T}"/> itself resolves to its own argument. Result is
+    /// cached per <see cref="Type"/>.
     /// </summary>
     /// <param name="type">The enumerable type to inspect.</param>
     /// <returns>The element type, or null when there is no single declared one.</returns>
@@ -121,7 +122,14 @@ internal static class ReflectionHelper
             return type.GetElementType();
         }
 
-        Type? elementType = null;
+        // GetInterfaces does not list the type itself, so IEnumerable<T> spelled out as the
+        // declared type of a member finds nothing below. Seed it here; nothing in the loop can
+        // contradict it, because a type cannot implement IEnumerable<T> twice through itself.
+        Type? elementType = type.IsInterface
+                            && type.IsGenericType
+                            && type.GetGenericTypeDefinition() == typeof(IEnumerable<>)
+            ? type.GetGenericArguments()[0]
+            : null;
 
         foreach (var implemented in type.GetInterfaces())
         {

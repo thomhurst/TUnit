@@ -519,6 +519,66 @@ public class EquivalencyComparerTests
         await TUnitAssert.That(exception!.Message).Contains("Value");
     }
 
+    // ---------------------------------------------------------------------------------------
+    // Collection items take the collection's declared element type.
+    // ---------------------------------------------------------------------------------------
+
+    [Test]
+    public async Task Collection_Items_Resolve_A_Comparer_From_The_Declared_Element_Type()
+    {
+        var actual = new Shelter { Residents = new List<Dog> { new() { Name = "Rex", Breed = "Collie" } } };
+        var expected = new Shelter { Residents = new List<Dog> { new() { Name = "Rex", Breed = "Beagle" } } };
+
+        // Shelter.Residents is declared IEnumerable<Animal>, so its items are Animal whatever the
+        // runtime list holds, and the Animal comparer stops the walk before it reads Breed.
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<Animal>((a, b) => a!.Name == b!.Name);
+    }
+
+    [Test]
+    public async Task A_Comparer_For_The_Runtime_Element_Type_Does_Not_Run_For_Collection_Items()
+    {
+        var actual = new Shelter { Residents = new List<Dog> { new() { Name = "Rex", Breed = "Collie" } } };
+        var expected = new Shelter { Residents = new List<Dog> { new() { Name = "Rex", Breed = "Beagle" } } };
+
+        // The list is a List<Dog>, but the declared element type is Animal, so a Dog comparer is
+        // no more applicable here than it is to a member declared Animal.
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<Dog>((a, b) => a!.Name == b!.Name);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("Breed");
+    }
+
+    [Test]
+    public async Task An_Interface_Typed_Collection_Member_Resolves_Its_Declared_Element_Type()
+    {
+        var actual = new Kennel { Occupants = new List<Dog> { new() { Name = "Rex", Breed = "Collie" } } };
+        var expected = new Kennel { Occupants = new List<Dog> { new() { Name = "Rex", Breed = "Beagle" } } };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<Animal>((a, b) => a!.Name == b!.Name);
+    }
+
+    [Test]
+    public async Task A_Comparer_For_The_Runtime_Element_Type_Does_Not_Run_For_An_Interface_Typed_Member()
+    {
+        var actual = new Kennel { Occupants = new List<Dog> { new() { Name = "Rex", Breed = "Collie" } } };
+        var expected = new Kennel { Occupants = new List<Dog> { new() { Name = "Rex", Breed = "Beagle" } } };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<Dog>((a, b) => a!.Name == b!.Name);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("Breed");
+    }
+
     private static Report BuildReport(DateTime at) => new()
     {
         Name = "quarterly",
@@ -693,5 +753,15 @@ public class EquivalencyComparerTests
     {
         public int Value { get; init; }
         public string Note { get; init; } = string.Empty;
+    }
+
+    private class Shelter
+    {
+        public IEnumerable<Animal> Residents { get; init; } = [];
+    }
+
+    private class Kennel
+    {
+        public IReadOnlyList<Animal> Occupants { get; init; } = [];
     }
 }
