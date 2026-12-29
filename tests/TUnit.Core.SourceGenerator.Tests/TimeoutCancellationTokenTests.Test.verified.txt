@@ -36,41 +36,29 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
                 case 3:
                 {
                     var context = global::TUnit.Core.TestContext.Current;
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.DataTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.DataTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
                 }
                 case 4:
                 {
                     var context = global::TUnit.Core.TestContext.Current;
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.DataSourceTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.DataSourceTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
                 }
                 case 5:
                 {
                     var context = global::TUnit.Core.TestContext.Current;
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.MatrixTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.MatrixTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));

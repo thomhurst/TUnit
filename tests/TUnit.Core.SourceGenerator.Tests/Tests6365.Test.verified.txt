@@ -19,15 +19,11 @@ internal static class TUnit_TestProject_Bugs__6365_Tests__TestSource
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.Typed_MethodDataSource_Uses_Provider_Instance(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._6365.Tests.TestCase>(args[0])));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.Typed_MethodDataSource_Uses_Provider_Instance(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._6365.Tests.TestCase>(args[0])));
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));

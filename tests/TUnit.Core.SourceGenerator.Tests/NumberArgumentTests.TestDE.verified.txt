@@ -19,81 +19,57 @@ internal static class TUnit_TestProject_NumberArgumentTests__TestSource
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.Int(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.Int(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 1:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.Double(global::TUnit.Core.Helpers.CastHelper.Cast<double>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.Double(global::TUnit.Core.Helpers.CastHelper.Cast<double>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 2:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.Float(global::TUnit.Core.Helpers.CastHelper.Cast<float>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.Float(global::TUnit.Core.Helpers.CastHelper.Cast<float>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 3:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.Long(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.Long(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 4:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.ULong(global::TUnit.Core.Helpers.CastHelper.Cast<ulong>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.ULong(global::TUnit.Core.Helpers.CastHelper.Cast<ulong>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 5:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.UInt(global::TUnit.Core.Helpers.CastHelper.Cast<uint>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.UInt(global::TUnit.Core.Helpers.CastHelper.Cast<uint>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));

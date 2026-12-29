@@ -19,29 +19,21 @@ internal static class TUnit_TestProject_NullableByteArgumentTests__TestSource
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<byte?>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<byte?>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 1:
                 {
-                    switch (args.Length)
+                    if (args.Length != 2)
                     {
-                        case 2:
-                            {
-                                instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<byte>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<byte?>(args[1]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 2 arguments, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(2, args.Length);
                     }
+                    instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<byte>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<byte?>(args[1]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));

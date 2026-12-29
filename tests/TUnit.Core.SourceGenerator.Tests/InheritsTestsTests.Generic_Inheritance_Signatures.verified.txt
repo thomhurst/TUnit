@@ -2065,16 +2065,12 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
     {
         try
         {
-            switch (args.Length)
+            if (args.Length != 1)
             {
-                case 1:
-                    {
-                        instance.Overload(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                        return default(global::System.Threading.Tasks.ValueTask);
-                    }
-                default:
-                    throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
             }
+            instance.Overload(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+            return default(global::System.Threading.Tasks.ValueTask);
         }
         catch (global::System.Exception ex)
         {
