@@ -198,23 +198,59 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         // attribute asks for a negated method, so a class that never mentions NegatedMethodName keeps
         // whatever a parameter of that name means to it today.
         var wantsNegation = !string.IsNullOrEmpty(negatedMethodName);
-        var everyConstructorAcceptsNegation = true;
 
-        var constructorData = new List<ConstructorData>();
+        var validConstructors = new List<IMethodSymbol>();
         foreach (var constructor in constructors)
         {
-            if (!IsValidConstructor(constructor))
+            if (IsValidConstructor(constructor))
             {
-                continue;
+                validConstructors.Add(constructor);
             }
+        }
+
+        // Negation support is decided for the class as a whole, before any signature is trimmed.
+        // Deciding it per constructor would strip the negation parameter from the constructors
+        // that do accept it while the class is being rejected, and the stripped positive method
+        // can then collide with another constructor's: C(context) and C(context, bool negated)
+        // would both generate the same positive signature.
+        DiagnosticInfo? diagnostic = null;
+        if (wantsNegation && validConstructors.Count > 0)
+        {
+            foreach (var constructor in validConstructors)
+            {
+                if (AcceptsNegation(constructor))
+                {
+                    continue;
+                }
+
+                // Emitting the negated method anyway would construct the positive assertion under
+                // the negated name, so it would silently assert the positive condition: a test
+                // calling the negated method would pass exactly when the positive one does.
+                // Report instead, and emit the positive surface unchanged.
+                diagnostic = DiagnosticInfo.Create(
+                    NegationParameterMissingRule,
+                    GetAttributeLocation(context, attributeData),
+                    classSymbol.Name,
+                    negatedMethodName!,
+                    NegationParameterName);
+                negatedMethodName = null;
+                wantsNegation = false;
+                break;
+            }
+        }
+
+        var constructorData = new List<ConstructorData>();
+        foreach (var constructor in validConstructors)
+        {
 
             // The pinned overload only earns its place when a non-inferable own type parameter forces
             // the caller to name type arguments; otherwise it is redundant with the covariant overload.
             var emitPinned = receiverIsCovariantCandidate
                 && !CovarianceHelper.OwnGenericsAreInferable(constructor, ownTypeParameters);
 
-            var acceptsNegation = wantsNegation && AcceptsNegation(constructor);
-            everyConstructorAcceptsNegation &= acceptsNegation;
+            // When wantsNegation survived the class-wide check above, every constructor here
+            // accepts the parameter.
+            var acceptsNegation = wantsNegation;
 
             // The generated methods supply the negation argument themselves, so it is not a parameter
             // of theirs: drop it from the signature, the expression string and the inherited docs.
@@ -234,22 +270,6 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
                 classDocumentationId is null ? null : GetDocumentationId(constructor, cancellationToken),
                 constructor.Parameters[0].Name,
                 acceptsNegation));
-        }
-
-        DiagnosticInfo? diagnostic = null;
-        if (wantsNegation && constructorData.Count > 0 && !everyConstructorAcceptsNegation)
-        {
-            // Emitting the negated method anyway would construct the positive assertion under the
-            // negated name, so it would silently assert the positive condition: a test calling the
-            // negated method would pass exactly when the positive one does.
-            // Report instead, and emit only the positive surface.
-            diagnostic = DiagnosticInfo.Create(
-                NegationParameterMissingRule,
-                GetAttributeLocation(context, attributeData),
-                classSymbol.Name,
-                negatedMethodName!,
-                NegationParameterName);
-            negatedMethodName = null;
         }
 
         return (new AssertionExtensionData(

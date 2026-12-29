@@ -103,4 +103,51 @@ internal class NegatedAssertionExtensionTests
         await Assert.That(extensions).Contains("IsTrue(this IAssertionSource<bool> source)");
         await Assert.That(extensions).DoesNotContain("IsFalse");
     }
+
+    private const string MixedConstructorsSource =
+        """
+        using System.Threading.Tasks;
+        using TUnit.Assertions.Attributes;
+        using TUnit.Assertions.Core;
+
+        namespace Negation;
+
+        [AssertionExtension("IsTrue", NegatedMethodName = "IsFalse")]
+        public class TruthAssertion : Assertion<bool>
+        {
+            public TruthAssertion(AssertionContext<bool> context) : base(context)
+            {
+            }
+
+            public TruthAssertion(AssertionContext<bool> context, bool negated) : base(context)
+            {
+            }
+
+            protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<bool> metadata)
+                => Task.FromResult(AssertionResult.Passed);
+
+            protected override string GetExpectation() => "to be true";
+        }
+        """;
+
+    /// <summary>
+    /// Negation support is a property of the class, not of one constructor. When one constructor
+    /// lacks the parameter, the class is reported and every positive method keeps its full
+    /// signature: trimming `negated` from the second constructor here would collapse both positive
+    /// methods into the same signature, and the generated file would not compile.
+    /// </summary>
+    [Test]
+    public async Task A_Class_Where_Only_Some_Constructors_Accept_Negation_Keeps_Distinct_Positive_Overloads()
+    {
+        var (sources, diagnostics) = AssertionMethodGeneratorRunner.Run<AssertionExtensionGenerator>(MixedConstructorsSource);
+
+        await Assert.That(diagnostics.Single(d => d.Id == "TUNITGEN009").Severity).IsEqualTo(DiagnosticSeverity.Error);
+
+        var extensions = sources.Single();
+        await Assert.That(extensions).Contains("IsTrue(this IAssertionSource<bool> source)");
+        await Assert.That(extensions).Contains("bool negated");
+        await Assert.That(extensions).DoesNotContain("IsFalse");
+
+        await CompileChecker.AssertNoErrors([MixedConstructorsSource, .. sources]);
+    }
 }
