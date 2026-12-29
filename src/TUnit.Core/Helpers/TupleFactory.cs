@@ -126,7 +126,7 @@ public static class TupleFactory
     /// </summary>
     public static bool IsTupleType(Type type)
     {
-        return type.IsGenericType && type.GetGenericTypeDefinition().FullName?.StartsWith("System.ValueTuple") == true;
+        return type.IsGenericType && type.GetGenericTypeDefinition().FullName?.StartsWith("System.ValueTuple", StringComparison.Ordinal) == true;
     }
     
     /// <summary>
@@ -142,7 +142,7 @@ public static class TupleFactory
         
         // This method should only be called from contexts that are already handling reflection
         // and have the appropriate RequiresUnreferencedCode attributes
-        if (!tupleType.IsGenericType || !tupleType.GetGenericTypeDefinition().FullName?.StartsWith("System.ValueTuple") == true)
+        if (!tupleType.IsGenericType || !tupleType.GetGenericTypeDefinition().FullName?.StartsWith("System.ValueTuple", StringComparison.Ordinal) == true)
         {
             return false;
         }

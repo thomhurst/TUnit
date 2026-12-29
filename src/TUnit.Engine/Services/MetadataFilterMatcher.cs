@@ -43,6 +43,8 @@ internal readonly struct FilterHints
     /// </summary>
     public bool HasHints => AssemblyName != null || Namespace != null || ClassName != null || MethodName != null;
 
+    private static readonly ConcurrentDictionary<Assembly, string?> AssemblyNameCache = new();
+
     /// <summary>
     /// Check if a type could match this filter based on the hints.
     /// Returns true if no hints or if the type matches all available hints.
@@ -52,7 +54,9 @@ internal readonly struct FilterHints
         // Check assembly name hint
         if (AssemblyName != null)
         {
-            var typeAssemblyName = type.Assembly.GetName().Name;
+            // Assembly.GetName() parses the identity and allocates an AssemblyName on every call,
+            // and pruning asks this of every type in every scanned assembly.
+            var typeAssemblyName = AssemblyNameCache.GetOrAdd(type.Assembly, static a => a.GetName().Name);
             if (typeAssemblyName != AssemblyName)
             {
                 return false;
@@ -76,8 +80,8 @@ internal readonly struct FilterHints
             // type.Name is just the innermost name
             var nestedName = TUnit.Core.Extensions.TestContextExtensions.GetNestedTypeName(type);
             if (!CouldNestedNameMatch(nestedName)
-                && type.Name != ClassName
-                && !type.Name.StartsWith(ClassName + "`")
+                && !type.Name.Equals(ClassName, StringComparison.Ordinal)
+                && !StartsWithClassNameThen(type.Name, '`')
                 // Filter paths name each class without its generic arity, e.g. "Outer+Inner" for a class
                 // nested in Outer<T>, whose reflected name is "Outer`1+Inner" (#7969).
                 && (nestedName.IndexOf('`') < 0 || !CouldNestedNameMatch(StripGenericArity(nestedName))))
@@ -91,10 +95,32 @@ internal readonly struct FilterHints
 
     private bool CouldNestedNameMatch(string nestedName)
     {
-        return nestedName == ClassName
-               || nestedName.StartsWith(ClassName + "`")
-               || nestedName.EndsWith("+" + ClassName)
-               || nestedName.StartsWith(ClassName + "+");
+        return nestedName.Equals(ClassName, StringComparison.Ordinal)
+               || StartsWithClassNameThen(nestedName, '`')
+               || StartsWithClassNameThen(nestedName, '+')
+               || EndsWithPlusClassName(nestedName);
+    }
+
+    // `name` is `ClassName` followed by `separator`: the concatenations these replace
+    // (`ClassName + "`"`) allocated a string per candidate type, and the culture-sensitive
+    // StartsWith/EndsWith overloads compare reflected type names under the current culture.
+    private bool StartsWithClassNameThen(string name, char separator)
+    {
+        var className = ClassName!;
+
+        return name.Length > className.Length
+               && name[className.Length] == separator
+               && name.AsSpan(0, className.Length).Equals(className.AsSpan(), StringComparison.Ordinal);
+    }
+
+    // `name` ends with '+' followed by `ClassName`.
+    private bool EndsWithPlusClassName(string name)
+    {
+        var className = ClassName!;
+
+        return name.Length > className.Length
+               && name[name.Length - className.Length - 1] == '+'
+               && name.AsSpan(name.Length - className.Length).Equals(className.AsSpan(), StringComparison.Ordinal);
     }
 
     // Removes the "`N" arity suffix from each '+'-separated part of a nested type name.
@@ -127,10 +153,7 @@ internal readonly struct FilterHints
     {
         if (ClassName != null)
         {
-            if (testClassName != ClassName
-                && !testClassName.StartsWith(ClassName + "`")
-                && !testClassName.EndsWith("+" + ClassName)
-                && !testClassName.StartsWith(ClassName + "+"))
+            if (!CouldNestedNameMatch(testClassName))
             {
                 return false;
             }

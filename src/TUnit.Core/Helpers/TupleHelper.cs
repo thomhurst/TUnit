@@ -93,8 +93,8 @@ public static class TupleHelper
         return type.IsAssignableTo(typeof(ITuple));
 #else
         return type.IsGenericType && (
-            type.FullName?.StartsWith("System.ValueTuple`") == true ||
-            type.FullName?.StartsWith("System.Tuple`") == true
+            type.FullName?.StartsWith("System.ValueTuple`", StringComparison.Ordinal) == true ||
+            type.FullName?.StartsWith("System.Tuple`", StringComparison.Ordinal) == true
         );
 #endif
     }
@@ -129,7 +129,7 @@ public static class TupleHelper
         var members = TupleMembers.GetOrAdd(value.GetType(), static type =>
         {
             var count = type.GetGenericArguments().Length;
-            var isValueTuple = type.FullName!.StartsWith("System.ValueTuple`");
+            var isValueTuple = type.FullName!.StartsWith("System.ValueTuple`", StringComparison.Ordinal);
             var result = new MemberInfo[count];
             for (var i = 0; i < count; i++)
             {

@@ -298,7 +298,7 @@ public static class StaticPropertyReflectionInitializer
         }
 
         // Skip system and framework assemblies
-        if (name.StartsWith("System") || name.StartsWith("Microsoft") || name == "mscorlib" || name == "netstandard")
+        if (name.StartsWith("System", StringComparison.Ordinal) || name.StartsWith("Microsoft", StringComparison.Ordinal) || name == "mscorlib" || name == "netstandard")
         {
             return false;
         }
@@ -311,6 +311,6 @@ public static class StaticPropertyReflectionInitializer
 
         // Only scan assemblies that reference TUnit
         return assembly.GetReferencedAssemblies().Any(a =>
-            a.Name != null && (a.Name.StartsWith("TUnit") || a.Name == "TUnit"));
+            a.Name != null && (a.Name.StartsWith("TUnit", StringComparison.Ordinal) || a.Name == "TUnit"));
     }
 }

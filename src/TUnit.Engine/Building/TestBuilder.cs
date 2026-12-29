@@ -846,7 +846,7 @@ internal sealed class TestBuilder : ITestBuilder
 
                         // Check if it's a generic Matrix attribute
                         if (attrType.IsGenericType &&
-                            attrType.GetGenericTypeDefinition().Name.StartsWith("Matrix"))
+                            attrType.GetGenericTypeDefinition().Name.StartsWith("Matrix", StringComparison.Ordinal))
                         {
                             var matrixTypeArg = attrType.GetGenericArguments()[0];
                             typeMapping[actualParamType] = matrixTypeArg;
