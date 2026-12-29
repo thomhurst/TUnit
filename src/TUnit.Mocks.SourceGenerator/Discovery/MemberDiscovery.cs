@@ -791,6 +791,7 @@ internal static class MemberDiscovery
                 {
                     Name = MethodTypeParameterRenames.GetName(tp),
                     Constraints = tp.GetGenericConstraints(),
+                    DynamicallyAccessedMembersAttribute = tp.GetDynamicallyAccessedMembersAttribute(compilation),
                     HasReferenceTypeConstraint = tp.HasReferenceTypeConstraint,
                     IsReferenceType = tp.IsReferenceType,
                     HasValueTypeConstraint = tp.HasValueTypeConstraint,

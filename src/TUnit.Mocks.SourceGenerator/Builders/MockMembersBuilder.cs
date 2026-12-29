@@ -527,6 +527,10 @@ internal static class MockMembersBuilder
                 .Concat(model.TypeParameters.Select(tp => tp.Name))) + ">";
     }
 
+    private static string GetCombinedTypeParameterDeclarationList(MockTypeModel model, MockMemberModel method)
+        => MockImplBuilder.FormatTypeParameterDeclarationList(
+            new EquatableArray<MockTypeParameterModel>(method.TypeParameters.Concat(model.TypeParameters).ToImmutableArray()));
+
     private static string GetCombinedConstraintClauses(MockTypeModel model, MockMemberModel method)
     {
         var modelConstraints = MockImplBuilder.GetConstraintClauses(model);
@@ -581,7 +585,7 @@ internal static class MockMembersBuilder
         // TransitionsTo/Then and the ICallVerification forwards) lives in the runtime base class;
         // only the per-method typed members are emitted here.
         writer.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-        using (writer.Block($"{visibility} sealed class {wrapperTypeName} : global::TUnit.Mocks.MockMethodCallBase<{wrapperTypeName}, {returnType}>{typeConstraints}"))
+        using (writer.Block($"{visibility} sealed class {wrapperCtorName}{GetCombinedTypeParameterDeclarationList(model, method)} : global::TUnit.Mocks.MockMethodCallBase<{wrapperTypeName}, {returnType}>{typeConstraints}"))
         {
             EmitWrapperConstructor(writer, wrapperCtorName, method.IsGenericMethod);
 
@@ -652,7 +656,7 @@ internal static class MockMembersBuilder
         // setup because void methods are commonly used without chaining (e.g.
         // mock.Log(Arg.Any<string>()) in strict mode).
         writer.AppendLine($"[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-        using (writer.Block($"{visibility} sealed class {wrapperTypeName} : global::TUnit.Mocks.VoidMockMethodCallBase<{wrapperTypeName}>{typeConstraints}"))
+        using (writer.Block($"{visibility} sealed class {wrapperCtorName}{GetCombinedTypeParameterDeclarationList(model, method)} : global::TUnit.Mocks.VoidMockMethodCallBase<{wrapperTypeName}>{typeConstraints}"))
         {
             EmitWrapperConstructor(writer, wrapperCtorName, method.IsGenericMethod);
 
@@ -1010,7 +1014,7 @@ internal static class MockMembersBuilder
         {
             if (model.TypeParameters.Length > 0 && method.TypeParameters.Length > 0)
             {
-                using (writer.Block($"extension{MockImplBuilder.GetTypeParameterList(model)}(global::TUnit.Mocks.Mock<{MockImplBuilder.GetMockableTypeName(model)}> {GetSetupIdentifier(model, "mock")}){MockImplBuilder.GetConstraintClauses(model)}"))
+                using (writer.Block($"extension{MockImplBuilder.GetTypeParameterDeclarationList(model)}(global::TUnit.Mocks.Mock<{MockImplBuilder.GetMockableTypeName(model)}> {GetSetupIdentifier(model, "mock")}){MockImplBuilder.GetConstraintClauses(model)}"))
                 {
                     EmitOverloads(method, captureModelTypeParameters: true);
                 }
@@ -1032,7 +1036,7 @@ internal static class MockMembersBuilder
 
     private static void GenerateGenericMethodExtensionBlock(CodeWriter writer, MockMemberModel method, MockTypeModel model, string safeName)
     {
-        var modelTypeParams = MockImplBuilder.GetTypeParameterList(model);
+        var modelTypeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var modelConstraints = MockImplBuilder.GetConstraintClauses(model);
 
         using (writer.Block($"extension{modelTypeParams}(global::TUnit.Mocks.Mock<{MockImplBuilder.GetMockableTypeName(model)}> {GetSetupIdentifier(model, "mock")}){modelConstraints}"))
@@ -1390,8 +1394,8 @@ internal static class MockMembersBuilder
 
         var paramList = GetArgParameterList(method, includeRefStructArgs);
         var typeParams = captureModelTypeParameters
-            ? MockImplBuilder.GetTypeParameterList(method)
-            : GetCombinedTypeParameterList(model, method);
+            ? MockImplBuilder.GetTypeParameterDeclarationList(method)
+            : GetCombinedTypeParameterDeclarationList(model, method);
         var constraints = captureModelTypeParameters
             ? MockImplBuilder.GetConstraintClauses(method)
             : GetCombinedConstraintClauses(model, method);
@@ -1513,8 +1517,8 @@ internal static class MockMembersBuilder
         var (useTypedWrapper, returnType, setupReturnType) = GetReturnTypeInfo(method, model, safeName);
 
         var typeParams = captureModelTypeParameters
-            ? MockImplBuilder.GetTypeParameterList(method)
-            : GetCombinedTypeParameterList(model, method);
+            ? MockImplBuilder.GetTypeParameterDeclarationList(method)
+            : GetCombinedTypeParameterDeclarationList(model, method);
         var constraints = captureModelTypeParameters
             ? MockImplBuilder.GetConstraintClauses(method)
             : GetCombinedConstraintClauses(model, method);
@@ -1625,8 +1629,8 @@ internal static class MockMembersBuilder
 
         var paramList = string.Join(", ", paramParts);
         var typeParams = captureModelTypeParameters
-            ? MockImplBuilder.GetTypeParameterList(method)
-            : GetCombinedTypeParameterList(model, method);
+            ? MockImplBuilder.GetTypeParameterDeclarationList(method)
+            : GetCombinedTypeParameterDeclarationList(model, method);
         var constraints = captureModelTypeParameters
             ? MockImplBuilder.GetConstraintClauses(method)
             : GetCombinedConstraintClauses(model, method);
@@ -1706,7 +1710,7 @@ internal static class MockMembersBuilder
     private static void GeneratePropertyExtensionBlock(CodeWriter writer, List<MockMemberModel> props, MockTypeModel model, string safeName)
     {
         var mockableType = MockImplBuilder.GetMockableTypeName(model);
-        var typeParams = MockImplBuilder.GetTypeParameterList(model);
+        var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var constraints = MockImplBuilder.GetConstraintClauses(model);
         using (writer.Block($"extension{typeParams}(global::TUnit.Mocks.Mock<{mockableType}> {GetSetupIdentifier(model, "mock")}){constraints}"))
         {
@@ -1750,7 +1754,7 @@ internal static class MockMembersBuilder
     private static void GenerateIndexerExtensionMethods(CodeWriter writer, MockMemberModel indexer, MockTypeModel model)
     {
         var mockableType = MockImplBuilder.GetMockableTypeName(model);
-        var typeParams = MockImplBuilder.GetTypeParameterList(model);
+        var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var constraints = MockImplBuilder.GetConstraintClauses(model);
         var extensionParam = $"this global::TUnit.Mocks.Mock<{mockableType}> {GetSetupIdentifier(model, "mock")}";
 
@@ -1832,7 +1836,7 @@ internal static class MockMembersBuilder
         }
 
         var mockableType = MockImplBuilder.GetMockableTypeName(model);
-        var typeParams = MockImplBuilder.GetTypeParameterList(model);
+        var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var constraints = MockImplBuilder.GetConstraintClauses(model);
         var receiverParam = $"this global::TUnit.Mocks.Mock<{mockableType}> mock";
 
@@ -1912,7 +1916,7 @@ internal static class MockMembersBuilder
     private static void GenerateRaiseExtensionMethods(CodeWriter writer, MockTypeModel model)
     {
         var mockableType = MockImplBuilder.GetMockableTypeName(model);
-        var typeParams = MockImplBuilder.GetTypeParameterList(model);
+        var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var constraints = MockImplBuilder.GetConstraintClauses(model);
         bool first = true;
         foreach (var evt in model.Events.Where(IsConfigurableEvent))
@@ -2025,8 +2029,8 @@ internal static class MockMembersBuilder
         var paramList = GetArgParameterList(method, includeRefStructArgs,
             p => $"params global::TUnit.Mocks.Arguments.Arg<{p.ParamsElementType}>[] {p.Name}");
         var typeParams = captureModelTypeParameters
-            ? MockImplBuilder.GetTypeParameterList(method)
-            : GetCombinedTypeParameterList(model, method);
+            ? MockImplBuilder.GetTypeParameterDeclarationList(method)
+            : GetCombinedTypeParameterDeclarationList(model, method);
         var constraints = captureModelTypeParameters
             ? MockImplBuilder.GetConstraintClauses(method)
             : GetCombinedConstraintClauses(model, method);
@@ -2092,8 +2096,8 @@ internal static class MockMembersBuilder
         var (useTypedWrapper, returnType, setupReturnType) = GetReturnTypeInfo(method, model, safeName);
 
         var typeParams = captureModelTypeParameters
-            ? MockImplBuilder.GetTypeParameterList(method)
-            : GetCombinedTypeParameterList(model, method);
+            ? MockImplBuilder.GetTypeParameterDeclarationList(method)
+            : GetCombinedTypeParameterDeclarationList(model, method);
         var constraints = captureModelTypeParameters
             ? MockImplBuilder.GetConstraintClauses(method)
             : GetCombinedConstraintClauses(model, method);

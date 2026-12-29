@@ -1,0 +1,209 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using TUnit.Tests.Shared;
+
+namespace TUnit.Mocks.SourceGenerator.Tests;
+
+/// <summary>
+/// Regression tests for #8217: <c>[DynamicallyAccessedMembers]</c> on a mocked type parameter (for
+/// example <c>IOptions&lt;TOptions&gt;</c>) was missing from the generated declarations, so a Native
+/// AOT publish reported IL2091 for the generated mock.
+/// </summary>
+public class Issue8217Tests : SnapshotTestBase
+{
+    private const string Attribute = "global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers";
+
+    private const string ExternalContract = """
+        namespace External
+        {
+            using System.Diagnostics.CodeAnalysis;
+
+            public interface IOptionsSource<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TOptions>
+            {
+                TOptions Value { get; }
+            }
+        }
+
+        namespace System.Diagnostics.CodeAnalysis
+        {
+            ACCESSIBILITY enum DynamicallyAccessedMemberTypes { PublicParameterlessConstructor = 1 }
+
+            ACCESSIBILITY sealed class DynamicallyAccessedMembersAttribute : Attribute
+            {
+                public DynamicallyAccessedMembersAttribute(DynamicallyAccessedMemberTypes memberTypes) { }
+            }
+        }
+        """;
+
+    private const string ExternalUsage = """
+        public class Usage
+        {
+            void M()
+            {
+                _ = TUnit.Mocks.Mock.Of<External.IOptionsSource<string>>();
+            }
+        }
+        """;
+
+    [Test]
+    public Task Dynamically_Accessed_Members_Snapshot()
+        => VerifyGeneratorOutput("""
+            using System;
+            using System.Diagnostics.CodeAnalysis;
+            using TUnit.Mocks;
+
+            public interface IOptionsSource<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TOptions, TKey>
+                where TOptions : class
+            {
+                TOptions Value { get; }
+                TOptions Get(TKey key, string? name);
+                TService Resolve<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TService>(string name);
+                event EventHandler<TOptions>? Changed;
+            }
+
+            public class Usage
+            {
+                void M()
+                {
+                    _ = Mock.Of<IOptionsSource<string, int>>();
+                }
+            }
+            """);
+
+    [Test]
+    public async Task Generic_Method_Override_Keeps_The_Attribute()
+    {
+        var sources = RunGenerator("""
+            using System.Diagnostics.CodeAnalysis;
+            using TUnit.Mocks;
+
+            public abstract class Resolver
+            {
+                public abstract T Resolve<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>();
+            }
+
+            public class Usage
+            {
+                void M()
+                {
+                    _ = Mock.Of<Resolver>();
+                }
+            }
+            """);
+
+        await Assert.That(string.Join("\n", sources)).Contains($"override T Resolve<[{Attribute}(");
+    }
+
+    [Test]
+    public async Task Internal_Copy_In_The_Mocked_Assembly_Resolves_To_The_Framework_Attribute()
+    {
+        var reference = CreateExternalAssemblyReference(ExternalContract.Replace("ACCESSIBILITY", "internal"));
+
+        AssertMockCodeCompiles(reference);
+        await Assert.That(string.Join("\n", RunGenerator(ExternalUsage, [reference]))).Contains(Attribute);
+    }
+
+    [Test]
+    public async Task Ambiguous_Attribute_Is_Left_Out()
+    {
+        // The generated code cannot name an attribute that two references declare (CS0433).
+        var reference = CreateExternalAssemblyReference(ExternalContract.Replace("ACCESSIBILITY", "public"));
+
+        AssertMockCodeCompiles(reference);
+        await Assert.That(string.Join("\n", RunGenerator(ExternalUsage, [reference]))).DoesNotContain(Attribute);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Other_Declaration_Of_Only_The_Enum_Leaves_The_Attribute_Out(bool inReference)
+    {
+        // The attribute resolves, but the cast to its enum would be ambiguous (CS0433) or name an enum
+        // that the attribute does not take (CS1503).
+        const string enumOnly = """
+            namespace System.Diagnostics.CodeAnalysis
+            {
+                public enum DynamicallyAccessedMemberTypes { PublicParameterlessConstructor = 1 }
+            }
+            """;
+        var contract = CreateExternalAssemblyReference(ExternalContract.Replace("ACCESSIBILITY", "internal"));
+        var usage = inReference ? ExternalUsage : ExternalUsage + enumOnly;
+        MetadataReference[] references = inReference
+            ? [contract, CreateExternalAssemblyReference(enumOnly, "EnumOnly")]
+            : [contract];
+
+        AssertMockCodeCompiles(usage, references);
+        await Assert.That(string.Join("\n", RunGenerator(usage, references))).DoesNotContain(Attribute);
+    }
+
+    [Test]
+    public async Task Extern_Aliased_Copy_Does_Not_Hide_The_Framework_Attribute()
+    {
+        var reference = CreateExternalAssemblyReference(ExternalContract.Replace("ACCESSIBILITY", "public")).WithAliases(["LibAlias"]);
+        var usage = "extern alias LibAlias;\n" + ExternalUsage.Replace("External.", "LibAlias::External.");
+
+        await Assert.That(string.Join("\n", RunGenerator(usage, [reference]))).Contains(Attribute);
+    }
+
+    private static void AssertMockCodeCompiles(MetadataReference reference)
+        => AssertMockCodeCompiles(ExternalUsage, [reference]);
+
+    private static void AssertMockCodeCompiles(string source, MetadataReference[]? references = null)
+    {
+        var parseOptions = GeneratorTestInput.ParseOptions;
+        var trees = RunGenerator(source, references)
+            .Select(RemoveExtensionBlocks)
+            .Prepend(source)
+            .Select(text => CSharpSyntaxTree.ParseText(text, parseOptions));
+
+        var errors = CSharpCompilation.Create(
+                "TestAssembly",
+                trees,
+                [.. GetCachedReferences(), .. references ?? []],
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
+            .GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+
+        if (errors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Generated compilation failed:{Environment.NewLine}{string.Join(Environment.NewLine, errors)}");
+        }
+    }
+
+    /// <summary>
+    /// The pinned test Roslyn predates C# 14 extension blocks, and one it cannot parse derails the rest
+    /// of its file. Without them, everything else in the file has to compile. TUnit.Mocks.Aot.Tests
+    /// compiles the complete output with the SDK.
+    /// </summary>
+    private static string RemoveExtensionBlocks(string source)
+    {
+        var kept = new List<string>();
+        string? blockEnd = null;
+
+        foreach (var line in source.ReplaceLineEndings("\n").Split('\n'))
+        {
+            if (blockEnd is not null)
+            {
+                if (line == blockEnd)
+                {
+                    blockEnd = null;
+                }
+
+                continue;
+            }
+
+            var content = line.TrimStart();
+            if (content.StartsWith("extension<", StringComparison.Ordinal) || content.StartsWith("extension(", StringComparison.Ordinal))
+            {
+                blockEnd = line[..^content.Length] + "}";
+                continue;
+            }
+
+            kept.Add(line);
+        }
+
+        return string.Join('\n', kept);
+    }
+}
