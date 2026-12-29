@@ -223,11 +223,11 @@ public static partial class NegatableDocumentedAssertionExtensions
 {
 
     /// <inheritdoc cref="T:TUnit.Assertions.Tests.TestData.NegatableDocumentedAssertion" path="/*[self::summary or self::remarks or self::typeparam]"/>
-    /// <inheritdoc cref="M:TUnit.Assertions.Tests.TestData.NegatableDocumentedAssertion.#ctor(TUnit.Assertions.Core.AssertionContext{System.Boolean})" path="/*[(self::param and not(@name='context')) or self::exception]"/>
+    /// <inheritdoc cref="M:TUnit.Assertions.Tests.TestData.NegatableDocumentedAssertion.#ctor(TUnit.Assertions.Core.AssertionContext{System.Boolean},System.Boolean)" path="/*[(self::param and not(@name='context') and not(@name='negated')) or self::exception]"/>
     public static NegatableDocumentedAssertion IsDocumentedTrue(this IAssertionSource<bool> source)
     {
         source.Context.ExpressionBuilder.Append(".IsDocumentedTrue(");        source.Context.ExpressionBuilder.Append(")");
-        return new NegatableDocumentedAssertion(source.Context);
+        return new NegatableDocumentedAssertion(source.Context, negated: false);
     }
 
     /// <summary>
@@ -236,7 +236,7 @@ public static partial class NegatableDocumentedAssertionExtensions
     public static NegatableDocumentedAssertion IsDocumentedFalse(this IAssertionSource<bool> source)
     {
         source.Context.ExpressionBuilder.Append(".IsDocumentedFalse(");        source.Context.ExpressionBuilder.Append(")");
-        return new NegatableDocumentedAssertion(source.Context);
+        return new NegatableDocumentedAssertion(source.Context, negated: true);
     }
 }
 

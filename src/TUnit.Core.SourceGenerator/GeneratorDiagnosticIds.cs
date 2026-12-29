@@ -17,4 +17,5 @@ internal static class GeneratorDiagnosticIds
     internal const string AssertionMethodMustBeStatic = "TUNITGEN006";
     internal const string AssertionMethodMustHaveParameters = "TUNITGEN007";
     internal const string AssertionUnsupportedReturnType = "TUNITGEN008";
+    internal const string AssertionExtensionNegationParameterMissing = "TUNITGEN009";
 }

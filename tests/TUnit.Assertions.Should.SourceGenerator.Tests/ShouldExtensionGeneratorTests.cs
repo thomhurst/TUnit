@@ -54,6 +54,50 @@ public class ShouldExtensionGeneratorTests
     }
 
     [Test]
+    public async Task Negatable_assertion_pair_is_skipped_rather_than_wrapped_with_the_wrong_sense()
+    {
+        // What TUnit.Assertions.SourceGenerator emits for
+        // [AssertionExtension("Contains", NegatedMethodName = "DoesNotContain")]: the assertion takes
+        // its sense through a trailing `bool negated` and each extension method passes the literal
+        // itself. From metadata alone this generator cannot tell which literal a method passes, so
+        // CanOmitConstructorParameter refuses the boolean and both methods are skipped. That leaves
+        // the Should-flavored negation missing rather than asserting the positive condition under a
+        // negative name. Pinned here so a future change that teaches the generator to read the sense
+        // (from the [AssertionExtension] attribute on the return type) has to update this test.
+        var output = await RunGenerator("""
+            using TUnit.Assertions.Core;
+            using System.Runtime.CompilerServices;
+
+            namespace MyNamespace;
+
+            public class ContainsAssertion : Assertion<string>
+            {
+                public ContainsAssertion(AssertionContext<string> context, string expected, bool negated = false) : base(context) { }
+                protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<string> metadata)
+                    => Task.FromResult(AssertionResult.Passed);
+                protected override string GetExpectation() => "to contain";
+            }
+
+            public static class ContainsExtensions
+            {
+                public static ContainsAssertion Contains(
+                    this IAssertionSource<string> source,
+                    string expected,
+                    [CallerArgumentExpression(nameof(expected))] string? expectedExpression = null)
+                    => new(source.Context, expected, negated: false);
+
+                public static ContainsAssertion DoesNotContain(
+                    this IAssertionSource<string> source,
+                    string expected,
+                    [CallerArgumentExpression(nameof(expected))] string? expectedExpression = null)
+                    => new(source.Context, expected, negated: true);
+            }
+            """);
+
+        await Assert.That(output).DoesNotContain("ContainsAssertion");
+    }
+
+    [Test]
     public async Task GenericAssertionExtension_emits_method_generic_param()
     {
         var output = await RunGenerator("""

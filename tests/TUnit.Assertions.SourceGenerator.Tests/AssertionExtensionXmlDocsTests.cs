@@ -69,12 +69,25 @@ internal class AssertionExtensionXmlDocsTests : TestsBase<AssertionExtensionGene
                     var constructor = (IMethodSymbol)DocumentationCommentId.GetFirstSymbolForDeclarationId(constructorCref, compilation)!;
                     var valueParameters = constructor.Parameters.Skip(1).Select(parameter => parameter.Name).ToArray();
 
+                    // A negatable assertion takes its sense through a trailing `bool negated` the
+                    // generated methods pass themselves, so it is neither a parameter of the extension
+                    // nor an inherited <param>, exactly like the leading context.
+                    var negatable = valueParameters is [.., "negated"];
+                    if (negatable)
+                    {
+                        valueParameters = valueParameters[..^1];
+                    }
+
+                    var excludedParameters = negatable
+                        ? $"not(@name='{constructor.Parameters[0].Name}') and not(@name='negated')"
+                        : $"not(@name='{constructor.Parameters[0].Name}')";
+
                     await Assert.That(SymbolEqualityComparer.Default.Equals(constructor.ContainingType, assertionClass)).IsTrue();
                     await Assert.That(constructor.GetDocumentationCommentId()).IsEqualTo(constructorCref);
                     await Assert.That(extensionMethod.Parameters.Skip(1).Take(valueParameters.Length).Select(parameter => parameter.Name))
                         .IsEquivalentTo(valueParameters, TUnit.Assertions.Enums.CollectionOrdering.Matching);
                     await Assert.That(inheritdocs[1].Attribute("path")!.Value).IsEqualTo(
-                        $"/*[(self::param and not(@name='{constructor.Parameters[0].Name}')) or self::exception]");
+                        $"/*[(self::param and {excludedParameters}) or self::exception]");
                 }
 
                 inheritingMethods.Add(extensionMethod.Name);

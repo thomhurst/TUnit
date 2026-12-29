@@ -21,7 +21,7 @@ public static partial class TrueAssertionExtensions
     public static TrueAssertion IsTrue(this IAssertionSource<bool> source)
     {
         source.Context.ExpressionBuilder.Append(".IsTrue(");        source.Context.ExpressionBuilder.Append(")");
-        return new TrueAssertion(source.Context);
+        return new TrueAssertion(source.Context, negated: false);
     }
 
     /// <summary>
@@ -30,7 +30,7 @@ public static partial class TrueAssertionExtensions
     public static TrueAssertion IsFalse(this IAssertionSource<bool> source)
     {
         source.Context.ExpressionBuilder.Append(".IsFalse(");        source.Context.ExpressionBuilder.Append(")");
-        return new TrueAssertion(source.Context);
+        return new TrueAssertion(source.Context, negated: true);
     }
 }
 

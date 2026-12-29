@@ -18,6 +18,7 @@ The core and assertion generators share a registry, including their legacy ID pr
 | TUNITGEN006 | Assertions | A method marked `[GenerateAssertion]` must be static. |
 | TUNITGEN007 | Assertions | A method marked `[GenerateAssertion]` must have at least one parameter. |
 | TUNITGEN008 | Assertions | A method marked `[GenerateAssertion]` has an unsupported return type. |
+| TUNITGEN009 | Assertions | A class marked `[AssertionExtension(NegatedMethodName = "...")]` has a public constructor that does not end with a `bool negated` parameter. |
 
 Previously, assertion rules TUNITGEN006, TUNITGEN007, and TUNITGEN008 used
 TUNITGEN001, TUNITGEN002, and TUNITGEN003 respectively, colliding with core rules.

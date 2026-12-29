@@ -73,6 +73,8 @@ public static IsPositive_Assertion IsPositive(this IAssertionSource<int> source)
 
 **XML documentation:** if the source method is `public` and documented, the generated extension method inherits its summary, remarks and parameter docs, so they show in IntelliSense on `Assert.That(...).IsPositive()`. The generator emits an `<inheritdoc>` that points at the source method, so the docs reach your library's users through its XML documentation file (`GenerateDocumentationFile`). Undocumented and non-public source methods get a placeholder summary. Extension methods generated for an `[AssertionExtension]` class work the same way: a documented class passes on its summary, remarks and type parameter docs, and the constructor that the method wraps passes on its parameter and exception docs. A method generated through `NegatedMethodName` keeps the placeholder, as the class describes the positive assertion.
 
+**Negated methods:** `[AssertionExtension("Contains", NegatedMethodName = "DoesNotContain")]` generates a second extension method. For the two to mean different things, every public constructor of the assertion class must end with a `bool negated` parameter, and the assertion must invert its own result when the flag is set. The generated methods pass `negated: false` and `negated: true` respectively, so the flag never appears on either method's signature. A constructor without it is reported as `TUNITGEN009`, because a method generated under the negated name could only construct the positive assertion. Note that negatable classes get no `Should()` counterparts — see [Should syntax](../should-syntax.md).
+
 ---
 
 ## Custom Expectation Messages

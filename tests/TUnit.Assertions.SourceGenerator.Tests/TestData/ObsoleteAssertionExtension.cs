@@ -9,10 +9,12 @@ namespace TUnit.Assertions.Tests.TestData;
 [AssertionExtension("IsReproValue", NegatedMethodName = "IsNotReproValue")]
 public sealed class IsReproValueAssertion : Assertion<int>
 {
-    public IsReproValueAssertion(AssertionContext<int> context) : base(context) { }
+    // NegatedMethodName requires a trailing `bool negated` on every public constructor; it is
+    // supplied by the generated methods and never appears on them.
+    public IsReproValueAssertion(AssertionContext<int> context, bool negated = false) : base(context) { _ = negated; }
 
     [Obsolete("Use the parameterless overload.")]
-    public IsReproValueAssertion(AssertionContext<int> context, int legacy) : base(context) { _ = legacy; }
+    public IsReproValueAssertion(AssertionContext<int> context, int legacy, bool negated = false) : base(context) { _ = legacy; _ = negated; }
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<int> metadata) => Task.FromResult(AssertionResult.Passed);
 
