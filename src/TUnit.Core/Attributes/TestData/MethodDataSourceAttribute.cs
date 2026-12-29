@@ -896,84 +896,113 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         });
     }
 
+    // One adapter per concrete source type. Building it costs a MakeGenericMethod and a delegate
+    // creation; using it costs an interface-dispatched await foreach, so enumerating a row no
+    // longer goes through MethodInfo.Invoke for MoveNextAsync and PropertyInfo.GetValue for
+    // Current, twice for every row the source yields.
+    private static readonly ConcurrentDictionary<Type, Func<object, CancellationToken, IAsyncEnumerable<object?>>> AsyncEnumerableAdapters = new();
+
+    private static readonly MethodInfo EnumerateAsObjectsMethod =
+        typeof(MethodDataSourceAttribute).GetMethod(nameof(EnumerateAsObjects), BindingFlags.NonPublic | BindingFlags.Static)
+        ?? throw new InvalidOperationException($"{nameof(EnumerateAsObjects)} is missing.");
+
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
-    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Dynamic code usage is documented. AOT-safe path available via Factory property")]
-    private static async IAsyncEnumerable<object?> ConvertToAsyncEnumerable(object asyncEnumerable, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    private static IAsyncEnumerable<object?> ConvertToAsyncEnumerable(object asyncEnumerable, CancellationToken cancellationToken = default)
+    {
+#if NET
+        // Nothing references EnumerateAsObjects<T> statically, so Native AOT compiles no
+        // instantiation of it for a value-type T and MakeGenericMethod would fail there. The
+        // generated code reaches this through DataSourceFactories.FromRuntimeValue, which AOT
+        // does run, so that platform keeps walking the enumerator reflectively.
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return EnumerateReflectively(asyncEnumerable, cancellationToken);
+        }
+#endif
+
+        var adapter = AsyncEnumerableAdapters.GetOrAdd(asyncEnumerable.GetType(), static type =>
+        {
+            Type? elementType = null;
+
+            foreach (var candidate in type.GetInterfaces())
+            {
+                if (candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>))
+                {
+                    elementType = candidate.GetGenericArguments()[0];
+                    break;
+                }
+            }
+
+            if (elementType is null)
+            {
+                throw new InvalidOperationException($"Type {type.Name} does not implement IAsyncEnumerable<T>");
+            }
+
+            return (Func<object, CancellationToken, IAsyncEnumerable<object?>>)EnumerateAsObjectsMethod
+                .MakeGenericMethod(elementType)
+                .CreateDelegate(typeof(Func<object, CancellationToken, IAsyncEnumerable<object?>>));
+        });
+
+        return adapter(asyncEnumerable, cancellationToken);
+    }
+
+    // The reflective walk, for platforms that cannot construct a generic method at run time.
+    // Unlike the version this replaces it disposes the enumerator in a finally, and through
+    // IAsyncDisposable rather than a DisposeAsync looked up on the concrete type: a compiler
+    // generated iterator implements IAsyncEnumerator<T> explicitly, so that lookup found nothing
+    // and an enumeration abandoned part way through left the iterator's finally blocks unrun.
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
+    private static async IAsyncEnumerable<object?> EnumerateReflectively(
+        object asyncEnumerable,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var type = asyncEnumerable.GetType();
-        
-        // Find the IAsyncEnumerable<T> interface
+
         var asyncEnumerableInterface = type.GetInterfaces()
-            .FirstOrDefault(i => i.IsGenericType && 
-                           i.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>));
-        
-        if (asyncEnumerableInterface is null)
-        {
-            throw new InvalidOperationException($"Type {type.Name} does not implement IAsyncEnumerable<T>");
-        }
-        
-        // Get the GetAsyncEnumerator method from the interface
-        var enumeratorMethod = asyncEnumerableInterface.GetMethod("GetAsyncEnumerator");
-        
-        if (enumeratorMethod is null)
-        {
-            throw new InvalidOperationException($"Could not find GetAsyncEnumerator method on interface {asyncEnumerableInterface.Name}");
-        }
-        
-        var enumerator = enumeratorMethod.Invoke(asyncEnumerable, [cancellationToken]);
+            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>))
+            ?? throw new InvalidOperationException($"Type {type.Name} does not implement IAsyncEnumerable<T>");
 
-        // The enumerator might not have MoveNextAsync directly on its type,
-        // we need to look for it on the IAsyncEnumerator<T> interface
-        var enumeratorType = enumerator!.GetType();
-        
-        // Find MoveNextAsync - first try the type directly, then check interfaces
-        var moveNextMethod = enumeratorType.GetMethod("MoveNextAsync");
-        if (moveNextMethod is null)
+        var enumeratorMethod = asyncEnumerableInterface.GetMethod("GetAsyncEnumerator")
+            ?? throw new InvalidOperationException($"Could not find GetAsyncEnumerator method on interface {asyncEnumerableInterface.Name}");
+
+        var enumerator = enumeratorMethod.Invoke(asyncEnumerable, [cancellationToken])!;
+
+        // Taken from the enumerator's own interfaces rather than built with MakeGenericType,
+        // which this platform cannot do either.
+        var enumeratorInterface = enumerator.GetType().GetInterfaces()
+            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IAsyncEnumerator<>))
+            ?? throw new InvalidOperationException($"Type {enumerator.GetType().Name} does not implement IAsyncEnumerator<T>");
+
+        var moveNextMethod = enumeratorInterface.GetMethod("MoveNextAsync")!;
+        var currentProperty = enumeratorInterface.GetProperty("Current")!;
+
+        try
         {
-            // Look for it on the IAsyncEnumerator<T> interface
-            var asyncEnumeratorInterface = enumeratorType.GetInterfaces()
-                .FirstOrDefault(i => i.IsGenericType && 
-                                i.GetGenericTypeDefinition() == typeof(IAsyncEnumerator<>));
-            
-            if (asyncEnumeratorInterface != null)
+            while (await ((ValueTask<bool>)moveNextMethod.Invoke(enumerator, null)!).ConfigureAwait(false))
             {
-                moveNextMethod = asyncEnumeratorInterface.GetMethod("MoveNextAsync");
+                yield return currentProperty.GetValue(enumerator);
             }
         }
-        
-        // Similarly for Current property
-        var currentProperty = enumeratorType.GetProperty("Current");
-        if (currentProperty is null)
+        finally
         {
-            // Look for it on the IAsyncEnumerator<T> interface
-            var asyncEnumeratorInterface = enumeratorType.GetInterfaces()
-                .FirstOrDefault(i => i.IsGenericType && 
-                                i.GetGenericTypeDefinition() == typeof(IAsyncEnumerator<>));
-            
-            if (asyncEnumeratorInterface != null)
-            {
-                currentProperty = asyncEnumeratorInterface.GetProperty("Current");
-            }
+            await ((IAsyncDisposable)enumerator).DisposeAsync().ConfigureAwait(false);
         }
+    }
 
-        while (true)
+    // Enumerates through IAsyncEnumerable<T> itself, so an explicitly implemented interface and a
+    // struct enumerator both work, and the enumerator is disposed by await foreach.
+    private static async IAsyncEnumerable<object?> EnumerateAsObjects<T>(
+        object source,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var item in ((IAsyncEnumerable<T>)source).WithCancellation(cancellationToken).ConfigureAwait(false))
         {
-            var moveNextTask = (ValueTask<bool>)moveNextMethod!.Invoke(enumerator, null)!;
-            if (!await moveNextTask.ConfigureAwait(false))
-            {
-                break;
-            }
-
-            yield return currentProperty!.GetValue(enumerator);
-        }
-
-        // Dispose the enumerator
-        var disposeMethod = enumerator.GetType().GetMethod("DisposeAsync");
-        if (disposeMethod != null)
-        {
-            var disposeTask = (ValueTask)disposeMethod.Invoke(enumerator, null)!;
-            await disposeTask.ConfigureAwait(false);
+            yield return item;
         }
     }
 
