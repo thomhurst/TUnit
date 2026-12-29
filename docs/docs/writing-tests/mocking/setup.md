@@ -277,6 +277,12 @@ mock.Name.WasCalled();              // IEntity property verification
 
 When a secondary member's name collides with a member of another interface on the mock, it is exposed with a short interface prefix instead (e.g. `mock.IDisposable_Tag`).
 
+Some colliding members have no setup of their own:
+
+- Members with the same signature are one member. Set it up once, through the unprefixed name, and it answers calls through every interface.
+- When a member returns a base interface of what the first one returns (`IEnumerable All()` beside `IEnumerable<int> All()`), it calls the first one. Set up that one instead.
+- When a single interface inherits methods or properties that differ only by return type, only the first one can be set up. The others return default values, or throw in strict mode. Pass the interfaces to `Mock.Of` separately to set up each of them.
+
 The primary type can also be a concrete class:
 
 ```csharp

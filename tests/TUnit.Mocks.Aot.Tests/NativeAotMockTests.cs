@@ -48,6 +48,50 @@ public abstract class ServiceResolver
     public abstract TService Resolve<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TService>();
 }
 
+// Slots answered by one mocked method, each with its own annotations.
+public interface IPlainResolver
+{
+    TService Resolve<TService>(string name);
+    IEnumerable<TService> ResolveAll<TService>();
+}
+
+public interface IAnnotatedResolver : IPlainResolver
+{
+    new TService Resolve<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TService>(string name);
+    new List<TService> ResolveAll<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TService>();
+}
+
+public interface IMethodResolver
+{
+    TService Resolve<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] TService>(string name);
+}
+
+// The return type itself demands annotations, which every slot declares differently or not at all.
+public interface IBox<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TItem> : IEnumerable<TItem>
+{
+    int Size { get; }
+}
+
+public interface ISequenceSource
+{
+    IEnumerable<TItem> Get<TItem>();
+}
+
+public interface IMethodBoxSource
+{
+    IBox<TItem> Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicMethods)] TItem>();
+}
+
+public interface IBoxSource : ISequenceSource, IMethodBoxSource
+{
+    new IBox<TItem> Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TItem>();
+}
+
+public abstract class NamedResolver
+{
+    public abstract TService Resolve<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TService>(string name);
+}
+
 public sealed class Settings
 {
     public string Name { get; set; } = "";
@@ -149,6 +193,56 @@ public class NativeAotMockTests
 
         await Assert.That(source.Object.Resolve<Settings>()).IsSameReferenceAs(settings);
         await Assert.That(resolver.Object.Resolve<Settings>()).IsSameReferenceAs(settings);
+    }
+
+    [Test]
+    public async Task Interface_Slots_With_Different_Dynamically_Accessed_Members()
+    {
+        var settings = new Settings();
+        List<Settings> all = [settings];
+        var mock = IAnnotatedResolver.Mock();
+        mock.Resolve<Settings>("a").Returns(settings);
+        mock.ResolveAll<Settings>().Returns(all);
+
+        await Assert.That(mock.Object.Resolve<Settings>("a")).IsSameReferenceAs(settings);
+        await Assert.That(((IPlainResolver)mock.Object).Resolve<Settings>("a")).IsSameReferenceAs(settings);
+        await Assert.That(((IPlainResolver)mock).Resolve<Settings>("a")).IsSameReferenceAs(settings);
+        await Assert.That(((IPlainResolver)mock.Object).ResolveAll<Settings>()).IsSameReferenceAs(all);
+        mock.Resolve<Settings>("a").WasCalled(Times.Exactly(3));
+    }
+
+    [Test]
+    public async Task Interface_Slots_Returning_A_Type_With_Dynamically_Accessed_Members()
+    {
+        var mock = IBoxSource.Mock();
+
+        // Not set up, so the slots return the generated auto-mock.
+        await Assert.That(mock.Object.Get<Settings>().Size).IsEqualTo(0);
+        await Assert.That(((IMethodBoxSource)mock.Object).Get<Settings>().Size).IsEqualTo(0);
+        await Assert.That(((ISequenceSource)mock.Object).Get<Settings>()).IsAssignableTo<IBox<Settings>>();
+
+        var box = Mock.Of<IBox<Settings>>().Object;
+        mock.Get<Settings>().Returns(box);
+
+        await Assert.That(ReferenceEquals(mock.Object.Get<Settings>(), box)).IsTrue();
+        await Assert.That(ReferenceEquals(((IMethodBoxSource)mock.Object).Get<Settings>(), box)).IsTrue();
+        await Assert.That(ReferenceEquals(((ISequenceSource)mock.Object).Get<Settings>(), box)).IsTrue();
+    }
+
+    [Test]
+    public async Task Additional_Interfaces_With_Different_Dynamically_Accessed_Members()
+    {
+        var settings = new Settings();
+        var interfaces = Mock.Of<IAnnotatedResolver, IMethodResolver>();
+        interfaces.Resolve<Settings>("a").Returns(settings);
+        var partial = Mock.Of<NamedResolver, IMethodResolver>();
+        partial.Resolve<Settings>("a").Returns(settings);
+
+        await Assert.That(interfaces.Object.Resolve<Settings>("a")).IsSameReferenceAs(settings);
+        await Assert.That(((IMethodResolver)interfaces.Object).Resolve<Settings>("a")).IsSameReferenceAs(settings);
+        await Assert.That(((IPlainResolver)interfaces.Object).Resolve<Settings>("a")).IsSameReferenceAs(settings);
+        await Assert.That(partial.Object.Resolve<Settings>("a")).IsSameReferenceAs(settings);
+        await Assert.That(((IMethodResolver)partial.Object).Resolve<Settings>("a")).IsSameReferenceAs(settings);
     }
 
     [Test]
