@@ -498,6 +498,24 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("a new interface", "public class Existing { }", "public interface INew { } public class Existing : INew { }", "")]
+    [Arguments("a new generic interface", "public class Existing { }", "public interface INew<T> { } public class Existing : INew<int> { }", "")]
+    [Arguments("a type nested in a new type", "public class Existing { }", "public class Box { public class Cfg { } } public class Existing : Box.Cfg { }", "")]
+    [Arguments("a type nested in a new generic type", "public class Existing { }", "public class Box<T> { public class Cfg { } } public class Existing : Box<int>.Cfg { }", "")]
+    [Arguments("another base with the same qualifier", "public class Existing : Lib.Box.Kept { }", "public class Box { public interface INew { } } public class Existing : Lib.Box.Kept, Box.INew { }", "all")]
+    public async Task A_Base_That_The_Edit_Adds_With_Its_Type_Is_No_Lost_Base(string scenario, string old, string text, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "public class Anchor { } namespace Lib { public class Box { public class Kept { } } }",
+            ["Code.cs"] = "namespace Suite { " + old + " }",
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Anchor).Assembly); [Test] public void Other() { } }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Code.cs", old, text)))).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
     public async Task An_Added_Type_Does_Not_Hide_A_Rebound_Base_Of_A_Type_With_That_Name_In_Another_Project()
     {
         const string existing = " public class Fixture : Hidden { } }";

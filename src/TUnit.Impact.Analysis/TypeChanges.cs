@@ -268,8 +268,8 @@ internal sealed class TypeChanges
         var oldBases = Bases(old).Select(Text).ToHashSet(StringComparer.Ordinal);
         if (!after.OfType<BaseTypeDeclarationSyntax>().Any(type => type.Modifiers.Any(SyntaxKind.PartialKeyword)))
         {
-            var kept = Bases(current).Where(type => oldBases.Contains(Text(type))).Select(BaseName).ToHashSet(StringComparer.Ordinal);
-            AddedBases.UnionWith(Bases(current).Select(BaseName).Where(name => !kept.Contains(name)).Select(name => (key, name)));
+            var kept = Bases(current).Where(type => oldBases.Contains(Text(type))).SelectMany(WrittenNames).ToHashSet(StringComparer.Ordinal);
+            AddedBases.UnionWith(Bases(current).SelectMany(WrittenNames).Where(name => !kept.Contains(name)).Select(name => (key, name)));
             if (before.Length == 0)
             {
                 AddedTypes.Add(key);
@@ -442,8 +442,11 @@ internal sealed class TypeChanges
     }
 
     /// <summary>The name of a base type as written, without its namespace but with its number of type arguments.</summary>
-    internal static string BaseName(TypeSyntax type) => type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>().LastOrDefault() is { } name
-        ? name.Identifier.ValueText + (name is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : "") : "";
+    internal static string BaseName(TypeSyntax type) => WrittenNames(type).LastOrDefault() ?? "";
+
+    /// <summary>The same name after the names that qualify it. A new type can take the name of Outer in Outer.Base, which then names another base.</summary>
+    internal static IEnumerable<string> WrittenNames(TypeSyntax type) => type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>()
+        .Select(name => name.Identifier.ValueText + (name is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : ""));
 
     private static string Header(SyntaxNode node) => node switch
     {
