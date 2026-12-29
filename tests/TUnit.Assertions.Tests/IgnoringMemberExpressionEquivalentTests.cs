@@ -102,6 +102,120 @@ public class IgnoringMemberExpressionEquivalentTests
     }
 
     [Test]
+    public async Task Reading_A_Nullable_Member_Through_Value_Ignores_That_Member()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.DeletedAt = new DateTime(2030, 12, 31);
+
+        // The comparison never sees Nullable<DateTime>: a boxed one arrives as a DateTime, which
+        // it compares as a value rather than descending into. So no path it tests ends in
+        // ".Value", and resolving this selector to "DeletedAt.Value" would exclude nothing while
+        // looking like it excluded the member. The two entities differ only in DeletedAt, so this
+        // assertion fails if the exclusion does nothing.
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => x.DeletedAt!.Value);
+    }
+
+    [Test]
+    public async Task Negated_Reading_A_Nullable_Member_Through_Value_Ignores_That_Member()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.DeletedAt = new DateTime(2030, 12, 31);
+
+        // DeletedAt is the only difference, so excluding it leaves the two equivalent and the
+        // negated assertion has to fail. An exclusion that silently did nothing would leave the
+        // difference in place and let this pass - the fail-open case this overload exists to
+        // remove.
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .IgnoringMember(x => x.DeletedAt!.Value))
+            .Throws<TUnitAssertionException>();
+
+        await TUnitAssert.That(exception).IsNotNull();
+    }
+
+    [Test]
+    public async Task Reading_A_Nullable_Member_Through_HasValue_Is_Rejected()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => x.DeletedAt.HasValue))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("Nullable<T>.HasValue");
+        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
+    }
+
+    [Test]
+    public async Task Negated_Reading_A_Nullable_Member_Through_HasValue_Is_Rejected()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .IgnoringMember(x => x.DeletedAt.HasValue))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("Nullable<T>.HasValue");
+        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
+    }
+
+    [Test]
+    public async Task Member_Read_Through_A_User_Defined_Conversion_Is_Rejected()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+
+        // ((EntityView)x).Id is EntityView's Id, not the asserted entity's. Resolving it to "Id"
+        // would exclude a member of a different object that happens to share the name.
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => ((EntityView)x).Id))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.ParamName).IsEqualTo("selector");
+    }
+
+    [Test]
+    public async Task Member_Read_Through_A_Reference_Conversion_Is_Ignored()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Name = "Gadget";
+
+        // A cast to an interface the entity implements leaves the object alone, so the member
+        // read through it is the entity's own.
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => ((IHasName)x).Name);
+    }
+
+    [Test]
+    public async Task A_User_Defined_Conversion_Of_The_Selected_Value_Does_Not_Reach_The_Member_Path()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Id = 99;
+
+        // int to decimal is a conversion operator, and it converts the value the selector has
+        // already read rather than the object it read from, so the path is still "Id".
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember<decimal>(x => x.Id);
+    }
+
+    [Test]
     public async Task Lifting_A_Member_To_Nullable_Does_Not_Reach_The_Member_Path()
     {
         var actual = CreateEntity();
@@ -410,7 +524,19 @@ public class IgnoringMemberExpressionEquivalentTests
         Tags = ["red", "blue"]
     };
 
-    public class Entity
+    public interface IHasName
+    {
+        string? Name { get; }
+    }
+
+    public class EntityView
+    {
+        public int Id { get; set; }
+
+        public static explicit operator EntityView(Entity entity) => new() { Id = entity.Id };
+    }
+
+    public class Entity : IHasName
     {
         public int Id { get; set; }
         public string? Name { get; set; }
