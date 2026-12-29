@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using TUnit.Core;
 
 namespace TUnit.Engine.Scheduling;
@@ -55,6 +56,11 @@ internal readonly record struct ParallelismLimits(int Initial, int Minimum, int 
 /// gives the slot back (<see cref="ReleaseWhileWaiting"/>) and takes one again afterwards.
 /// So a waiting test leaves its slot to a test that can run (#7890). It does the same while it
 /// queues for the global [NotInParallel] lock, and takes the slot again inside the lock (#8223).
+/// </para>
+/// <para>
+/// A test that waits for a shared fixture or a Before hook which another test is running does
+/// the same (<see cref="AwaitSharedWorkAsync"/>). The test that runs it keeps its slot, so the
+/// budget still bounds the work itself.
 /// </para>
 /// <para>
 /// With adaptive parallelism the budget is resized while tests run (see
@@ -327,14 +333,109 @@ internal sealed class MaxParallelismLimiter
 
     /// <summary>
     /// Returns the slot of a test that is about to wait for something other than a slot: a
-    /// [ParallelLimiter], the global [NotInParallel] lock, or another test that is already running. A waiting test does no
-    /// work, so its slot goes to a test that can. The caller waits for a slot again afterwards.
+    /// [ParallelLimiter], the global [NotInParallel] lock, another test that is already running,
+    /// or a shared fixture or hook that another test runs. A waiting test does no work, so its
+    /// slot goes to a test that can. The caller waits for a slot again afterwards.
     /// </summary>
     public void ReleaseWhileWaiting() => _semaphore.Value.Release(count: false);
 
     /// <summary>
+    /// Gives back the slot of a test that is about to wait, when it holds one.
+    /// </summary>
+    public bool TryGiveSlotBack(AbstractExecutableTest? slotOwner)
+    {
+        if (slotOwner is not { HoldsParallelSlot: true })
+        {
+            return false;
+        }
+
+        slotOwner.HoldsParallelSlot = false;
+        ReleaseWhileWaiting();
+        return true;
+    }
+
+    /// <summary>
+    /// Takes a slot again after <see cref="TryGiveSlotBack"/>. A cancelled wait leaves
+    /// <see cref="AbstractExecutableTest.HoldsParallelSlot"/> false, so the worker that owns
+    /// the slot does not return one it no longer has.
+    /// </summary>
+    public async ValueTask TakeSlotAgainAsync(AbstractExecutableTest slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
+    {
+        var wait = WaitAsync(cancellationToken, slotOwner);
+        using var slotWait = wait.IsCompleted ? null : observeSlotWait?.Invoke();
+        var counted = BeginWait(wait);
+
+        try
+        {
+            await wait.ConfigureAwait(false);
+        }
+        finally
+        {
+            EndWait(counted);
+        }
+
+        slotOwner.HoldsParallelSlot = true;
+    }
+
+    /// <summary>
+    /// Awaits a shared fixture or a cached Before hook that another test is running, without
+    /// holding a slot meanwhile. Only for a test that does none of that work itself: work done
+    /// without a slot is not bounded by the budget.
+    /// </summary>
+    /// <exception cref="ParallelSlotWaitCanceledException">
+    /// The run was cancelled before the test had a slot again. A failure of the work itself is
+    /// thrown instead when there is one.
+    /// </exception>
+    public ValueTask AwaitSharedWorkAsync(Task work, AbstractExecutableTest? test)
+    {
+        if (work.IsCompleted || !TryGiveSlotBack(test?.SlotOwner))
+        {
+            return new ValueTask(work);
+        }
+
+        return AwaitSharedWorkWithoutSlotAsync(work, test!);
+    }
+
+    private async ValueTask AwaitSharedWorkWithoutSlotAsync(Task work, AbstractExecutableTest test)
+    {
+        var cancellationToken = test.SlotCancellationToken;
+        var start = Stopwatch.GetTimestamp();
+
+        try
+        {
+            BeginDependencyWait();
+
+            try
+            {
+                // Never throws: the outcome is observed below, once the test has a slot again.
+                await Task.WhenAny(work).ConfigureAwait(false);
+            }
+            finally
+            {
+                EndDependencyWait();
+            }
+
+            await TakeSlotAgainAsync(test.SlotOwner!, cancellationToken, test.ObserveSlotWait).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            if (!work.IsFaulted)
+            {
+                throw new ParallelSlotWaitCanceledException(cancellationToken);
+            }
+        }
+        finally
+        {
+            test.SharedWorkWaitTicks += Stopwatch.GetTimestamp() - start;
+        }
+
+        await work.ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// The number of tests that have given their slot back to wait for another test that
-    /// is already running, and are still waiting. Each of them keeps a worker of its lane
+    /// is already running, or for a shared fixture or hook that another test runs, and are
+    /// still waiting. Each of them keeps a worker of its lane
     /// busy without using a slot, so a lane may have that many workers more than slots.
     /// </summary>
     public int DependencyWaits => Volatile.Read(ref _dependencyWaits);
@@ -348,7 +449,7 @@ internal sealed class MaxParallelismLimiter
 
     /// <summary>
     /// Counts a test that has given its slot back with <see cref="ReleaseWhileWaiting"/> to
-    /// wait for another test. Paired with <see cref="EndDependencyWait"/>.
+    /// wait for another test, or for its shared work. Paired with <see cref="EndDependencyWait"/>.
     /// </summary>
     /// <remarks>
     /// Not for a test that waits for its [ParallelLimiter]: another worker of its lane

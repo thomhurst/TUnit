@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using TUnit.Core;
+using TUnit.Core.Interfaces;
 using TUnit.Core.Logging;
 using TUnit.Core.Settings;
 using TUnit.Core.Tracking;
@@ -233,7 +234,7 @@ public sealed class TestRunner
         {
             // Keys are taken before a slot, as the keyed scheduler takes them: a slot holder
             // must never wait for keys, so the slot is given back for the wait.
-            var gaveSlotBack = TryGiveSlotBack(slotOwner);
+            var gaveSlotBack = _maxParallelismLimiter.TryGiveSlotBack(slotOwner);
             if (gaveSlotBack)
             {
                 _maxParallelismLimiter.BeginDependencyWait();
@@ -256,7 +257,7 @@ public sealed class TestRunner
                 // The keys are released if this throws: the caller has not leased them yet.
                 try
                 {
-                    await TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
+                    await _maxParallelismLimiter.TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -322,7 +323,7 @@ public sealed class TestRunner
     /// </summary>
     private ValueTask AwaitRunningTestAsync(Task execution, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
     {
-        if (execution.IsCompleted || !TryGiveSlotBack(slotOwner))
+        if (execution.IsCompleted || !_maxParallelismLimiter.TryGiveSlotBack(slotOwner))
         {
             return new ValueTask(execution);
         }
@@ -344,40 +345,8 @@ public sealed class TestRunner
         finally
         {
             _maxParallelismLimiter.EndDependencyWait();
-            await TakeSlotAgainAsync(slotOwner, cancellationToken, observeSlotWait).ConfigureAwait(false);
+            await _maxParallelismLimiter.TakeSlotAgainAsync(slotOwner, cancellationToken, observeSlotWait).ConfigureAwait(false);
         }
-    }
-
-    private bool TryGiveSlotBack(AbstractExecutableTest? slotOwner)
-    {
-        if (slotOwner is not { HoldsParallelSlot: true })
-        {
-            return false;
-        }
-
-        slotOwner.HoldsParallelSlot = false;
-        _maxParallelismLimiter.ReleaseWhileWaiting();
-        return true;
-    }
-
-    // A cancelled wait leaves HoldsParallelSlot false, so the worker that owns the slot does
-    // not return one it no longer has.
-    private async ValueTask TakeSlotAgainAsync(AbstractExecutableTest slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
-    {
-        var wait = _maxParallelismLimiter.WaitAsync(cancellationToken, slotOwner);
-        using var slotWait = wait.IsCompleted ? null : observeSlotWait?.Invoke();
-        var counted = _maxParallelismLimiter.BeginWait(wait);
-
-        try
-        {
-            await wait.ConfigureAwait(false);
-        }
-        finally
-        {
-            _maxParallelismLimiter.EndWait(counted);
-        }
-
-        slotOwner.HoldsParallelSlot = true;
     }
 
     private static async ValueTask WrapAsync(ValueTask inner, TaskCompletionSource<bool> tcs)
@@ -436,7 +405,7 @@ public sealed class TestRunner
                         // The parallel slot goes to a test that can run while this one waits
                         // (#7890). It is taken again before the global [NotInParallel] lock
                         // below, so that a test does not keep others out while it waits.
-                        var gaveSlotBack = TryGiveSlotBack(slotOwner);
+                        var gaveSlotBack = _maxParallelismLimiter.TryGiveSlotBack(slotOwner);
 
                         // Counted as waiting for the limiter, which is how adaptive
                         // parallelism knows that this limit holds tests back.
@@ -460,7 +429,7 @@ public sealed class TestRunner
 
                         if (gaveSlotBack)
                         {
-                            await TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
+                            await _maxParallelismLimiter.TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
                         }
                     }
                     else
@@ -473,11 +442,11 @@ public sealed class TestRunner
                 if (acquiredLimiter is not null)
                 {
                     var admission = DispatchedFixtureCleanup.EnterLimiterAsync(acquiredLimiter, cancellationToken);
-                    var gaveSlotBack = !admission.IsCompleted && TryGiveSlotBack(slotOwner);
+                    var gaveSlotBack = !admission.IsCompleted && _maxParallelismLimiter.TryGiveSlotBack(slotOwner);
                     enteredLimiter = await admission.ConfigureAwait(false);
                     if (gaveSlotBack)
                     {
-                        await TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
+                        await _maxParallelismLimiter.TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
                     }
                     if (!enteredLimiter) test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
                 }
@@ -494,11 +463,11 @@ public sealed class TestRunner
                 // because no test that is queued for the lock holds one.
                 var enteringLock = _notInParallelLock
                     .EnterAsync(test.RequiresGlobalNotInParallelLock, cancellationToken, test.AddedBy);
-                var gaveSlotBackForLock = !enteringLock.IsCompleted && TryGiveSlotBack(slotOwner);
+                var gaveSlotBackForLock = !enteringLock.IsCompleted && _maxParallelismLimiter.TryGiveSlotBack(slotOwner);
                 using var lockScope = await enteringLock.ConfigureAwait(false);
                 if (gaveSlotBackForLock)
                 {
-                    await TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
+                    await _maxParallelismLimiter.TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
                 }
 
                 if (!test.TryStartExecution())
@@ -512,6 +481,7 @@ public sealed class TestRunner
                 test.State = TestState.Running;
                 test.StartTime = DateTimeOffset.UtcNow;
                 test.BeforeHookTicks = 0;
+                test.SharedWorkWaitTicks = 0;
 
                 var recordTelemetry = _maxParallelismLimiter.Telemetry.IsObserved || _maxParallelismLimiter.Telemetry.RecordPerTestDurations;
                 var executionStartTicks = recordTelemetry ? Stopwatch.GetTimestamp() : 0;
@@ -520,6 +490,16 @@ public sealed class TestRunner
 
                 // TestCoordinator handles sending InProgress message
                 test.IsInsideSharedLock = !test.RequiresGlobalNotInParallelLock;
+
+                // An instance executor's test can be cancelled and left running in the background
+                // while its worker moves on, so nothing would return a slot it takes again.
+                if (test.Context.InternalDiscoveredTest?.TestExecutor is not ITestInstanceExecutor)
+                {
+                    test.SlotOwner = slotOwner;
+                    test.SlotCancellationToken = cancellationToken;
+                    test.ObserveSlotWait = observeSlotWait;
+                }
+
                 try
                 {
                     await _testCoordinator.ExecuteTestAsync(test, cancellationToken).ConfigureAwait(false);
@@ -527,10 +507,13 @@ public sealed class TestRunner
                 finally
                 {
                     test.IsInsideSharedLock = false;
+                    test.SlotOwner = null;
+                    test.ObserveSlotWait = null;
 
                     if (recordTelemetry)
                     {
-                        var elapsedTicks = Stopwatch.GetTimestamp() - executionStartTicks;
+                        // Time without a slot says nothing about how loaded the slots are.
+                        var elapsedTicks = Stopwatch.GetTimestamp() - executionStartTicks - test.SharedWorkWaitTicks;
                         var failed = test.Result?.State is TestState.Failed or TestState.Timeout;
                         var isContention = failed && TestExecutionTelemetry.IsContentionFailure(test.Result, cancellationToken.IsCancellationRequested);
                         var className = test.Metadata.TestClassType.FullName ?? test.Metadata.TestClassType.Name;

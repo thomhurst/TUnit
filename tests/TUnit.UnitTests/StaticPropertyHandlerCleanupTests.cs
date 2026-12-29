@@ -3905,7 +3905,7 @@ public class StaticPropertyHandlerCleanupTests
         var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
         ObjectLifecycleService? service = null;
         var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => service!), session.Id));
-        service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), tracker);
+        service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), tracker, new TUnit.Engine.Scheduling.MaxParallelismLimiter(() => 1));
         return new StaticPropertyHandler(null!, tracker, null!, injector, session, cleanup);
     }
 

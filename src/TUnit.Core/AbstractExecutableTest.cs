@@ -49,6 +49,26 @@ public abstract class AbstractExecutableTest
     // and takes one again afterwards. Only the flow that runs the test reads or writes this.
     internal bool HoldsParallelSlot { get; set; }
 
+    // The test whose worker took the slot this test runs in: the test itself, or the test that
+    // runs it inline as a dependency. Set by TestRunner while the test executes, and null when
+    // the slot must be kept throughout or none was taken.
+    internal AbstractExecutableTest? SlotOwner { get; set; }
+
+    // Stops the wait for that slot when the test takes one again. Set with SlotOwner.
+    internal CancellationToken SlotCancellationToken { get; set; }
+
+    // Whether this test ran the initializer of a fixture, rather than waiting for one that another
+    // test ran. Such a test can own what it started (a container, say), so it keeps its slot from
+    // then on: the parallel test budget is what bounds how many of those exist at once.
+    internal bool HasRunInitializers { get; set; }
+
+    // Records a queued wait for a slot while constraint keys are held, for the constraint report.
+    internal Func<IDisposable>? ObserveSlotWait { get; set; }
+
+    // Stopwatch ticks spent without a slot while another test ran a shared fixture or hook, and
+    // while queued for a slot afterwards. Read by TestRunner when telemetry is active.
+    internal long SharedWorkWaitTicks { get; set; }
+
     // The test that added this one while it ran, or null. It can be waiting for this test, so
     // NotInParallelLock lets this test join it ahead of a queued global [NotInParallel] test.
     internal AbstractExecutableTest? AddedBy { get; init; }

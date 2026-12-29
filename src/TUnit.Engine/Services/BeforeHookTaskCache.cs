@@ -16,8 +16,11 @@ internal sealed class BeforeHookTaskCache
     private Task? _beforeTestSessionTask;
     private readonly Lock _testSessionLock = new();
 
-    public ValueTask GetOrCreateBeforeTestSessionTask(Func<CancellationToken, ValueTask> taskFactory, CancellationToken cancellationToken)
+    /// <param name="startedHere">Whether this call started the hooks, rather than finding them started by another test.</param>
+    public ValueTask GetOrCreateBeforeTestSessionTask(Func<CancellationToken, ValueTask> taskFactory, CancellationToken cancellationToken, out bool startedHere)
     {
+        startedHere = false;
+
         if (_beforeTestSessionTask != null)
         {
             return new ValueTask(_beforeTestSessionTask);
@@ -27,32 +30,46 @@ internal sealed class BeforeHookTaskCache
         {
             if (_beforeTestSessionTask == null)
             {
+                startedHere = true;
                 _beforeTestSessionTask = taskFactory(cancellationToken).AsTask();
             }
             return new ValueTask(_beforeTestSessionTask);
         }
     }
 
-    public ValueTask GetOrCreateBeforeAssemblyTask(Assembly assembly, Func<Assembly, CancellationToken, ValueTask> taskFactory, CancellationToken cancellationToken)
+    /// <param name="startedHere">Whether this call started the hooks, rather than finding them started by another test.</param>
+    public ValueTask GetOrCreateBeforeAssemblyTask(Assembly assembly, Func<Assembly, CancellationToken, ValueTask> taskFactory, CancellationToken cancellationToken, out bool startedHere)
     {
+        startedHere = false;
+
         // Lock-free fast path avoids allocating a closure on the common cache-hit case.
         if (_beforeAssemblyTasks.TryGetValue(assembly, out var existingTask))
         {
             return new ValueTask(existingTask);
         }
 
-        var task = _beforeAssemblyTasks.GetOrAdd(assembly, a => taskFactory(a, cancellationToken).AsTask());
+        var started = false;
+        var task = _beforeAssemblyTasks.GetOrAdd(assembly, a =>
+        {
+            started = true;
+            return taskFactory(a, cancellationToken).AsTask();
+        });
+        startedHere = started;
         return new ValueTask(task);
     }
 
+    /// <param name="startedHere">Whether this call started the hooks, rather than finding them started by another test.</param>
     [UnconditionalSuppressMessage("Trimming", "IL2077",
         Justification = "Type parameter is annotated at the method boundary and the closure invokes ExecuteBeforeClassHooksAsync which requires the same annotation.")]
     public ValueTask GetOrCreateBeforeClassTask(
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)]
         Type testClass,
         HookExecutor hookExecutor,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        out bool startedHere)
     {
+        startedHere = false;
+
         // Lock-free fast path avoids allocating a closure on the common cache-hit case.
         if (_beforeClassTasks.TryGetValue(testClass, out var existingTask))
         {
@@ -62,9 +79,15 @@ internal sealed class BeforeHookTaskCache
         // ThreadSafeDictionary<,> internally uses Lazy<T> with ExecutionAndPublication,
         // guaranteeing single-execution per key without serializing unrelated classes
         // behind a shared lock.
+        var started = false;
         var task = _beforeClassTasks.GetOrAdd(
             testClass,
-            _ => hookExecutor.ExecuteBeforeClassHooksAsync(testClass, cancellationToken).AsTask());
+            _ =>
+            {
+                started = true;
+                return hookExecutor.ExecuteBeforeClassHooksAsync(testClass, cancellationToken).AsTask();
+            });
+        startedHere = started;
         return new ValueTask(task);
     }
 }

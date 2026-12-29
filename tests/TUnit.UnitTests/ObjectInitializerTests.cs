@@ -239,7 +239,7 @@ public class ObjectInitializerTests
         var lifecycle = (ObjectLifecycleService)TestContext.Current!.ServiceProvider.GetService(typeof(ObjectLifecycleService))!;
         var argument = new ArgumentWithAmbientState();
 
-        await lifecycle.InitializeObjectForExecutionAsync(argument);
+        await lifecycle.InitializeObjectForExecutionAsync(argument, TestContext.Current);
 
         await Assert.That(argument.GetterCalled).IsTrue();
         await Assert.That(argument.ValueAtInitialization).IsEqualTo("original");

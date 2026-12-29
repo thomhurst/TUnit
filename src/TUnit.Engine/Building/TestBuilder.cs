@@ -71,7 +71,7 @@ internal sealed class TestBuilder : ITestBuilder
         {
             foreach (var data in classData)
             {
-                await _objectLifecycleService.InitializeObjectForExecutionAsync(data);
+                await _objectLifecycleService.InitializeObjectForExecutionAsync(data, context);
             }
 
             if (context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
