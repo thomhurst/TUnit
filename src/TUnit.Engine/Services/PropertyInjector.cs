@@ -267,32 +267,50 @@ internal sealed class PropertyInjector
         // Preserve that contract without acquiring unreadable attribute-owned dependencies.
         if (getter == null && !IsScalar(metadata.PropertyType) && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName)
             .IsDefined(typeof(IDataSourceAttribute), inherit: false)) throw MissingGetter(instance, metadata.PropertyName);
-        if (!metadata.PropertyType.IsValueType && ReadProperty(instance, getter, events) != null)
-        {
-            return;
-        }
 
         var testContext = TestContext.Current;
-        object? resolvedValue = null;
 
         // Use a composite key to avoid conflicts when nested classes have properties with the same name
         var cacheKey = PropertyCacheKeyGenerator.GetCacheKey(metadata);
         var useTestClassPropertyCache = testContext?.Metadata.TestDetails.ClassType.IsInstanceOfType(instance) == true;
 
-        // Check if property was pre-resolved during registration
-        if (!useTestClassPropertyCache ||
-            testContext?.Metadata.TestDetails.TestClassInjectedPropertyArguments.TryGetValue(cacheKey, out resolvedValue) != true)
+        PropertyDataResolution resolution;
+        if (useTestClassPropertyCache &&
+            testContext!.Metadata.TestDetails.TestClassInjectedPropertyArguments.TryGetValue(cacheKey, out var cachedValue))
         {
-            // Resolve the property value from the data source
-            resolvedValue = await ResolvePropertyDataAsync(
+            resolution = PropertyDataResolution.From(cachedValue);
+        }
+        else
+        {
+            resolution = await ResolvePropertyDataAsync(
                 PropertyInitializationContext.ForSourceGenerated(
                     instance, metadata, objectBag, methodMetadata, events, visitedObjects, testContext),
                 cancellationToken);
+        }
 
-            if (resolvedValue == null)
+        if (!resolution.HasValue)
+        {
+            return;
+        }
+
+        var resolvedValue = resolution.Value;
+
+        if (resolvedValue == null)
+        {
+            events.StaticPropertyAssigning?.Invoke(instance, null, metadata.PropertyName, metadata.PropertyType, getter);
+            metadata.SetProperty(instance, null);
+            events.StaticPropertyAssigned?.Invoke(instance, null);
+            if (useTestClassPropertyCache)
             {
-                return;
+                testContext!.Metadata.TestDetails.GetOrCreateInjectedPropertyArguments()[cacheKey] = null;
             }
+
+            return;
+        }
+
+        if (!metadata.PropertyType.IsValueType && ReadProperty(instance, getter, events) != null)
+        {
+            return;
         }
 
         // Convert the value if the runtime type doesn't match the property type.
@@ -341,20 +359,31 @@ internal sealed class PropertyInjector
     {
         var property = injection.Property;
         if (injection.Getter == null && !IsScalar(property.PropertyType)) throw MissingGetter(instance, property.Name);
-        if (!property.PropertyType.IsValueType && ReadProperty(instance, injection.Getter, events) != null)
-        {
-            return;
-        }
 
         var testContext = TestContext.Current;
         var propertySetter = PropertySetterFactory.CreateSetter(property);
 
-        var resolvedValue = await ResolvePropertyDataAsync(
+        var resolution = await ResolvePropertyDataAsync(
             PropertyInitializationContext.ForReflection(
                 instance, injection, propertySetter, objectBag, methodMetadata, events, visitedObjects, testContext),
             cancellationToken);
 
+        if (!resolution.HasValue)
+        {
+            return;
+        }
+
+        var resolvedValue = resolution.Value;
+
         if (resolvedValue == null)
+        {
+            events.StaticPropertyAssigning?.Invoke(instance, null, property.Name, property.PropertyType, injection.Getter);
+            propertySetter(instance, null);
+            events.StaticPropertyAssigned?.Invoke(instance, null);
+            return;
+        }
+
+        if (!property.PropertyType.IsValueType && ReadProperty(instance, injection.Getter, events) != null)
         {
             return;
         }
@@ -499,14 +528,13 @@ internal sealed class PropertyInjector
             return;
         }
 
-        // Resolve the property value from the data source
-        var resolvedValue = await ResolvePropertyDataAsync(
+        var resolution = await ResolvePropertyDataAsync(
             PropertyInitializationContext.ForCaching(metadata, objectBag, methodMetadata, events, testContext),
             cancellationToken);
 
-        if (resolvedValue != null)
+        if (resolution.HasValue)
         {
-            testContext.Metadata.TestDetails.GetOrCreateInjectedPropertyArguments().TryAdd(cacheKey, resolvedValue);
+            testContext.Metadata.TestDetails.GetOrCreateInjectedPropertyArguments().TryAdd(cacheKey, resolution.Value);
         }
     }
 
@@ -546,13 +574,13 @@ internal sealed class PropertyInjector
 
         var propertySetter = PropertySetterFactory.CreateSetter(property);
 
-        var resolvedValue = await ResolvePropertyDataAsync(
+        var resolution = await ResolvePropertyDataAsync(
             PropertyInitializationContext.ForReflectionCaching(injection, propertySetter, objectBag, methodMetadata, events, testContext),
             cancellationToken);
 
-        if (resolvedValue != null)
+        if (resolution.HasValue)
         {
-            testContext.Metadata.TestDetails.GetOrCreateInjectedPropertyArguments().TryAdd(cacheKey, resolvedValue);
+            testContext.Metadata.TestDetails.GetOrCreateInjectedPropertyArguments().TryAdd(cacheKey, resolution.Value);
         }
     }
 
@@ -561,12 +589,12 @@ internal sealed class PropertyInjector
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Property data resolution handles both modes")]
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "PropertyType is properly preserved through source generation")]
-    private async Task<object?> ResolvePropertyDataAsync(PropertyInitializationContext context, CancellationToken cancellationToken = default)
+    private async Task<PropertyDataResolution> ResolvePropertyDataAsync(PropertyInitializationContext context, CancellationToken cancellationToken = default)
     {
         var dataSource = await GetInitializedDataSourceAsync(context, cancellationToken);
         if (dataSource == null)
         {
-            return null;
+            return default;
         }
 
         var dataGeneratorMetadata = CreateDataGeneratorMetadata(context, dataSource);
@@ -576,34 +604,49 @@ internal sealed class PropertyInjector
         await foreach (var factory in dataRows)
         {
             var args = await factory();
+            if (args is null)
+            {
+                continue;
+            }
+
             var value = TupleValueResolver.ResolveTupleValue(context.PropertyType, args);
 
             // Resolve any Func<T> wrappers
             value = await PropertyValueProcessor.ResolveTestDataValueAsync(typeof(object), value);
 
-            if (value != null)
+            if (value is null)
             {
-#if NET
-                TraceScopeRegistry.RegisterFromDataSource(dataSource, args);
-#endif
-                context.Events.StaticPropertyResolved?.Invoke(context.Instance, value,
-                    args is [var created] && ReferenceEquals(created, value) &&
-                    dataSource is ITraceScopeProvider source && source.GetSharedTypes().FirstOrDefault() == SharedType.None);
-                // EnsureInitializedAsync handles property injection and initialization.
-                // ObjectInitializer is phase-aware: during Discovery phase, only IAsyncDiscoveryInitializer
-                // objects are initialized; regular IAsyncInitializer objects are deferred to Execution phase.
-                await _initializationCallback.Value.EnsureInitializedAsync(
-                    value,
-                    context.ObjectBag,
-                    context.MethodMetadata,
-                    context.Events,
-                    cancellationToken);
-
-                return value;
+                return PropertyDataResolution.From(null);
             }
+
+#if NET
+            TraceScopeRegistry.RegisterFromDataSource(dataSource, args);
+#endif
+            context.Events.StaticPropertyResolved?.Invoke(context.Instance, value,
+                args is [var created] && ReferenceEquals(created, value) &&
+                dataSource is ITraceScopeProvider source && source.GetSharedTypes().FirstOrDefault() == SharedType.None);
+            // EnsureInitializedAsync handles property injection and initialization.
+            // ObjectInitializer is phase-aware: during Discovery phase, only IAsyncDiscoveryInitializer
+            // objects are initialized; regular IAsyncInitializer objects are deferred to Execution phase.
+            await _initializationCallback.Value.EnsureInitializedAsync(
+                value,
+                context.ObjectBag,
+                context.MethodMetadata,
+                context.Events,
+                cancellationToken);
+
+            return PropertyDataResolution.From(value);
         }
 
-        return null;
+        return default;
+    }
+
+    private readonly struct PropertyDataResolution
+    {
+        public bool HasValue { get; init; }
+        public object? Value { get; init; }
+
+        public static PropertyDataResolution From(object? value) => new() { HasValue = true, Value = value };
     }
 
     private async Task<IDataSourceAttribute?> GetInitializedDataSourceAsync(PropertyInitializationContext context, CancellationToken cancellationToken = default)
