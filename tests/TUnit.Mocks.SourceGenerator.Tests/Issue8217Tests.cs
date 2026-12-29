@@ -318,6 +318,9 @@ public class Issue8217Tests : SnapshotTestBase
     [Arguments("System.Collections.Generic.IEnumerable<T> Get<T>() where T : class", "System.Collections.IEnumerable Get<U>()")]
     [Arguments("T Get<T>() where T : System.IDisposable, System.IComparable", "U Get<U>() where U : System.IComparable, System.IDisposable")]
     [Arguments("void Get<T>() where T : notnull", "void Get<U>()")]
+    [Arguments("System.IDisposable Get<T>()", "System.IDisposable Get<T>() where T : class")]
+    [Arguments("System.IDisposable Get<T>()", "System.IDisposable Get<T>() where T : allows ref struct")]
+    [Arguments("System.Collections.Generic.IEnumerable<int> Get<T>()", "System.Collections.IEnumerable Get<T>() where T : allows ref struct")]
     public void Slots_With_Different_Constraints_Compile(string first, string second)
         => AssertMockCodeCompiles($$"""
             public interface IFirst { {{first}}; }

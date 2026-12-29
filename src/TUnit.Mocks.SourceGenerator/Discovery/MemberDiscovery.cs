@@ -350,15 +350,26 @@ internal static class MemberDiscovery
                             // The same interface can be reached through several additional interfaces.
                             if (!state.SeenExplicitImpls.Add($"{interfaceFqn}|{fullKey}")) continue;
 
-                            // Signature collision with different return type → explicit interface impl.
-                            // Delegation is safe only if the public method's return type implements
-                            // the explicit impl's return type (e.g. IEnumerator<T> : IEnumerator), and
-                            // only if there is a public method to call, which accepts the type arguments.
-                            var canDelegate = existing.ReturnType is not null
-                                && state.Methods[existing.Index].ExplicitInterfaceName is null
-                                && (state.Methods[existing.Index].ConstraintKey is ""
-                                    || state.Methods[existing.Index].ConstraintKey == GetConstraintKey(method))
-                                && CanDelegateReturnType(existing.ReturnType, method.ReturnType);
+                            // Signature collision with different return type or constraints → explicit
+                            // interface impl. It can delegate if there is a public method to call that
+                            // accepts the type arguments, and whose return type is the same or implements
+                            // the explicit impl's (e.g. IEnumerator<T> : IEnumerator).
+                            var canDelegate = false;
+                            if (existing.ReturnType is not null
+                                && state.Methods[existing.Index] is { ExplicitInterfaceName: null } target
+                                && AcceptsTypeArgumentsOf(target, method))
+                            {
+                                if (target.FullMethodKey == GetSignatureKey(method) + target.ConstraintKey)
+                                {
+                                    // Setups for either slot have to reach the public method's member.
+                                    canDelegate = true;
+                                    sharedMemberId = target.MemberId;
+                                }
+                                else
+                                {
+                                    canDelegate = CanDelegateReturnType(existing.ReturnType, method.ReturnType);
+                                }
+                            }
                             var explicitModel = CreateMethodModel(method, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, explicitInterfaceCanDelegate: canDelegate, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames);
                             if (canDelegate)
                             {
@@ -1419,9 +1430,15 @@ internal static class MemberDiscovery
     /// also counts as different: such slots have their own setups.
     /// </summary>
     private static string GetFullMethodKey(IMethodSymbol method)
-    {
-        return $"{GetMethodKey(method)}:{method.ReturnType.GetFullyQualifiedName()}{GetConstraintKey(method)}";
-    }
+        => GetSignatureKey(method) + GetConstraintKey(method);
+
+    private static string GetSignatureKey(IMethodSymbol method)
+        => $"{GetMethodKey(method)}:{method.ReturnType.GetFullyQualifiedName()}";
+
+    /// <summary>Whether <paramref name="target"/> can be called with every type argument that <paramref name="method"/> allows.</summary>
+    private static bool AcceptsTypeArgumentsOf(MockMemberModel target, IMethodSymbol method)
+        => target.ConstraintKey == GetConstraintKey(method)
+            || (target.ConstraintKey is "" && !method.TypeParameters.Any(typeParameter => typeParameter.AllowsRefStruct()));
 
     /// <summary>
     /// The constraints C# compares to match an implementation to an interface method (CS0425): by type

@@ -32,6 +32,9 @@ internal static class SecondarySurfaceFactory
         public readonly Dictionary<string, MockMemberModel> UnionMethods = new(System.StringComparer.Ordinal);
         public readonly Dictionary<string, MockMemberModel> UnionProperties = new(System.StringComparer.Ordinal);
 
+        /// <summary>IDs that a union method dispatches itself, instead of calling another method.</summary>
+        public readonly HashSet<int> DispatchedMethodIds = new();
+
         public readonly HashSet<string> PrimaryMethodSignatures = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryMethodNameParams = new(System.StringComparer.Ordinal);
         public readonly Dictionary<string, MockMemberModel> PrimaryProperties = new(System.StringComparer.Ordinal);
@@ -47,6 +50,7 @@ internal static class SecondarySurfaceFactory
         foreach (var m in union.Methods)
         {
             if (!context.UnionMethods.ContainsKey(m.FullMethodKey)) context.UnionMethods.Add(m.FullMethodKey, m);
+            if (!m.ExplicitInterfaceCanDelegate) context.DispatchedMethodIds.Add(m.MemberId);
         }
         foreach (var p in union.Properties)
         {
@@ -162,6 +166,9 @@ internal static class SecondarySurfaceFactory
             // interface-internal shims — both excluded, same as the single-type surface.
             if (m.IsStaticAbstract || m.ExplicitInterfaceName is not null) continue;
             if (context.PrimaryMethodSignatures.Contains(m.FullMethodKey)) continue;
+            // A slot that calls a method with another return type (IEnumerable.GetEnumerator) never
+            // dispatches its own ID, so a setup for it would have no effect.
+            if (context.UnionMethods.TryGetValue(m.FullMethodKey, out var slot) && !context.DispatchedMethodIds.Contains(slot.MemberId)) continue;
             // Rename changes the extension's Name only; MemberId stays the standalone ordinal and
             // ComputeMemberIdMap correlates by the ORIGINAL signature key, so the map is unaffected.
             methods.Add(context.PrimaryMethodNameParams.Contains(m.MethodKey)
