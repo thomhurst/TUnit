@@ -1003,7 +1003,10 @@ internal static class MemberDiscovery
             IsInitOnly = existing.HasSetter ? existing.IsInitOnly
                 : newSetterAccessible ? newProperty.SetMethod?.IsInitOnly == true : existing.IsInitOnly,
             SetterMemberId = existing.HasSetter ? existing.SetterMemberId
-                : newSetterAccessible ? memberIdCounter++ : existing.SetterMemberId
+                : !newSetterAccessible ? existing.SetterMemberId
+                // An explicit slot of this member can have brought a setter already.
+                : properties.FirstOrDefault(p => p.IsSharedSlotAlias && p.HasSetter && p.MemberId == existing.MemberId)?.SetterMemberId
+                    ?? memberIdCounter++
         };
     }
 

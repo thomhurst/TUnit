@@ -32,6 +32,23 @@ public interface ISlotNumberAgain
     int Tag { get; set; }
 }
 
+public interface ISlotNullableMemo
+{
+    string? Memo { get; }
+}
+
+public interface ISlotMemoWriter
+{
+    string Memo { set; }
+}
+
+public interface ISlotNullableMemoWriter
+{
+    string? Memo { set; }
+}
+
+public interface ISlotMemos : ISlotNullableMemo, ISlotMemoWriter, ISlotNullableMemoWriter;
+
 public interface ISlotNullableNote
 {
     string? Note { get; }
@@ -568,14 +585,36 @@ public class CollidingInterfaceSlotTests
         var assigned = 0;
         var mock = Mock.Of<ISlotRoot, ISlotReadText>(behavior);
         mock.Item(1).Returns("one");
-        mock.SetItem(1, 5).Callback(() => assigned++);
+        mock.ISlotReadText_SetItem(1, 5).Callback(() => assigned++);
 
         ((ISlotNumberWriter)mock.Object)[1] = 5;
 
         await Assert.That(assigned).IsEqualTo(1);
         await Assert.That(((ISlotTextReader)mock.Object)[1]).IsEqualTo("one");
-        mock.SetItem(1, 5).WasCalled(Times.Once);
+        mock.ISlotReadText_SetItem(1, 5).WasCalled(Times.Once);
         mock.Item(1).WasCalled(Times.Once);
+
+        // The same pair of primary and writer alone, whose setup keeps its name.
+        var writer = Mock.Of<ISlotRoot, ISlotNumberWriter>(behavior);
+        writer.SetItem(1, 5).Callback(() => assigned++);
+        ((ISlotNumberWriter)writer.Object)[1] = 5;
+        await Assert.That(assigned).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(MockBehavior.Loose)]
+    [Arguments(MockBehavior.Strict)]
+    public async Task Setter_Declared_After_One_Differing_In_Nullability_Shares_The_Setup(MockBehavior behavior)
+    {
+        var assigned = 0;
+        var mock = Mock.Of<ISlotMemos>(behavior);
+        mock.Memo.Set("a").Callback(() => assigned++);
+
+        ((ISlotMemoWriter)mock.Object).Memo = "a";
+        ((ISlotNullableMemoWriter)mock.Object).Memo = "a";
+
+        await Assert.That(assigned).IsEqualTo(2);
+        mock.Memo.Set("a").WasCalled(Times.Exactly(2));
     }
 
     [Test]

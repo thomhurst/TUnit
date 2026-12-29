@@ -64,7 +64,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
     public string IndexerParamsKey { get; init; } = "";
     /// <summary>
     /// For indexers: prefix of the generated <c>Item</c> and <c>SetItem</c> setup methods, set where an
-    /// additional interface's indexer would clash with one of the primary type.
+    /// additional interface's indexer would clash with one of the primary type or with its own first one.
     /// </summary>
     public string IndexerSurfacePrefix { get; init; } = "";
     public int SetterMemberId { get; init; }

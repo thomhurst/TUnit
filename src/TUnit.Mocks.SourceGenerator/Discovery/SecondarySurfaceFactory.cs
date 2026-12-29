@@ -201,7 +201,9 @@ internal static class SecondarySurfaceFactory
                 && (covering.HasSetter || !surface.HasSetter)) continue;
             if (p.IsIndexer)
             {
-                properties.Add(context.PrimaryIndexerParams.Contains(p.IndexerParamsKey)
+                // The prefix keeps a second indexer with these parameters apart from the first one, and from
+                // the setups that other additional interfaces have for theirs.
+                properties.Add(p.ExplicitInterfaceName is not null || context.PrimaryIndexerParams.Contains(p.IndexerParamsKey)
                     ? surface with { IndexerSurfacePrefix = $"{shortName}_" }
                     : surface);
                 continue;

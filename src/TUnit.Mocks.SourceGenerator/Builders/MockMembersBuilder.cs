@@ -262,7 +262,7 @@ internal static class MockMembersBuilder
             if (property.IsIndexer)
             {
                 if (property.IsStaticAbstract || property.IsRefStructReturn || property.IsReturnTypeStaticAbstractInterface) continue;
-                if (surface.HasGetter && !itemParams.Add(property.IndexerParamsKey)) surface = surface with { HasGetter = false };
+                if (surface.HasGetter && !itemParams.Add(property.IndexerSurfacePrefix + property.IndexerParamsKey)) surface = surface with { HasGetter = false };
                 if (!surface.HasGetter && !surface.HasSetter) continue;
             }
             else if (!surface.IsConfigurableSurfaceProperty || (property.ExplicitInterfaceName is not null && !property.IsStaticAbstract))
