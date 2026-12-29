@@ -113,6 +113,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IFin_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IFin;M0:ActFromInvoice`1()|global::System.Threading.Tasks.Task<(T? act, string error)>;M1:Find`1()|T?;M2:Accept`1(0:T?)|void;";
         public static IFin_ActFromInvoice_M0_MockCall<T> ActFromInvoice<T>(this global::TUnit.Mocks.Mock<global::IFin> mock) where T : global::BaseAct, new()
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -189,7 +190,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IFin_ActFromInvoice_M0_MockCall<T> : global::TUnit.Mocks.MockMethodCallBase<IFin_ActFromInvoice_M0_MockCall<T>, (T? act, string error)> where T : global::BaseAct, new()
     {
-        internal IFin_ActFromInvoice_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IFin_ActFromInvoice_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -249,7 +250,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IFin_Accept_M2_MockCall<T> : global::TUnit.Mocks.VoidMockMethodCallBase<IFin_Accept_M2_MockCall<T>> where T : global::System.Delegate
     {
-        internal IFin_Accept_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IFin_Accept_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>

@@ -85,6 +85,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ITest_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ITest;M0:Get`1()|global::System.Collections.Generic.IList<T>;";
         public static global::TUnit.Mocks.MockMethodCall<global::System.Collections.Generic.IList<T>> Get<T>(this global::TUnit.Mocks.Mock<global::ITest> mock) where T : notnull
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();

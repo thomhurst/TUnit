@@ -169,6 +169,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IDualEvents_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IDualEvents;;E:First|global::FirstHandler;E:Second|global::SecondHandler";
         public static void RaiseFirst(this global::TUnit.Mocks.Mock<global::IDualEvents> mock, object sender, string value)
         {
             ((global::TUnit.Mocks.IRaisable)global::TUnit.Mocks.MockRegistry.GetEngine(mock).Raisable!).RaiseEvent("First", (object?)new object?[] { sender, value });

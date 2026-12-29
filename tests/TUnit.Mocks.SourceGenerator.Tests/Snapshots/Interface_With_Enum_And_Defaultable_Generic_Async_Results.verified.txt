@@ -154,6 +154,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IEnumAndGenericService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IEnumAndGenericService;M0:GetColorAsync`0()|global::System.Threading.Tasks.Task<global::Color>;M1:GetColorValueAsync`0()|global::System.Threading.Tasks.ValueTask<global::Color>;M2:FindAsync`1(0:int)|global::System.Threading.Tasks.Task<T?>;M3:FindStructAsync`1(0:int)|global::System.Threading.Tasks.Task<T?>;";
         public static IEnumAndGenericService_GetColorAsync_M0_MockCall GetColorAsync(this global::TUnit.Mocks.Mock<global::IEnumAndGenericService> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -243,7 +244,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IEnumAndGenericService_GetColorAsync_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<IEnumAndGenericService_GetColorAsync_M0_MockCall, global::Color>
     {
-        internal IEnumAndGenericService_GetColorAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IEnumAndGenericService_GetColorAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -283,7 +284,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IEnumAndGenericService_GetColorValueAsync_M1_MockCall : global::TUnit.Mocks.MockMethodCallBase<IEnumAndGenericService_GetColorValueAsync_M1_MockCall, global::Color>
     {
-        internal IEnumAndGenericService_GetColorValueAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IEnumAndGenericService_GetColorValueAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -325,7 +326,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IEnumAndGenericService_FindAsync_M2_MockCall<T> : global::TUnit.Mocks.MockMethodCallBase<IEnumAndGenericService_FindAsync_M2_MockCall<T>, T?>
     {
-        internal IEnumAndGenericService_FindAsync_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IEnumAndGenericService_FindAsync_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -409,7 +410,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IEnumAndGenericService_FindStructAsync_M3_MockCall<T> : global::TUnit.Mocks.MockMethodCallBase<IEnumAndGenericService_FindStructAsync_M3_MockCall<T>, T?> where T : struct
     {
-        internal IEnumAndGenericService_FindStructAsync_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IEnumAndGenericService_FindStructAsync_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a fixed return value.</summary>

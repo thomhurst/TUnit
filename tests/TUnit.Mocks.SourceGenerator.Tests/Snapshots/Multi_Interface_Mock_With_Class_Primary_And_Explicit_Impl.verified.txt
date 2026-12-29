@@ -74,6 +74,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class DataContext_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::DataContext;M0:GetName`0()|string;";
         public static global::TUnit.Mocks.MockMethodCall<string> GetName(this global::TUnit.Mocks.Mock<global::DataContext> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -248,6 +249,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class DataContext__IInfra_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::DataContext;P0:Instance[]|string;";
         [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
         internal static int __Id(global::TUnit.Mocks.MockEngine<global::DataContext> engine, int localId)
         {

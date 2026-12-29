@@ -114,6 +114,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IConvertibleService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IConvertibleService;M0:GetAsync`0()|global::System.Threading.Tasks.Task<global::System.IConvertible>;M1:ComputeAsync`0()|global::System.Threading.Tasks.ValueTask<global::System.IConvertible>;";
         public static IConvertibleService_GetAsync_M0_MockCall GetAsync(this global::TUnit.Mocks.Mock<global::IConvertibleService> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -177,7 +178,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IConvertibleService_GetAsync_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<IConvertibleService_GetAsync_M0_MockCall, global::System.IConvertible>
     {
-        internal IConvertibleService_GetAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IConvertibleService_GetAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -216,7 +217,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IConvertibleService_ComputeAsync_M1_MockCall : global::TUnit.Mocks.MockMethodCallBase<IConvertibleService_ComputeAsync_M1_MockCall, global::System.IConvertible>
     {
-        internal IConvertibleService_ComputeAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IConvertibleService_ComputeAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>

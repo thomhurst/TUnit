@@ -102,6 +102,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ICustomCollection_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ICustomCollection;P0:Count[]|int;M1:Add`0(0:int)|void;M2:GetEnumerator`0()|global::System.Collections.Generic.IEnumerator<int>;";
         public static ICustomCollection_Add_M1_MockCall Add(this global::TUnit.Mocks.Mock<global::ICustomCollection> mock, global::TUnit.Mocks.Arguments.Arg<int> item)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { item.Matcher };
@@ -178,7 +179,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ICustomCollection_Add_M1_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<ICustomCollection_Add_M1_MockCall>
     {
-        internal ICustomCollection_Add_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ICustomCollection_Add_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>

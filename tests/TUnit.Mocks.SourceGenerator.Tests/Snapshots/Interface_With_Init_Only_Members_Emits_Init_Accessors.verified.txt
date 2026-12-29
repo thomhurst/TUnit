@@ -112,6 +112,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_IInitOnlyValue_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.IInitOnlyValue;P0:Value[]|int;S1:Value[]|int;P2:Mutable[]|string;S3:Mutable[]|string;P4:this[0:int]|string;S5:this[0:int]|string;";
         extension(global::TUnit.Mocks.Mock<global::TestNamespace.IInitOnlyValue> mock)
         {
             public global::TUnit.Mocks.PropertyMockCall<int> Value

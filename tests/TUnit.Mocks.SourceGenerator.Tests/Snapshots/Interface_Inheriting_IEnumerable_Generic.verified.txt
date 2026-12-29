@@ -79,6 +79,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ITestEnum_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ITestEnum<T>;M0:GetEnumerator`0()|global::System.Collections.Generic.IEnumerator<T>;";
         public static global::TUnit.Mocks.MockMethodCall<global::System.Collections.Generic.IEnumerator<T>> GetEnumerator<T>(this global::TUnit.Mocks.Mock<global::ITestEnum<T>> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();

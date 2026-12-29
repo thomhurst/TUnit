@@ -102,6 +102,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IParamsSink_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IParamsSink;M0:Sum`0(0:int[])|int;M1:Render`0(0:object[])|string;M2:Combine`0(0:string~0:string[])|string;M3:First`1(0:T[])|T;";
         public static IParamsSink_Sum_M0_MockCall Sum(this global::TUnit.Mocks.Mock<global::IParamsSink> mock, global::TUnit.Mocks.Arguments.Arg<int[]> values)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { values.Matcher };
@@ -295,7 +296,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IParamsSink_Sum_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<IParamsSink_Sum_M0_MockCall, int>
     {
-        internal IParamsSink_Sum_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IParamsSink_Sum_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -323,7 +324,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IParamsSink_Render_M1_MockCall : global::TUnit.Mocks.MockMethodCallBase<IParamsSink_Render_M1_MockCall, string>
     {
-        internal IParamsSink_Render_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IParamsSink_Render_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -351,7 +352,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IParamsSink_Combine_M2_MockCall : global::TUnit.Mocks.MockMethodCallBase<IParamsSink_Combine_M2_MockCall, string>
     {
-        internal IParamsSink_Combine_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IParamsSink_Combine_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -379,7 +380,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IParamsSink_First_M3_MockCall<T> : global::TUnit.Mocks.MockMethodCallBase<IParamsSink_First_M3_MockCall<T>, T>
     {
-        internal IParamsSink_First_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IParamsSink_First_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

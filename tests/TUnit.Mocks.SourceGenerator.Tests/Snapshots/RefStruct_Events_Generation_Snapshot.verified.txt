@@ -222,23 +222,24 @@ internal static class IEventsMockFactory
 
 namespace TUnit.Mocks.Generated
 {
-    internal interface IEvents_Changed_Raiser
+    public interface IEvents_Changed_Raiser
     {
         void Raise(global::Payload payload);
     }
 
-    internal interface IEvents_Buffered_Raiser
+    public interface IEvents_Buffered_Raiser
     {
         void Raise(string name, global::System.ReadOnlySpan<byte> bytes, global::Payload payload);
     }
 
-    internal interface IEvents_Updated_Raiser
+    public interface IEvents_Updated_Raiser
     {
         void Raise(ref global::Payload payload, in global::System.ReadOnlySpan<byte> bytes, out global::Payload result);
     }
 
     public static class IEvents_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IEvents;M0:Execute`0()|void;M1:Query`0()|int;E:Buffered|global::BufferHandler?;E:Changed|global::PayloadHandler?;E:Ordinary|global::System.EventHandler<string>?;E:Updated|global::UpdateHandler?";
         public static IEvents_Execute_M0_MockCall Execute(this global::TUnit.Mocks.Mock<global::IEvents> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -322,7 +323,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IEvents_Execute_M0_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<IEvents_Execute_M0_MockCall>
     {
-        internal IEvents_Execute_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IEvents_Execute_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Auto-raise the Ordinary event when this method is called.</summary>
@@ -332,7 +333,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IEvents_Query_M1_MockCall : global::TUnit.Mocks.MockMethodCallBase<IEvents_Query_M1_MockCall, int>
     {
-        internal IEvents_Query_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IEvents_Query_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Auto-raise the Ordinary event when this method is called.</summary>

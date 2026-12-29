@@ -94,6 +94,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ILongMethodSignatures_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ILongMethodSignatures;M0:SomeMethod`0(0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string~0:string)|global::System.Threading.Tasks.Task;";
         public static ILongMethodSignatures_SomeMethod_M0_MockCall SomeMethod(this global::TUnit.Mocks.Mock<global::ILongMethodSignatures> mock, global::TUnit.Mocks.Arguments.Arg<string> _1, global::TUnit.Mocks.Arguments.Arg<string> _2, global::TUnit.Mocks.Arguments.Arg<string> _3, global::TUnit.Mocks.Arguments.Arg<string> _4, global::TUnit.Mocks.Arguments.Arg<string> _5, global::TUnit.Mocks.Arguments.Arg<string> _6, global::TUnit.Mocks.Arguments.Arg<string> _7, global::TUnit.Mocks.Arguments.Arg<string> _8, global::TUnit.Mocks.Arguments.Arg<string> _9, global::TUnit.Mocks.Arguments.Arg<string> _10, global::TUnit.Mocks.Arguments.Arg<string> _11, global::TUnit.Mocks.Arguments.Arg<string> _12, global::TUnit.Mocks.Arguments.Arg<string> _13, global::TUnit.Mocks.Arguments.Arg<string> _14, global::TUnit.Mocks.Arguments.Arg<string> _15, global::TUnit.Mocks.Arguments.Arg<string> _16, global::TUnit.Mocks.Arguments.Arg<string> _17, global::TUnit.Mocks.Arguments.Arg<string> _18, global::TUnit.Mocks.Arguments.Arg<string> _19, global::TUnit.Mocks.Arguments.Arg<string> _20)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { _1.Matcher, _2.Matcher, _3.Matcher, _4.Matcher, _5.Matcher, _6.Matcher, _7.Matcher, _8.Matcher, _9.Matcher, _10.Matcher, _11.Matcher, _12.Matcher, _13.Matcher, _14.Matcher, _15.Matcher, _16.Matcher, _17.Matcher, _18.Matcher, _19.Matcher, _20.Matcher };
@@ -158,7 +159,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ILongMethodSignatures_SomeMethod_M0_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<ILongMethodSignatures_SomeMethod_M0_MockCall>
     {
-        internal ILongMethodSignatures_SomeMethod_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ILongMethodSignatures_SomeMethod_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Return a pre-built Task directly (e.g., from a TaskCompletionSource).</summary>

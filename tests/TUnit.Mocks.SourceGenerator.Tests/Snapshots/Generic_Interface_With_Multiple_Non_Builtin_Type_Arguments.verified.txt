@@ -81,6 +81,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class Sandbox_IMapper_TIn_TOut__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::Sandbox.IMapper<TIn, TOut>;M0:Map`0(0:TIn)|TOut;";
         public static Sandbox_IMapper_TIn_TOut__Map_M0_MockCall<TIn, TOut> Map<TIn, TOut>(this global::TUnit.Mocks.Mock<global::Sandbox.IMapper<TIn, TOut>> mock, global::TUnit.Mocks.Arguments.Arg<TIn> input)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { input.Matcher };
@@ -145,7 +146,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class Sandbox_IMapper_TIn_TOut__Map_M0_MockCall<TIn, TOut> : global::TUnit.Mocks.MockMethodCallBase<Sandbox_IMapper_TIn_TOut__Map_M0_MockCall<TIn, TOut>, TOut>
     {
-        internal Sandbox_IMapper_TIn_TOut__Map_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public Sandbox_IMapper_TIn_TOut__Map_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

@@ -75,6 +75,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class BaseDialog_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::BaseDialog;M0:Compute`0(0:string?)|string?;";
         public static BaseDialog_Compute_M0_MockCall Compute(this global::TUnit.Mocks.Mock<global::BaseDialog> mock, global::TUnit.Mocks.Arguments.Arg<string?> input)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { input.Matcher };
@@ -145,7 +146,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class BaseDialog_Compute_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<BaseDialog_Compute_M0_MockCall, string?>
     {
-        internal BaseDialog_Compute_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public BaseDialog_Compute_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -403,6 +404,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IDialogService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IDialogService;M0:Show`0(0:string?~0:string?)|string?;M1:ShowPanel`1(0:TData?)|global::System.Threading.Tasks.Task<string?>;P2:Greeting[]|string?;S3:Greeting[]|string?;P4:Headline[]|string?;S5:Headline[]|string?;P6:Subtitle[]|string?;S7:Subtitle[]|string?;M8:WithTrickyChars`0()|string?;E:Opened|global::System.EventHandler<string?>?";
         public static IDialogService_Show_M0_MockCall Show(this global::TUnit.Mocks.Mock<global::IDialogService> mock, global::TUnit.Mocks.Arguments.Arg<string?> title, global::TUnit.Mocks.Arguments.Arg<string?> message)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { title.Matcher, message.Matcher };
@@ -525,7 +527,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IDialogService_Show_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<IDialogService_Show_M0_MockCall, string?>
     {
-        internal IDialogService_Show_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IDialogService_Show_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -556,7 +558,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IDialogService_ShowPanel_M1_MockCall<TData> : global::TUnit.Mocks.MockMethodCallBase<IDialogService_ShowPanel_M1_MockCall<TData>, string?> where TData : class
     {
-        internal IDialogService_ShowPanel_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IDialogService_ShowPanel_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -641,7 +643,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IDialogService_WithTrickyChars_M8_MockCall : global::TUnit.Mocks.MockMethodCallBase<IDialogService_WithTrickyChars_M8_MockCall, string?>
     {
-        internal IDialogService_WithTrickyChars_M8_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IDialogService_WithTrickyChars_M8_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Auto-raise the Opened event when this method is called.</summary>

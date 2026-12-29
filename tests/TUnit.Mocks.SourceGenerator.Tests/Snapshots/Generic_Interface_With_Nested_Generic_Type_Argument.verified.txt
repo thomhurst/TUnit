@@ -81,6 +81,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class Sandbox_IProvider_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::Sandbox.IProvider<T>;M0:Get`0()|T;";
         public static global::TUnit.Mocks.MockMethodCall<T> Get<T>(this global::TUnit.Mocks.Mock<global::Sandbox.IProvider<T>> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();

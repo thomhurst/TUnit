@@ -98,6 +98,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class Child_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::Child;P0:this[0:int]|global::ILeaf;M1:GetLeaf`0()|global::ILeaf;P2:Leaf[]|global::ILeaf;";
         public static global::TUnit.Mocks.MockMethodCall<global::ILeaf> GetLeaf(this global::TUnit.Mocks.Mock<global::Child> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -283,6 +284,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ILeaf_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ILeaf;P0:Value[]|int;";
         extension(global::TUnit.Mocks.Mock<global::ILeaf> mock)
         {
             public global::TUnit.Mocks.PropertyMockCall<int> Value
