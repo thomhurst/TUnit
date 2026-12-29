@@ -96,7 +96,8 @@ public class NotStructuralEquivalencyAssertion<TValue> : Assertion<TValue>
             _notExpected,
             "",
             new HashSet<object>(ReferenceEqualityComparer<object>.Instance),
-            new HashSet<object>(ReferenceEqualityComparer<object>.Instance));
+            new HashSet<object>(ReferenceEqualityComparer<object>.Instance),
+            typeof(TValue));
 
         // Invert the result - we want them to NOT be equivalent
         if (result.IsPassed)

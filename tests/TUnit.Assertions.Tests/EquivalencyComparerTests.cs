@@ -1,0 +1,512 @@
+namespace TUnit.Assertions.Tests;
+
+/// <summary>
+/// Tests for per-type comparers on <c>IsEquivalentTo</c>: <c>.Using&lt;T&gt;(...)</c> and the
+/// <c>.WithTolerance(TimeSpan)</c> shorthand for <see cref="DateTime"/>.
+/// </summary>
+public class EquivalencyComparerTests
+{
+    private static readonly DateTime Noon = new(2024, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    [Test]
+    public async Task WithTolerance_Covers_Every_DateTime_In_The_Graph()
+    {
+        var actual = BuildReport(Noon);
+        var expected = BuildReport(Noon.AddMilliseconds(250));
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+    }
+
+    [Test]
+    public async Task The_Same_Graph_Without_A_Tolerance_Still_Fails()
+    {
+        var actual = BuildReport(Noon);
+        var expected = BuildReport(Noon.AddMilliseconds(250));
+
+        var action = async () => await TUnitAssert.That(actual).IsEquivalentTo(expected);
+
+        await TUnitAssert.That(action).Throws<AssertionException>();
+    }
+
+    [Test]
+    public async Task WithTolerance_Fails_And_Names_The_Member_Outside_The_Tolerance()
+    {
+        var actual = BuildReport(Noon);
+        var expected = BuildReport(Noon);
+        expected = expected with { Entry = expected.Entry with { OccurredAt = Noon.AddMinutes(5) } };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("Entry.OccurredAt");
+    }
+
+    [Test]
+    public async Task WithTolerance_Fails_And_Names_The_Collection_Item_Outside_The_Tolerance()
+    {
+        var actual = BuildReport(Noon);
+        var expected = BuildReport(Noon);
+        expected.Deadlines[1] = Noon.AddHours(3);
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("Deadlines.[1]");
+    }
+
+    [Test]
+    public async Task WithTolerance_Rejects_A_Negative_Tolerance()
+    {
+        var action = async () => await TUnitAssert.That(BuildReport(Noon))
+            .IsEquivalentTo(BuildReport(Noon))
+            .WithTolerance(TimeSpan.FromSeconds(-1));
+
+        await TUnitAssert.That(action).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    public async Task A_Null_DateTime_On_One_Side_Is_Not_Rescued_By_A_Tolerance()
+    {
+        var actual = BuildReport(Noon);
+        var expected = BuildReport(Noon) with { ApprovedAt = null };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromDays(3650));
+
+        await TUnitAssert.That(action).Throws<AssertionException>();
+    }
+
+    [Test]
+    public async Task Using_Double_Comparer_Accepts_Accumulated_Floating_Point_Error()
+    {
+        // 0.1 + 0.2 is not 0.3, so exact equality is the wrong comparison for this member.
+        var actual = new Batch
+        {
+            Label = "run-1",
+            Readings = [new Reading { Sensor = "a", Value = 0.1 + 0.2 }]
+        };
+        var expected = new Batch
+        {
+            Label = "run-1",
+            Readings = [new Reading { Sensor = "a", Value = 0.3 }]
+        };
+
+        var withoutComparer = async () => await TUnitAssert.That(actual).IsEquivalentTo(expected);
+        await TUnitAssert.That(withoutComparer).Throws<AssertionException>();
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using(new ApproximateDoubleComparer(1e-9));
+    }
+
+    [Test]
+    public async Task Using_Accepts_A_Predicate_In_Place_Of_A_Comparer()
+    {
+        var actual = new Batch
+        {
+            Label = "run-1",
+            Readings = [new Reading { Sensor = "a", Value = 0.1 + 0.2 }]
+        };
+        var expected = new Batch
+        {
+            Label = "run-1",
+            Readings = [new Reading { Sensor = "a", Value = 0.3 }]
+        };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<double>((a, b) => Math.Abs(a - b) <= 1e-9);
+    }
+
+    [Test]
+    public async Task Using_Rejects_A_Null_Comparer()
+    {
+        var action = async () => await TUnitAssert.That(BuildReport(Noon))
+            .IsEquivalentTo(BuildReport(Noon))
+            .Using<DateTime>((IEqualityComparer<DateTime>)null!);
+
+        await TUnitAssert.That(action).Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    public async Task A_Type_With_A_Comparer_Is_A_Leaf_And_Its_Members_Are_Never_Read()
+    {
+        // Money.Receipt throws when read, so the assertion only passes if the walk stopped at
+        // Money and asked the comparer.
+        var actual = new Invoice { Reference = "INV-1", Total = new Money { Amount = 10m, Currency = "EUR" } };
+        var expected = new Invoice { Reference = "INV-1", Total = new Money { Amount = 10m, Currency = "EUR" } };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using(MoneyComparer.Instance);
+    }
+
+    [Test]
+    public async Task A_Type_With_A_Comparer_Fails_When_The_Comparer_Says_So()
+    {
+        var actual = new Invoice { Reference = "INV-1", Total = new Money { Amount = 10m, Currency = "EUR" } };
+        var expected = new Invoice { Reference = "INV-1", Total = new Money { Amount = 11m, Currency = "EUR" } };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using(MoneyComparer.Instance);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("Total");
+    }
+
+    [Test]
+    public async Task IgnoringMember_Wins_Over_A_Registered_Comparer()
+    {
+        var comparer = new RecordingComparer<DateTime>((_, _) => false);
+        var actual = new Snapshot { Name = "s", TakenAt = Noon };
+        var expected = new Snapshot { Name = "s", TakenAt = Noon.AddYears(5) };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(nameof(Snapshot.TakenAt))
+            .Using(comparer);
+
+        await TUnitAssert.That(comparer.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task IgnoringType_Wins_Over_A_Registered_Comparer()
+    {
+        var comparer = new RecordingComparer<DateTime>((_, _) => false);
+        var actual = new Snapshot { Name = "s", TakenAt = Noon };
+        var expected = new Snapshot { Name = "s", TakenAt = Noon.AddYears(5) };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringType<DateTime>()
+            .Using(comparer);
+
+        await TUnitAssert.That(comparer.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Without_The_Exclusion_The_Same_Comparer_Decides_And_Fails()
+    {
+        var comparer = new RecordingComparer<DateTime>((_, _) => false);
+        var actual = new Snapshot { Name = "s", TakenAt = Noon };
+        var expected = new Snapshot { Name = "s", TakenAt = Noon.AddYears(5) };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using(comparer);
+
+        await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(comparer.CallCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Comparer_Is_Matched_On_The_Declared_Type_Not_The_Runtime_Type()
+    {
+        var actual = new Pen { Occupant = new Dog { Name = "Rex", Breed = "Collie" } };
+        var expected = new Pen { Occupant = new Dog { Name = "Rex", Breed = "Beagle" } };
+
+        // Pen.Occupant is declared as Animal, so the Animal comparer runs and Breed is never
+        // compared.
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<Animal>((a, b) => a!.Name == b!.Name);
+    }
+
+    [Test]
+    public async Task A_Comparer_For_A_Derived_Type_Does_Not_Run_For_A_Base_Typed_Member()
+    {
+        var actual = new Pen { Occupant = new Dog { Name = "Rex", Breed = "Collie" } };
+        var expected = new Pen { Occupant = new Dog { Name = "Rex", Breed = "Beagle" } };
+
+        // Registering for Dog does not reach a member declared as Animal, so the walk descends
+        // and finds Breed.
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<Dog>((a, b) => a!.Name == b!.Name);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("Breed");
+    }
+
+    [Test]
+    public async Task A_Comparer_Registered_For_An_Interface_Runs_For_An_Interface_Typed_Member()
+    {
+        var actual = new Document { Id = new Slug { Value = "intro", Debug = "a" } };
+        var expected = new Document { Id = new Slug { Value = "intro", Debug = "b" } };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<IIdentifier>((a, b) => a!.Value == b!.Value);
+    }
+
+    [Test]
+    public async Task A_Null_On_One_Side_Does_Not_Reach_The_Comparer()
+    {
+        // The comparer would call these equal, but a leaf that is present on one side only is a
+        // mismatch and the comparer is never handed the null.
+        var comparer = new RecordingComparer<Money>((_, _) => true);
+        var actual = new Invoice { Reference = "INV-1", Total = new Money { Amount = 10m, Currency = "EUR" } };
+        var expected = new Invoice { Reference = "INV-1", Total = null };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using(comparer);
+
+        await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(comparer.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Nulls_On_Both_Sides_Are_Equal_Without_Reaching_The_Comparer()
+    {
+        var comparer = new RecordingComparer<Money>((_, _) => false);
+        var actual = new Invoice { Reference = "INV-1", Total = null };
+        var expected = new Invoice { Reference = "INV-1", Total = null };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using(comparer);
+
+        await TUnitAssert.That(comparer.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task The_Last_Comparer_Registered_For_A_Type_Wins()
+    {
+        var actual = new Snapshot { Name = "s", TakenAt = Noon };
+        var expected = new Snapshot { Name = "s", TakenAt = Noon.AddYears(5) };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<DateTime>((_, _) => false)
+            .Using<DateTime>((_, _) => true);
+    }
+
+    [Test]
+    public async Task The_Last_Comparer_Registered_For_A_Type_Wins_When_It_Rejects()
+    {
+        var actual = new Snapshot { Name = "s", TakenAt = Noon };
+        var expected = new Snapshot { Name = "s", TakenAt = Noon };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<DateTime>((_, _) => true)
+            .Using<DateTime>((_, _) => false);
+
+        await TUnitAssert.That(action).Throws<AssertionException>();
+    }
+
+    [Test]
+    public async Task WithTolerance_Replaces_An_Earlier_DateTime_Comparer()
+    {
+        var actual = new Snapshot { Name = "s", TakenAt = Noon };
+        var expected = new Snapshot { Name = "s", TakenAt = Noon.AddMilliseconds(100) };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<DateTime>((_, _) => false)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+    }
+
+    [Test]
+    public async Task Cycle_Detection_Still_Terminates_When_A_Comparer_Is_Registered()
+    {
+        var actual = new Node { Name = "root", StampedAt = Noon };
+        actual.Next = actual;
+
+        var expected = new Node { Name = "root", StampedAt = Noon.AddMilliseconds(100) };
+        expected.Next = expected;
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+    }
+
+    [Test]
+    public async Task Partial_Equivalency_Still_Applies_When_A_Comparer_Is_Registered()
+    {
+        var actual = new Snapshot { Name = "s", TakenAt = Noon };
+        var expected = new { TakenAt = Noon.AddMilliseconds(100) };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithPartialEquivalency()
+            .WithTolerance(TimeSpan.FromSeconds(1));
+    }
+
+    private static Report BuildReport(DateTime at) => new()
+    {
+        Name = "quarterly",
+        GeneratedAt = at,
+        ApprovedAt = at.AddHours(1),
+        Entry = new AuditEntry { Action = "created", OccurredAt = at },
+        History =
+        [
+            new AuditEntry { Action = "drafted", OccurredAt = at.AddMinutes(-10) },
+            new AuditEntry { Action = "reviewed", OccurredAt = at.AddMinutes(-5) }
+        ],
+        Milestones = new Dictionary<string, DateTime>
+        {
+            ["opened"] = at.AddDays(-1),
+            ["closed"] = at.AddDays(1)
+        },
+        Deadlines = [at.AddDays(2), at.AddDays(3)],
+        Rounds =
+        [
+            [at.AddMinutes(1), at.AddMinutes(2)],
+            [at.AddMinutes(3)]
+        ]
+    };
+
+    private record Report
+    {
+        public string Name { get; init; } = string.Empty;
+        public DateTime GeneratedAt { get; init; }
+        public DateTime? ApprovedAt { get; init; }
+        public AuditEntry Entry { get; init; } = new();
+        public List<AuditEntry> History { get; init; } = [];
+        public Dictionary<string, DateTime> Milestones { get; init; } = new();
+        public List<DateTime> Deadlines { get; init; } = [];
+        public List<List<DateTime>> Rounds { get; init; } = [];
+    }
+
+    private record AuditEntry
+    {
+        public string Action { get; init; } = string.Empty;
+        public DateTime OccurredAt { get; init; }
+    }
+
+    private class Snapshot
+    {
+        public string Name { get; init; } = string.Empty;
+        public DateTime TakenAt { get; init; }
+    }
+
+    private class Node
+    {
+        public string Name { get; init; } = string.Empty;
+        public DateTime StampedAt { get; init; }
+        public Node? Next { get; set; }
+    }
+
+    private class Batch
+    {
+        public string Label { get; init; } = string.Empty;
+        public List<Reading> Readings { get; init; } = [];
+    }
+
+    private class Reading
+    {
+        public string Sensor { get; init; } = string.Empty;
+        public double Value { get; init; }
+    }
+
+    private class Invoice
+    {
+        public string Reference { get; init; } = string.Empty;
+        public Money? Total { get; init; }
+    }
+
+    private class Money
+    {
+        public decimal Amount { get; init; }
+        public string Currency { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Reading this means the walk descended into <see cref="Money"/> rather than handing it
+        /// to the registered comparer.
+        /// </summary>
+        public string Receipt => throw new InvalidOperationException("The walk descended into Money.");
+    }
+
+    private sealed class MoneyComparer : IEqualityComparer<Money>
+    {
+        public static readonly MoneyComparer Instance = new();
+
+        public bool Equals(Money? x, Money? y) => x!.Amount == y!.Amount && x.Currency == y.Currency;
+
+        public int GetHashCode(Money obj) => obj.Amount.GetHashCode();
+    }
+
+    private sealed class ApproximateDoubleComparer : IEqualityComparer<double>
+    {
+        private readonly double _tolerance;
+
+        public ApproximateDoubleComparer(double tolerance) => _tolerance = tolerance;
+
+        public bool Equals(double x, double y) => Math.Abs(x - y) <= _tolerance;
+
+        public int GetHashCode(double obj) => 0;
+    }
+
+    /// <summary>
+    /// Counts calls and refuses a null, so a test can prove both that a comparer ran and that it
+    /// was never handed a value the caller should have rejected first.
+    /// </summary>
+    private sealed class RecordingComparer<T> : IEqualityComparer<T>
+    {
+        private readonly Func<T, T, bool> _equals;
+        private int _callCount;
+
+        public RecordingComparer(Func<T, T, bool> equals) => _equals = equals;
+
+        public int CallCount => _callCount;
+
+        public bool Equals(T? x, T? y)
+        {
+            Interlocked.Increment(ref _callCount);
+
+            if (x is null || y is null)
+            {
+                throw new InvalidOperationException("The comparer was handed a null it did not ask for.");
+            }
+
+            return _equals(x, y);
+        }
+
+        public int GetHashCode(T obj) => 0;
+    }
+
+    private class Animal
+    {
+        public string Name { get; init; } = string.Empty;
+    }
+
+    private sealed class Dog : Animal
+    {
+        public string Breed { get; init; } = string.Empty;
+    }
+
+    private class Pen
+    {
+        public Animal Occupant { get; init; } = new();
+    }
+
+    private interface IIdentifier
+    {
+        string Value { get; }
+    }
+
+    private sealed class Slug : IIdentifier
+    {
+        public string Value { get; init; } = string.Empty;
+        public string Debug { get; init; } = string.Empty;
+    }
+
+    private class Document
+    {
+        public IIdentifier Id { get; init; } = new Slug();
+    }
+}

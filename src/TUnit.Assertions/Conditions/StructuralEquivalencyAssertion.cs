@@ -9,7 +9,7 @@ namespace TUnit.Assertions.Conditions;
 
 /// <summary>
 /// Asserts that two objects are structurally equivalent by comparing their properties and fields.
-/// Supports partial equivalency and member exclusion.
+/// Supports partial equivalency, member exclusion and per-type comparers.
 /// </summary>
 [RequiresUnreferencedCode("Uses reflection to compare object properties and fields.")]
 public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
@@ -19,6 +19,10 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     private bool _usePartialEquivalency;
     private readonly HashSet<string> _ignoredMembers = new();
     private readonly HashSet<Type> _ignoredTypes = new();
+
+    // Left null until a comparer is registered, so an assertion that uses none pays a single
+    // null check per leaf and allocates nothing extra.
+    private Dictionary<Type, Func<object?, object?, bool>>? _comparers;
 
     public StructuralEquivalencyAssertion(
         AssertionContext<TValue> context,
@@ -68,6 +72,89 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
         return this;
     }
 
+    /// <summary>
+    /// Compares every value whose declared type is <typeparamref name="T"/> with the given comparer
+    /// instead of <see cref="object.Equals(object?, object?)"/>, wherever it appears in the graph.
+    /// A type with a comparer is a leaf: the comparer decides, and the walk does not descend into
+    /// its members.
+    /// </summary>
+    public StructuralEquivalencyAssertion<TValue> Using<T>(IEqualityComparer<T> comparer)
+    {
+        if (comparer == null)
+        {
+            throw new ArgumentNullException(nameof(comparer));
+        }
+
+        RegisterComparer(typeof(T), (actual, expected) => comparer.Equals((T)actual!, (T)expected!));
+        Context.ExpressionBuilder.Append($".Using<{typeof(T).Name}>({comparer.GetType().Name})");
+        return this;
+    }
+
+    /// <summary>
+    /// Compares every value whose declared type is <typeparamref name="T"/> with the given predicate
+    /// instead of <see cref="object.Equals(object?, object?)"/>, wherever it appears in the graph.
+    /// A type with a comparer is a leaf: the predicate decides, and the walk does not descend into
+    /// its members.
+    /// </summary>
+    public StructuralEquivalencyAssertion<TValue> Using<T>(Func<T?, T?, bool> equalityPredicate)
+    {
+        if (equalityPredicate == null)
+        {
+            throw new ArgumentNullException(nameof(equalityPredicate));
+        }
+
+        RegisterComparer(typeof(T), (actual, expected) => equalityPredicate((T)actual!, (T)expected!));
+        Context.ExpressionBuilder.Append($".Using<{typeof(T).Name}>(predicate)");
+        return this;
+    }
+
+    /// <summary>
+    /// Compares every <see cref="DateTime"/> in the graph with the given tolerance. Shorthand for
+    /// <see cref="Using{T}(Func{T, T, bool})"/> with a <see cref="DateTime"/> predicate; it does not
+    /// affect <see cref="DateTimeOffset"/>, <see cref="TimeSpan"/> or floating point members, which
+    /// each need their own comparer.
+    /// </summary>
+    public StructuralEquivalencyAssertion<TValue> WithTolerance(TimeSpan tolerance)
+    {
+        if (tolerance < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(tolerance), tolerance, "Tolerance cannot be negative.");
+        }
+
+        RegisterComparer(typeof(DateTime), (actual, expected) =>
+            ((DateTime)actual! - (DateTime)expected!).Duration() <= tolerance);
+        Context.ExpressionBuilder.Append($".WithTolerance({tolerance})");
+        return this;
+    }
+
+    /// <summary>
+    /// Stores a comparer against a type. A second registration for the same type replaces the first,
+    /// which keeps every fluent configuration method on this class free of configuration-time
+    /// failures.
+    /// </summary>
+    private void RegisterComparer(Type type, Func<object?, object?, bool> comparer)
+    {
+        _comparers ??= new Dictionary<Type, Func<object?, object?, bool>>();
+        _comparers[type] = comparer;
+    }
+
+    /// <summary>
+    /// Finds the comparer registered for a declared type. The match is exact — a comparer registered
+    /// for a derived type is not used for a member declared as its base, and vice versa — so the
+    /// member's declared type alone tells a reader which comparer runs. A nullable value type
+    /// resolves to the comparer of its underlying type, as <see cref="ShouldIgnoreType"/> does.
+    /// </summary>
+    private bool TryGetComparer(Type? declaredType, [NotNullWhen(true)] out Func<object?, object?, bool>? comparer)
+    {
+        if (_comparers == null || declaredType == null)
+        {
+            comparer = null;
+            return false;
+        }
+
+        return _comparers.TryGetValue(Nullable.GetUnderlyingType(declaredType) ?? declaredType, out comparer);
+    }
+
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<TValue> metadata)
     {
         var value = metadata.Value;
@@ -83,16 +170,24 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
             _expected,
             "",
             new HashSet<object>(ReferenceEqualityComparer<object>.Instance),
-            new HashSet<object>(ReferenceEqualityComparer<object>.Instance));
+            new HashSet<object>(ReferenceEqualityComparer<object>.Instance),
+            typeof(TValue));
         return Task.FromResult(result);
     }
 
+    /// <param name="declaredType">
+    /// The static type the two values were read through: the asserted type at the root, the
+    /// property or field type for a member, the element type for a collection item. Null where
+    /// there is none, such as the items of a non-generic enumerable. Only used to resolve a
+    /// registered comparer.
+    /// </param>
     internal AssertionResult CompareObjects(
         object? actual,
         object? expected,
         string path,
         HashSet<object> visitedActual,
-        HashSet<object>? visitedExpected = null)
+        HashSet<object>? visitedExpected = null,
+        Type? declaredType = null)
     {
         // Check for ignored paths
         if (_ignoredMembers.Contains(path))
@@ -115,6 +210,26 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
         if (expected == null)
         {
             return AssertionResult.Failed($"Property {path} did not match{Environment.NewLine}Expected: null{Environment.NewLine}Received: {actual.GetType().Name}");
+        }
+
+        // A registered comparer replaces the comparison for this value entirely: it runs before
+        // the Equals path below, which is what lets a tolerance reach a DateTime nested anywhere
+        // in the graph, and it ends the walk here. Descending as well would run two comparisons
+        // over the same value that are free to disagree.
+        //
+        // Both sides are known non-null by this point. A leaf with a null on one side only is
+        // already a mismatch, and handing that null to a comparer written for a non-null value —
+        // every comparer for a value type, and most for a reference type — would turn a readable
+        // failure into an exception from inside user code.
+        if (TryGetComparer(declaredType, out var registeredComparer))
+        {
+            if (!registeredComparer(actual, expected))
+            {
+                var label = string.IsNullOrEmpty(path) ? "Objects" : $"Property {path}";
+                return AssertionResult.Failed($"{label} did not match{Environment.NewLine}Expected: {FormatValue(expected)}{Environment.NewLine}Received: {FormatValue(actual)}");
+            }
+
+            return AssertionResult.Passed;
         }
 
         var actualType = actual.GetType();
@@ -158,6 +273,12 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
             var actualList = actualEnumerable.Cast<object?>().ToList();
             var expectedList = expectedEnumerable.Cast<object?>().ToList();
 
+            // Items have no member of their own to read a declared type from, so the collection's
+            // element type stands in for one. That is what lets a comparer reach a DateTime in a
+            // List<DateTime> or the value side of a Dictionary<string, DateTime>. Resolving a
+            // comparer is all it feeds, so it is skipped when there are none.
+            var elementType = _comparers == null ? null : ReflectionHelper.GetEnumerableElementType(expectedType);
+
             var maxCount = Math.Max(actualList.Count, expectedList.Count);
 
             for (int i = 0; i < maxCount; i++)
@@ -181,7 +302,7 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
                     return AssertionResult.Failed($"{itemPath} did not match{Environment.NewLine}Expected: null{Environment.NewLine}Received: {FormatValue(actualList[i])}");
                 }
 
-                var result = CompareObjects(actualList[i], expectedList[i], itemPath, visitedActual, visitedExpected);
+                var result = CompareObjects(actualList[i], expectedList[i], itemPath, visitedActual, visitedExpected, elementType);
                 if (!result.IsPassed)
                 {
                     return result;
@@ -254,7 +375,7 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
                 actualValue = ReflectionHelper.GetMemberValue(actual, actualMember);
             }
 
-            var result = CompareObjects(actualValue, expectedValue, memberPath, visitedActual, visitedExpected);
+            var result = CompareObjects(actualValue, expectedValue, memberPath, visitedActual, visitedExpected, memberType);
             if (!result.IsPassed)
             {
                 return result;
