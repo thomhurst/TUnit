@@ -66,6 +66,10 @@ public class AsyncEnumerableDataSourceShapeTests
     // the reflection-mode sources above use.
     public static object FromRuntimeValueTypedAsObject() => FromIterator();
 
+    // A test with a parameter runs once per row and sees one value, so it can only say that the
+    // value is one of the two the source yields; it cannot tell [1, 2] from [1, 1]. The engine
+    // test pins the row count, and AsyncDataSourceReflectiveEnumerationTests in TUnit.UnitTests
+    // reads each shape as a whole sequence and pins the order.
     [Test]
     [MethodDataSource(nameof(FromRuntimeValueTypedAsObject))]
     public async Task A_runtime_typed_source_yields_both_rows(int value)

@@ -957,7 +957,7 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
-    private static async IAsyncEnumerable<object?> EnumerateReflectively(
+    internal static async IAsyncEnumerable<object?> EnumerateReflectively(
         object asyncEnumerable,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -972,14 +972,19 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
 
         var enumerator = enumeratorMethod.Invoke(asyncEnumerable, [cancellationToken])!;
 
-        // Taken from the enumerator's own interfaces rather than built with MakeGenericType,
-        // which this platform cannot do either.
-        var enumeratorInterface = enumerator.GetType().GetInterfaces()
-            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IAsyncEnumerator<>))
-            ?? throw new InvalidOperationException($"Type {enumerator.GetType().Name} does not implement IAsyncEnumerator<T>");
+        // IAsyncEnumerable<T>.GetAsyncEnumerator returns IAsyncEnumerator<T>, so the return type
+        // is the closed enumerator interface for the very T picked above, without a
+        // MakeGenericType this platform cannot do either. Searching the enumerator's own
+        // interfaces instead would be a second, independent choice: an enumerator that
+        // implements IAsyncEnumerator<T> for more than one T could be read through one that does
+        // not match the IAsyncEnumerable<T> whose GetAsyncEnumerator produced it, and which of
+        // them GetInterfaces returns first is not specified.
+        var enumeratorInterface = enumeratorMethod.ReturnType;
 
-        var moveNextMethod = enumeratorInterface.GetMethod("MoveNextAsync")!;
-        var currentProperty = enumeratorInterface.GetProperty("Current")!;
+        var moveNextMethod = enumeratorInterface.GetMethod("MoveNextAsync")
+            ?? throw new InvalidOperationException($"Could not find MoveNextAsync method on interface {enumeratorInterface.Name}");
+        var currentProperty = enumeratorInterface.GetProperty("Current")
+            ?? throw new InvalidOperationException($"Could not find Current property on interface {enumeratorInterface.Name}");
 
         try
         {
