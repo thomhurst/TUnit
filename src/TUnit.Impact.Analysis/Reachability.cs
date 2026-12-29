@@ -25,7 +25,11 @@ internal sealed class Reachability
         // Types that this code depends on in any way, such as the type of an expression or of a constant it reads.
         public HashSet<string> Uses { get; set; } = [];
         public string? Unknown { get; set; }
+        // Creates the Entity Framework configurations of an assembly that the call does not name, so of any assembly.
         public bool ConfiguresModel { get; set; }
+        // The assemblies of other such calls, which name theirs with typeof(X).Assembly.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public HashSet<string>? ConfiguresModelFrom { get; set; }
         // Looks up members of a type it got at run time. The type belongs to some instance the test can create.
         public bool FindsMembers { get; set; }
         // Looks up fields of a type it got at run time (e.g. GetFields). Only affected when a live type's members changed.
@@ -155,6 +159,8 @@ internal sealed class Reachability
 
     private readonly Part _all = new();
     private readonly Dictionary<string, HashSet<string>> _startup = new(StringComparer.OrdinalIgnoreCase);
+    // The model configurations of every indexed assembly, also of those without any.
+    private readonly Dictionary<string, HashSet<string>> _modelConfigurations = new(StringComparer.OrdinalIgnoreCase);
     private Graph? _graph;
 
     internal void Merge(string assembly, Part part)
@@ -191,6 +197,11 @@ internal sealed class Reachability
             member.Uses.UnionWith(source.Uses);
             member.Unknown ??= source.Unknown;
             member.ConfiguresModel |= source.ConfiguresModel;
+            if (source.ConfiguresModelFrom != null)
+            {
+                (member.ConfiguresModelFrom ??= new(StringComparer.OrdinalIgnoreCase)).UnionWith(source.ConfiguresModelFrom);
+            }
+
             member.FindsMembers |= source.FindsMembers;
             member.FindsFields |= source.FindsFields;
             member.InvokesMembers |= source.InvokesMembers;
@@ -234,6 +245,12 @@ internal sealed class Reachability
         }
 
         _all.ModelConfigurations.UnionWith(part.ModelConfigurations);
+        if (!_modelConfigurations.TryGetValue(assembly, out var configurations))
+        {
+            _modelConfigurations.Add(assembly, configurations = new(StringComparer.Ordinal));
+        }
+
+        configurations.UnionWith(part.ModelConfigurations);
         if (!_startup.TryGetValue(assembly, out var startup))
         {
             _startup.Add(assembly, startup = []);
@@ -253,7 +270,7 @@ internal sealed class Reachability
     /// <param name="changed">The types that changed.</param>
     internal bool MayBeModelConfiguration(TypeChanges.RemovedBase removed, IReadOnlySet<string> changed)
     {
-        if (!_all.Members.Values.Any(member => member.ConfiguresModel))
+        if (!_all.Members.Values.Any(member => member.ConfiguresModel || member.ConfiguresModelFrom != null))
         {
             return false;
         }
@@ -273,10 +290,10 @@ internal sealed class Reachability
     /// Whether a link names a changed type, or a type that a changed type is part of. A type without an index can be either.
     /// Links separate nested types with a dot.
     /// </summary>
-    internal bool IsTouched(string type, Touched touched) => (_graph ??= new Graph(_all)).IsTouched(type, touched);
+    internal bool IsTouched(string type, Touched touched) => (_graph ??= new Graph(_all, _modelConfigurations)).IsTouched(type, touched);
 
     /// <summary>Whether the member list of the type, or of a type it derives from, changed. True for a type outside the index.</summary>
-    internal bool MembersChangedOf(string type, Touched touched) => (_graph ??= new Graph(_all)).MembersChangedOf(type, touched);
+    internal bool MembersChangedOf(string type, Touched touched) => (_graph ??= new Graph(_all, _modelConfigurations)).MembersChangedOf(type, touched);
 
     /// <summary>
     /// Whether the type, or a type or interface it derives from, has a changed member with this <c>::Name</c> suffix. True for a
@@ -329,7 +346,7 @@ internal sealed class Reachability
     /// <param name="hosts">The assemblies of the test host itself, whose own top-level statements run before every test.</param>
     internal (string? Hit, string? Unknown) Follow(string type, string method, IReadOnlyCollection<string> assemblies, IReadOnlySet<string> changed,
         Touched? touched = null, IReadOnlyCollection<string>? hosts = null) =>
-        (_graph ??= new Graph(_all)).Follow(type, method, assemblies.SelectMany(a => _startup.GetValueOrDefault(a) ?? [])
+        (_graph ??= new Graph(_all, _modelConfigurations)).Follow(type, method, assemblies.SelectMany(a => _startup.GetValueOrDefault(a) ?? [])
             .Concat((hosts ?? []).Select(EntryPointKey)), changed, touched ?? Nothing);
 
     /// <summary>The key of a test host's own top-level statements, apart from the <c>Program::&lt;Main&gt;$</c> of other projects.</summary>
@@ -396,7 +413,7 @@ internal sealed class Reachability
         private readonly Dictionary<int, string> _touchedInside = [];
         private int _run;
 
-        internal Graph(Part source)
+        internal Graph(Part source, Dictionary<string, HashSet<string>> modelConfigurations)
         {
             _source = source;
             var nodes = new List<Node?>();
@@ -406,12 +423,17 @@ internal sealed class Reachability
             foreach (var (key, member) in source.Members)
             {
                 var node = new Node(key, Members(member.Calls), Members(member.Dispatches), Types(member.Creates),
-                    Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names),
+                    Types(member.Names.Concat(ModelConfigurations(member))),
                     Types(member.Uses), member.Unknown, member.FindsMembers, member.FindsFields, member.InvokesMembers, Types(member.Attributes),
                     member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray(), member.OnlyRegisters && !member.Ordinary,
                     member.Eager?.ToArray() ?? [], Types(member.Asks ?? []), member.Positional, member.Resources?.ToArray() ?? []);
                 Set(nodes, Id(_members, key), node);
             }
+
+            // An assembly without an index can get its configurations from anywhere. A base type of a library has no index.
+            IEnumerable<string> ModelConfigurations(Member member) =>
+                (member.ConfiguresModel || member.ConfiguresModelFrom?.All(modelConfigurations.ContainsKey) == false ? source.ModelConfigurations
+                    : member.ConfiguresModelFrom?.SelectMany(assembly => modelConfigurations[assembly]) ?? []).Where(source.Types.ContainsKey);
 
             foreach (var (key, type) in source.Types)
             {
@@ -1470,10 +1492,21 @@ internal sealed class Reachability
                 initializers.Unknown ??= "an application started by the test";
             }
 
-            if (type.AllInterfaces.Any(contract => IsNamed(contract, "Microsoft.EntityFrameworkCore.IEntityTypeConfiguration")))
+            if (ConfiguresEntity(type))
             {
                 part.ModelConfigurations.Add(key);
+                // Base types from a compiled reference have no other link, and Entity Framework runs their code too. A base class can
+                // supply Configure without the interface.
+                for (var current = type.BaseType; current != null; current = current.BaseType)
+                {
+                    part.ModelConfigurations.Add(TypeKey(current));
+                }
+
+                part.ModelConfigurations.UnionWith(type.AllInterfaces.Where(ConfiguresEntity).Select(TypeKey));
             }
+
+            static bool ConfiguresEntity(INamedTypeSymbol type) =>
+                type.AllInterfaces.Any(contract => IsNamed(contract, "Microsoft.EntityFrameworkCore.IEntityTypeConfiguration"));
 
             foreach (var constructor in type.InstanceConstructors)
             {
@@ -2555,7 +2588,7 @@ internal sealed class Reachability
                     RecordResourceRead(member, expression, symbol.Symbol);
                 }
 
-                AddSymbol(member, symbol.Symbol);
+                AddSymbol(member, symbol.Symbol, expression);
                 if (symbol.CandidateReason == CandidateReason.LateBound || symbol.Symbol == null &&
                     model.GetTypeInfo(expression, token).Type?.TypeKind == TypeKind.Dynamic && expression is not SimpleNameSyntax)
                 {
@@ -3224,7 +3257,7 @@ internal sealed class Reachability
             }
         }
 
-        private void AddSymbol(Member member, ISymbol? symbol)
+        private void AddSymbol(Member member, ISymbol? symbol, ExpressionSyntax? expression = null)
         {
             // A generic parameter hides the assembly from the signature, and from the calls that generic code in the source makes.
             if (symbol?.ContainingType is { } owner && !InFramework(owner) && HidesAssembly(symbol))
@@ -3271,7 +3304,7 @@ internal sealed class Reachability
             symbol = symbol.OriginalDefinition;
             if (!InSource(symbol))
             {
-                AddExternal(member, symbol);
+                AddExternal(member, symbol, expression);
                 return;
             }
 
@@ -3297,7 +3330,7 @@ internal sealed class Reachability
         }
 
         // Calls that find types or members without naming them.
-        private static void AddExternal(Member member, ISymbol symbol)
+        private void AddExternal(Member member, ISymbol symbol, ExpressionSyntax? expression)
         {
             var type = symbol.ContainingType;
             var owner = type.OriginalDefinition.ToDisplayString().Split('<')[0];
@@ -3305,7 +3338,15 @@ internal sealed class Reachability
             if (owner == "Microsoft.EntityFrameworkCore.ModelBuilder" && name == "ApplyConfigurationsFromAssembly")
             {
                 // Documented to create exactly the IEntityTypeConfiguration types.
-                member.ConfiguresModel = true;
+                if (NamedAssembly(expression) is { } assembly)
+                {
+                    (member.ConfiguresModelFrom ??= new(StringComparer.OrdinalIgnoreCase)).Add(assembly);
+                }
+                else
+                {
+                    member.ConfiguresModel = true;
+                }
+
                 return;
             }
 
@@ -3331,6 +3372,19 @@ internal sealed class Reachability
             {
                 member.Unknown ??= owner + "." + name;
             }
+        }
+
+        // The assembly of X when the first parameter gets typeof(X).Assembly. The expression is the call or the method name inside it.
+        private string? NamedAssembly(ExpressionSyntax? expression)
+        {
+            var name = expression?.Parent is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax ? expression.Parent : expression;
+            var call = expression as InvocationExpressionSyntax ?? (name?.Parent is InvocationExpressionSyntax parent && parent.Expression == name ? parent : null);
+            return call != null && model.GetOperation(call, token) is IInvocationOperation invocation &&
+                invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == 0)?.Value is IPropertyReferenceOperation
+                {
+                    Property: { Name: "Assembly", ContainingType: var owner },
+                    Instance: ITypeOfOperation { TypeOperand: INamedTypeSymbol { TypeKind: not TypeKind.Error } type }
+                } && IsNamed(owner, "System.Type") ? type.ContainingAssembly?.Name : null;
         }
 
         private static bool InFramework(IMethodSymbol method) => method.ContainingType is { } type && InFramework(type);
