@@ -68,4 +68,6 @@ public static class DiagnosticIds
     public const string UseHookCancellationToken = "TUnit0075";
     public const string AmbiguousMethodDataSourceOverload = "TUnit0076";
     public const string UnsupportedSpanParams = "TUnit0077";
+    // TUnit0078 is declared in ImpactLinkAnalyzer.
+    public const string EagerWithoutSharing = "TUnit0079";
 }

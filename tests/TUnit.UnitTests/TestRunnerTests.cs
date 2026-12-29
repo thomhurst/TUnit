@@ -1041,12 +1041,12 @@ public class TestRunnerTests
     internal static AbstractExecutableTest CreateTest(
         string testId,
         AbstractExecutableTest[]? dependencies = null,
-        TestDependency[]? dependencyMetadata = null, IServiceProvider? services = null, AbstractExecutableTest? addedBy = null, Type? testClass = null)
+        TestDependency[]? dependencyMetadata = null, IServiceProvider? services = null, AbstractExecutableTest? addedBy = null, Type? testClass = null, TestSessionContext? session = null)
     {
         var metadata = CreateMetadata(testId, dependencyMetadata, testClass);
         var beforeDiscoveryContext = new BeforeTestDiscoveryContext { TestFilter = null };
         var discoveryContext = new TestDiscoveryContext(beforeDiscoveryContext) { TestFilter = null };
-        var sessionContext = new TestSessionContext(discoveryContext)
+        var sessionContext = session ?? new TestSessionContext(discoveryContext)
         {
             Id = Guid.NewGuid().ToString(),
             TestFilter = null

@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using System.Globalization;
+using TUnit.Core.Extensions;
+using TUnit.Core.Logging;
 
 namespace TUnit.Core;
 
@@ -79,6 +82,54 @@ public class TestSessionContext : Context
     /// <see cref="TestContext.CancellationToken"/> instead; this token spans the whole session.
     /// </remarks>
     public CancellationToken SessionCancellationToken { get; internal set; }
+
+    /// <summary>
+    /// <see cref="SessionCancellationToken"/>, also signalled when fail-fast stops the run.
+    /// </summary>
+    internal CancellationToken RunCancellationToken
+    {
+        get => field.CanBeCanceled ? field : SessionCancellationToken;
+        set;
+    }
+
+    /// <summary>The engine's logger for this session, or <c>null</c> until the engine sets it.</summary>
+    internal ILogger? EngineLogger { get; set; }
+
+    private readonly ConcurrentQueue<FixtureInitialization> _fixtureInitializations = new();
+
+    /// <summary>
+    /// The shared fixtures that were initialized so far in this session, in the order they finished,
+    /// with how long each took. Failed initializations are included.
+    /// </summary>
+    /// <remarks>
+    /// Contains instances injected by <c>[ClassDataSource]</c> with a <see cref="SharedType"/> other than
+    /// <see cref="SharedType.None"/> that implement <see cref="Interfaces.IAsyncInitializer"/>. A test's
+    /// duration does not include this time. Read it in an <c>[After(TestSession)]</c> hook to see all of them.
+    /// </remarks>
+    public IReadOnlyCollection<FixtureInitialization> FixtureInitializations => _fixtureInitializations.ToArray();
+
+    internal async ValueTask AddFixtureInitializationAsync(FixtureInitialization initialization)
+    {
+        _fixtureInitializations.Enqueue(initialization);
+
+        if (EngineLogger is not { } logger)
+        {
+            return;
+        }
+
+        var outcome = initialization.Exception is null ? "initialized in" : "failed to initialize after";
+        var milliseconds = initialization.Duration.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture);
+
+        try
+        {
+            await logger.LogInformationAsync(
+                $"Fixture {initialization.FixtureType.GetFormattedName()} ({initialization.Shared}) {outcome} {milliseconds} ms").ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Failing to write the message must not fail the tests that wait for the fixture.
+        }
+    }
 
     /// <summary>
     /// OnDispose callbacks that data sources subscribed while a generic class's rows were evaluated to infer

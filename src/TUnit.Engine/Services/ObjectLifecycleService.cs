@@ -249,12 +249,15 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
         var test = testContext.InternalExecutableTest;
 
+        // There is no per-test token yet: the test's own cancellation starts with its class instance.
+        var cancellationToken = testContext.ClassContext.AssemblyContext.TestSessionContext.RunCancellationToken;
+
         if (ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
         {
-            await InitializeNestedObjectsForExecutionAsync(obj, test);
+            await InitializeNestedObjectsForExecutionAsync(obj, test, cancellationToken);
         }
 
-        var initialization = ObjectInitializer.InitializeAsync(obj, CancellationToken.None, test);
+        var initialization = ObjectInitializer.InitializeAsync(obj, cancellationToken, test);
         await (initialization.IsCompleted ? initialization : AwaitInitializationAsync(initialization.AsTask(), test));
     }
 
@@ -388,19 +391,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         var sharedType = TraceScopeRegistry.GetSharedType(obj);
         var activitySource = TUnitActivitySource.GetSourceForSharedType(sharedType);
 
-        // Only the first caller for a given object creates a trace span.
-        // GetValue is atomic — exactly one concurrent caller's factory runs.
-        // Interlocked.Exchange ensures exactly one caller wins the gate even if
-        // multiple threads pass the TryGetValue fast-path simultaneously.
-        var isFirstCaller = false;
-        if (obj is IAsyncInitializer && activitySource.HasListeners()
-            && !_spannedObjects.TryGetValue(obj, out _))
-        {
-            var box = _spannedObjects.GetValue(obj, _ => new StrongBox<int>(1));
-            isFirstCaller = Interlocked.Exchange(ref box.Value, 0) == 1;
-        }
-
-        if (isFirstCaller)
+        if (TryClaimSpan(obj, activitySource))
         {
             await InitializeWithSpanAsync(obj, testContext, sharedType, activitySource, cancellationToken);
         }
@@ -411,6 +402,47 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 #else
         await InitializeInstanceOrObjectAsync(obj, testContext, cancellationToken);
 #endif
+    }
+
+#if NET
+    // Only the first caller for a given object creates a trace span.
+    // GetValue is atomic — exactly one concurrent caller's factory runs.
+    // Interlocked.Exchange ensures exactly one caller wins the gate even if
+    // multiple threads pass the TryGetValue fast-path simultaneously.
+    private bool TryClaimSpan(object obj, ActivitySource activitySource)
+    {
+        if (obj is not IAsyncInitializer || !activitySource.HasListeners() || _spannedObjects.TryGetValue(obj, out _))
+        {
+            return false;
+        }
+
+        var box = _spannedObjects.GetValue(obj, _ => new StrongBox<int>(1));
+        return Interlocked.Exchange(ref box.Value, 0) == 1;
+    }
+#endif
+
+    /// <summary>
+    /// Initializes one object of an eager fixture, before the tests that need it. No test, class or
+    /// assembly has started yet, so its span goes under the session.
+    /// </summary>
+    internal Task InitializeEagerlyAsync(object obj, TestSessionContext session, CancellationToken cancellationToken)
+    {
+#if NET
+        var sharedType = TraceScopeRegistry.GetSharedType(obj);
+        var activitySource = TUnitActivitySource.GetSourceForSharedType(sharedType);
+
+        if (TryClaimSpan(obj, activitySource))
+        {
+            return TUnitActivitySource.RunWithSpanAsync(
+                activitySource,
+                $"initialize {TUnitActivitySource.GetReadableTypeName(obj.GetType())}",
+                session.Activity?.Context ?? default,
+                [new(TUnitActivitySource.TagTraceScope, TUnitActivitySource.GetScopeTag(sharedType))],
+                () => ObjectInitializer.InitializeEagerlyAsync(obj, cancellationToken).AsTask());
+        }
+#endif
+
+        return ObjectInitializer.InitializeEagerlyAsync(obj, cancellationToken).AsTask();
     }
 
     private static ValueTask InitializeInstanceOrObjectAsync(object obj, TestContext context,
@@ -538,7 +570,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     /// <summary>
     /// Initializes nested objects during execution phase - all IAsyncInitializer objects.
     /// </summary>
-    private async Task InitializeNestedObjectsForExecutionAsync(object rootObject, AbstractExecutableTest? test)
+    private async Task InitializeNestedObjectsForExecutionAsync(object rootObject, AbstractExecutableTest? test, CancellationToken cancellationToken)
     {
         // Keep changes to ambient state made by getters local to nested initialization.
         var graph = _objectGraphDiscoveryService.DiscoverNestedObjectGraph(rootObject, CancellationToken.None);
@@ -553,7 +585,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             var tasks = new List<Task>();
             foreach (var obj in graph.GetObjectsAtDepth(depth))
             {
-                tasks.Add(ObjectInitializer.InitializeAsync(obj, CancellationToken.None, test).AsTask());
+                tasks.Add(ObjectInitializer.InitializeAsync(obj, cancellationToken, test).AsTask());
             }
 
             if (tasks.Count > 0)

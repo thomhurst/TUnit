@@ -33,6 +33,7 @@ internal sealed class TestDiscoveryService : IDataProducer
     private readonly MetadataDependencyExpander _dependencyExpander;
     private readonly ConcurrentQueue<AbstractExecutableTest> _cachedTests = new();
     private readonly TestDependencyResolver _dependencyResolver;
+    private readonly EagerFixtureInitializer _eagerFixtureInitializer;
 
 #if NET
     internal ImpactSession Impact { get; set; } = null!;
@@ -52,11 +53,13 @@ internal sealed class TestDiscoveryService : IDataProducer
         TestFilterService testFilterService,
         MetadataDependencyExpander dependencyExpander,
         TestDependencyResolver dependencyResolver,
+        EagerFixtureInitializer eagerFixtureInitializer,
         TestShard? shard)
     {
         _shard = shard;
         _testExecutor = testExecutor;
         _dependencyResolver = dependencyResolver;
+        _eagerFixtureInitializer = eagerFixtureInitializer;
         _testBuilderPipeline = testBuilderPipeline ?? throw new ArgumentNullException(nameof(testBuilderPipeline));
         _testFilterService = testFilterService;
         _dependencyExpander = dependencyExpander ?? throw new ArgumentNullException(nameof(dependencyExpander));
@@ -158,6 +161,12 @@ internal sealed class TestDiscoveryService : IDataProducer
         }
 
         await _testFilterService.RegisterTestsAsync(finalTests, isForExecution).ConfigureAwait(false);
+
+        if (isForExecution)
+        {
+            // Last, so nothing here can fail and leave them running without the session that ends them.
+            _eagerFixtureInitializer.Start(finalTests);
+        }
 
         var finalContext = ExecutionContext.Capture();
         return new TestDiscoveryResult(finalTests, finalContext);

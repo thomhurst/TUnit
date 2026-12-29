@@ -93,7 +93,7 @@ internal static class ReflectionInstanceFactory
                         // Initialize if it implements IAsyncInitializer
                         if (value is IAsyncInitializer initializer)
                         {
-                            await initializer.InitializeAsync();
+                            await ObjectInitializer.InvokeAsync(initializer, TestSessionContext.Current?.RunCancellationToken ?? CancellationToken.None);
                         }
 
                         // Recursively inject properties into the value

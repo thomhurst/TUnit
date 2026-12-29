@@ -595,6 +595,8 @@ public class DatabaseTests : IAsyncInitializer
 }
 ```
 
+Implement `ICancellableAsyncInitializer` instead to receive a token that is cancelled when the run stops. See [Slow Shared Instances](../writing-tests/class-data-source.md#slow-shared-instances).
+
 ## IAsyncDiscoveryInitializer
 
 For scenarios requiring initialization during test discovery rather than execution, implement `IAsyncDiscoveryInitializer`:

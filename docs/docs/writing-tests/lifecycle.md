@@ -278,7 +278,7 @@ sequenceDiagram
 2. **Shared objects** (`PerClass`, `PerAssembly`, etc.) are created once and reused
 3. **Each test gets a new instance** of the test class
 4. **Cached values are set** on each new test instance
-5. **`IAsyncInitializer`** runs after `[Before(Class)]` hooks
+5. **`IAsyncInitializer`** runs after `[Before(Class)]` hooks, except for shared instances with [`Eager = true`](class-data-source.md#start-before-the-first-test)
 
 ## Event Receiver Interfaces
 

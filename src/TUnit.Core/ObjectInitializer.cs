@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using TUnit.Core.Helpers;
 using TUnit.Core.Interfaces;
 using TUnit.Core.Services;
@@ -87,7 +88,61 @@ internal static class ObjectInitializer
             return attemptInitializer.InitializeForTestAttemptAsync(context, cancellationToken);
         }
 
-        return fixture is IAsyncInitializer initializer ? InitializeCoreAsync(fixture, initializer, CancellationToken.None) : default;
+        return fixture is IAsyncInitializer initializer
+            ? InitializeCoreAsync(fixture, initializer, CancellationToken.None, ownerToken: cancellationToken)
+            : default;
+    }
+
+    /// <summary>
+    /// Initializes a shared fixture ahead of the tests that need it. They get the same task, so they wait
+    /// for this initialization and see its failure.
+    /// </summary>
+    internal static ValueTask InitializeEagerlyAsync(object fixture, CancellationToken cancellationToken)
+        => fixture is IAsyncInitializer initializer ? InitializeCoreAsync(fixture, initializer, cancellationToken, isEager: true) : default;
+
+    /// <summary>
+    /// Calls the initializer, with the token if it accepts one. Use this instead of calling
+    /// <see cref="IAsyncInitializer.InitializeAsync"/>, which ignores <see cref="ICancellableAsyncInitializer"/>.
+    /// </summary>
+    internal static Task InvokeAsync(IAsyncInitializer initializer, CancellationToken cancellationToken)
+        => initializer is ICancellableAsyncInitializer cancellable
+            ? cancellable.InitializeAsync(cancellationToken)
+            : initializer.InitializeAsync();
+
+    /// <summary>
+    /// Waits for initialization that can still be using an object which is about to be disposed. Never fails.
+    /// </summary>
+    /// <remarks>
+    /// Tests that end without needing their eager fixture leave its initialization running. Cancellation
+    /// also ends the tests before an <see cref="ICancellableAsyncInitializer"/> has unwound. An initializer
+    /// that takes no token cannot be stopped, so nothing waits for that one after cancellation.
+    /// </remarks>
+    internal static ValueTask WaitBeforeDisposalAsync(object obj)
+    {
+        var eager = SharedFixtureRegistry.GetEagerInitialization(obj) is { IsCompleted: false } eagerInitialization
+            ? eagerInitialization
+            : null;
+        var cancellable = obj is ICancellableAsyncInitializer
+            && InitializationTasks.TryGetValue(obj, out var initialization)
+            && !initialization.IsCompleted
+                ? initialization
+                : null;
+
+        return eager is null && cancellable is null ? default : WaitAsync(eager, cancellable);
+
+        static async ValueTask WaitAsync(Task? eager, Task? cancellable)
+        {
+            if (eager is not null)
+            {
+                await eager.ConfigureAwait(false);
+            }
+
+            if (cancellable is not null)
+            {
+                // WhenAny does not throw: the tests that needed the object report the failure.
+                await Task.WhenAny(cancellable).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>
@@ -135,7 +190,9 @@ internal static class ObjectInitializer
         object obj,
         IAsyncInitializer asyncInitializer,
         CancellationToken cancellationToken,
-        AbstractExecutableTest? test = null)
+        AbstractExecutableTest? test = null,
+        CancellationToken ownerToken = default,
+        bool isEager = false)
     {
         if (!InitializationTasks.TryGetValue(obj, out var initializationTask))
         {
@@ -148,7 +205,9 @@ internal static class ObjectInitializer
                 // Only the caller that published the task runs InitializeAsync - inline up to its
                 // first await, as before, but with no lock held (#6904).
                 test?.HasRunInitializers = true;
-                _ = RunInitializerAsync(asyncInitializer, completionSource);
+                // It gets the run's token, not this caller's, which can belong to one of several tests.
+                var session = test?.Context?.ClassContext?.AssemblyContext?.TestSessionContext ?? TestSessionContext.Current;
+                _ = RunInitializerAsync(asyncInitializer, completionSource, session, ownerToken, isEager);
             }
         }
 
@@ -159,20 +218,59 @@ internal static class ObjectInitializer
         await initializationTask.WaitAsync(cancellationToken);
     }
 
-    private static async Task RunInitializerAsync(IAsyncInitializer asyncInitializer, TaskCompletionSource<bool> completionSource)
+    private static async Task RunInitializerAsync(
+        IAsyncInitializer asyncInitializer,
+        TaskCompletionSource<bool> completionSource,
+        TestSessionContext? session,
+        CancellationToken ownerToken,
+        bool isEager)
     {
+        var shared = session is null ? null : SharedFixtureRegistry.GetSharedType(asyncInitializer);
+        var startTime = shared is null ? default : DateTimeOffset.UtcNow;
+        var stopwatch = shared is null ? null : Stopwatch.StartNew();
+        Exception? exception = null;
+
         try
         {
-            await asyncInitializer.InitializeAsync().ConfigureAwait(false);
+            await InvokeWithRunTokenAsync(asyncInitializer, session, ownerToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            // SetException rather than SetCanceled, so callers get the original exception object -
-            // including an OperationCanceledException thrown by InitializeAsync.
-            completionSource.SetException(ex);
+            exception = ex;
+        }
+
+        if (shared is { } sharedType)
+        {
+            // Before the waiting tests continue, so they and later hooks can read it.
+            await session!.AddFixtureInitializationAsync(new FixtureInitialization(
+                asyncInitializer.GetType(), sharedType, isEager, startTime, stopwatch!.Elapsed, exception)).ConfigureAwait(false);
+        }
+
+        if (exception is null)
+        {
+            completionSource.SetResult(true);
             return;
         }
 
-        completionSource.SetResult(true);
+        // SetException rather than SetCanceled, so callers get the original exception object -
+        // including an OperationCanceledException thrown by InitializeAsync.
+        completionSource.SetException(exception);
+
+        // Cancelled callers have stopped waiting, so nothing else may observe the failure.
+        _ = completionSource.Task.Exception;
+    }
+
+    private static async Task InvokeWithRunTokenAsync(IAsyncInitializer asyncInitializer, TestSessionContext? session, CancellationToken ownerToken)
+    {
+        var runToken = session?.RunCancellationToken ?? CancellationToken.None;
+
+        if (asyncInitializer is not ICancellableAsyncInitializer || !ownerToken.CanBeCanceled || ownerToken == runToken)
+        {
+            await InvokeAsync(asyncInitializer, runToken).ConfigureAwait(false);
+            return;
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ownerToken, runToken);
+        await InvokeAsync(asyncInitializer, linked.Token).ConfigureAwait(false);
     }
 }

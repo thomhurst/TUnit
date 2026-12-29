@@ -10,6 +10,7 @@ TUnit0075 | Usage | Warning | Use the hook cancellation token for setup
 TUnit0076 | Usage | Error | Data source Arguments fit more than one overload equally well
 TUnit0077 | Usage | Error | Span params parameters are not supported on tests
 TUnit0078 | Usage | Warning | Invalid Impact link
+TUnit0079 | Usage | Warning | Eager has no effect on a class data source that is not shared
 
 ### Removed Rules
 

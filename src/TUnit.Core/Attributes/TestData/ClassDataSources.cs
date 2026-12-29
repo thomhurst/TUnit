@@ -19,7 +19,7 @@ internal class ClassDataSources
         return SourcesPerSession.GetOrAdd(sessionId, static _ => new ClassDataSources());
     }
 
-    public (T, SharedType, string) GetItemForIndexAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)] T>(int index, Type testClassType, SharedType[] sharedTypes, string[] keys, DataGeneratorMetadata dataGeneratorMetadata) where T : new()
+    public (T, SharedType, string) GetItemForIndexAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)] T>(int index, Type testClassType, SharedType[] sharedTypes, string[] keys, DataGeneratorMetadata dataGeneratorMetadata, bool eager = false) where T : new()
     {
         var shared = sharedTypes.ElementAtOrDefault(index);
 
@@ -27,7 +27,7 @@ internal class ClassDataSources
 
         return
         (
-            Get<T>(shared, testClassType, key, dataGeneratorMetadata),
+            Get<T>(shared, testClassType, key, dataGeneratorMetadata, eager),
             shared,
             key
         );
@@ -40,9 +40,9 @@ internal class ClassDataSources
         return keys.ElementAtOrDefault(keyedIndex) ?? throw new ArgumentException($"Key at index {keyedIndex} not found");
     }
 
-    public T Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)] T>(SharedType sharedType, Type testClassType, string key, DataGeneratorMetadata dataGeneratorMetadata)
+    public T Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)] T>(SharedType sharedType, Type testClassType, string key, DataGeneratorMetadata dataGeneratorMetadata, bool eager = false)
     {
-        return sharedType switch
+        var instance = sharedType switch
         {
             SharedType.None => Create<T>(),
             SharedType.PerTestSession => (T) TestDataContainer.GetGlobalInstance(typeof(T), static _ => Create<T>()!)!,
@@ -51,11 +51,15 @@ internal class ClassDataSources
             SharedType.PerAssembly => (T) TestDataContainer.GetInstanceForAssembly(testClassType.Assembly, typeof(T), static _ => Create<T>()!)!,
             _ => throw new ArgumentOutOfRangeException()
         };
+
+        SharedFixtureRegistry.Register(instance, sharedType, eager);
+
+        return instance;
     }
 
-    public object? Get(SharedType sharedType, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)] Type type, Type testClassType, string? key, DataGeneratorMetadata dataGeneratorMetadata)
+    public object? Get(SharedType sharedType, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)] Type type, Type testClassType, string? key, DataGeneratorMetadata dataGeneratorMetadata, bool eager = false)
     {
-        return sharedType switch
+        var instance = sharedType switch
         {
             SharedType.None => Create(type),
             SharedType.PerTestSession => TestDataContainer.GetGlobalInstance(type, _ => Create(type)),
@@ -64,6 +68,10 @@ internal class ClassDataSources
             SharedType.PerAssembly => TestDataContainer.GetInstanceForAssembly(testClassType.Assembly, type, _ => Create(type)),
             _ => throw new ArgumentOutOfRangeException()
         };
+
+        SharedFixtureRegistry.Register(instance, sharedType, eager);
+
+        return instance;
     }
 
     private static object CreateWithKey([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors)] Type type, string key)

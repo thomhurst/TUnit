@@ -113,6 +113,13 @@ public sealed class ClassDataSourceAttribute : UntypedDataSourceGeneratorAttribu
     /// </summary>
     public string[] Keys { get; set; } = [];
 
+    /// <summary>
+    /// Gets or sets whether TUnit starts to initialize the shared instances before the first test runs.
+    /// See <see cref="ClassDataSourceAttribute{T}.Eager"/>. Applies to every instance whose
+    /// <see cref="Shared"/> value is not <see cref="SharedType.None"/>.
+    /// </summary>
+    public bool Eager { get; set; }
+
     [UnconditionalSuppressMessage("Trimming", "IL2062:The parameter of method has a DynamicallyAccessedMembersAttribute, but the value passed to it can not be statically analyzed.",
         Justification = "Constructor parameter is annotated with DynamicallyAccessedMembers, so _types elements have the required annotations.")]
     protected override IEnumerable<Func<object?[]?>> GenerateDataSources(DataGeneratorMetadata dataGeneratorMetadata)
@@ -144,7 +151,7 @@ public sealed class ClassDataSourceAttribute : UntypedDataSourceGeneratorAttribu
             {
                 var testClassType = TestClassTypeHelper.GetTestClassType(dataGeneratorMetadata);
                 items[i] = ClassDataSources.Get(dataGeneratorMetadata.TestSessionId)
-                    .Get(Shared.ElementAtOrDefault(i), _types[i], testClassType, Keys.ElementAtOrDefault(i), dataGeneratorMetadata);
+                    .Get(Shared.ElementAtOrDefault(i), _types[i], testClassType, Keys.ElementAtOrDefault(i), dataGeneratorMetadata, Eager);
             }
 
             return items;
@@ -186,11 +193,38 @@ public sealed class ClassDataSourceAttribute<[DynamicallyAccessedMembers(Dynamic
     public string Key { get; set; } = string.Empty;
     public Type ClassType => typeof(T);
 
+    /// <summary>
+    /// Gets or sets whether TUnit starts to initialize the shared instance in the background as soon as it
+    /// knows which tests will run, instead of when the first test needs it. Defaults to <c>false</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Use this for a fixture that is slow to start. Its start-up then overlaps with the rest of the run's
+    /// setup and with tests that do not use it, and several slow fixtures start side by side. Tests still
+    /// wait for the instance to be ready. It is not initialized when no test that uses it is going to run.
+    /// </para>
+    /// <para>
+    /// Eager initialization runs before or alongside <c>[Before(TestSession)]</c>, <c>[Before(Assembly)]</c>
+    /// and <c>[Before(Class)]</c> hooks, outside any <c>[NotInParallel]</c> constraint, and without a current
+    /// <see cref="TestContext"/>. All eager fixtures start at once: the parallel test limit does not apply.
+    /// Do not use it for an initializer that depends on any of these.
+    /// </para>
+    /// <para>
+    /// If the initialization fails, the tests that use the instance fail with that exception, as they do
+    /// without this option.
+    /// </para>
+    /// <para>
+    /// The instance is shared, so one eager data source is enough: it is initialized early as long as any
+    /// test that uses it runs. This has no effect when <see cref="Shared"/> is <see cref="SharedType.None"/>.
+    /// </para>
+    /// </remarks>
+    public bool Eager { get; set; }
+
     protected override IEnumerable<Func<T>> GenerateDataSources(DataGeneratorMetadata dataGeneratorMetadata)
     {
         var testClassType = TestClassTypeHelper.GetTestClassType(dataGeneratorMetadata);
         yield return () => ClassDataSources.Get(dataGeneratorMetadata.TestSessionId)
-            .Get<T>(Shared, testClassType, Key, dataGeneratorMetadata);
+            .Get<T>(Shared, testClassType, Key, dataGeneratorMetadata, Eager);
     }
 
 

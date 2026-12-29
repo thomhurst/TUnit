@@ -170,6 +170,81 @@ public class ProductTests
 
 Use `IAsyncInitializer`, not `IAsyncDiscoveryInitializer`, for this work. `IAsyncDiscoveryInitializer` runs while tests are built. See the [test lifecycle](lifecycle.md) for the full order.
 
+## Slow Shared Instances
+
+A shared instance is initialized once, and the tests that use it wait for that. If its `InitializeAsync` is slow, these options reduce the wait and show where the time goes.
+
+### Start Before the First Test
+
+By default, initialization starts when the first test needs the instance. Set `Eager = true` to start it in the background as soon as TUnit knows which tests will run. It then overlaps with the rest of the run's setup and with tests that do not use the instance, and several slow instances start side by side:
+
+```csharp
+public class SearchIndex : IAsyncInitializer
+{
+    public bool IsLoaded { get; private set; }
+
+    public async Task InitializeAsync()
+    {
+        await Task.Yield(); // Something slow
+        IsLoaded = true;
+    }
+}
+
+[ClassDataSource<SearchIndex>(Shared = SharedType.PerTestSession, Eager = true)]
+public class SearchTests(SearchIndex index)
+{
+    [Test]
+    public async Task Index_Is_Loaded()
+    {
+        await Assert.That(index.IsLoaded).IsTrue();
+    }
+}
+```
+
+- Tests still wait until the instance is ready. If initialization fails, the tests that use the instance fail with that exception; other tests are not affected.
+- The instance is not initialized when the test filter excludes, or `[Skip]` skips, every test that uses it.
+- Instances that it receives through [nested properties](nested-data-sources.md) are initialized first, as usual.
+- One eager data source is enough when several share the same instance.
+- `Eager` has no effect with `SharedType.None`. The analyzer reports `TUnit0079`.
+
+Eager initialization does not wait for `[Before(TestSession)]`, `[Before(Assembly)]` or `[Before(Class)]` hooks, ignores `[NotInParallel]`, and has no `TestContext.Current`. All eager instances start at once, whatever `--maximum-parallel-tests` is. Do not use it for an initializer that relies on any of these.
+
+### Stop When the Run Is Cancelled
+
+Implement `ICancellableAsyncInitializer` instead of `IAsyncInitializer` to receive a token that is cancelled when the run is aborted or stopped by `--fail-fast`:
+
+```csharp
+public class RemoteCatalog : ICancellableAsyncInitializer
+{
+    public async Task InitializeAsync(CancellationToken cancellationToken)
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(10), cancellationToken);
+    }
+}
+```
+
+The token is not tied to the test that needs the instance first, because other tests can share it. After cancellation, TUnit waits for `InitializeAsync` to return before it disposes the instance, so pass the token on to everything that can take long. On .NET Framework, implement the `InitializeAsync()` overload without parameters too; TUnit does not call it.
+
+### See How Long It Took
+
+A test's duration does not include the initialization of the shared instances it waits for. TUnit logs that time for each of them, for example `Fixture SearchIndex (PerTestSession) initialized in 1532 ms`. The same data is available from `TestSessionContext.FixtureInitializations`:
+
+```csharp
+public static class FixtureReport
+{
+    [After(TestSession)]
+    public static void Report(TestSessionContext context)
+    {
+        foreach (var fixture in context.FixtureInitializations.OrderByDescending(x => x.Duration))
+        {
+            Console.WriteLine($"{fixture.FixtureType.Name}: {fixture.Duration}");
+        }
+    }
+}
+```
+
+Each duration covers the instance's own initializer, not those of the instances it depends on.
+
 ## When Shared Instances Are Disposed
 
 TUnit counts the tests that hold a shared instance. When the last of them ends, TUnit disposes the instance. A test that asks for the same instance after that, such as a dynamic test added later in the run, gets a new instance.

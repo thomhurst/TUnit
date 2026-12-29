@@ -561,4 +561,13 @@
     <data name="TUnit0077Description" xml:space="preserve">
         <value>Span&lt;T&gt; and ReadOnlySpan&lt;T&gt; cannot be boxed for reflection invocation. Use params T[] for test parameters so typed data rows can be packed and invoked in both execution modes.</value>
     </data>
+    <data name="TUnit0079Title" xml:space="preserve">
+        <value>Eager has no effect on a class data source that is not shared</value>
+    </data>
+    <data name="TUnit0079MessageFormat" xml:space="preserve">
+        <value>Eager has no effect because Shared is SharedType.None. Share the instance, or remove Eager</value>
+    </data>
+    <data name="TUnit0079Description" xml:space="preserve">
+        <value>Eager initializes a shared instance before the tests that use it run. With SharedType.None, which is the default, every test gets its own instance, and TUnit initializes that instance when its test starts.</value>
+    </data>
 </root>

@@ -173,11 +173,13 @@ public class DisposableFieldPropertyAnalyzer : ConcurrentDiagnosticAnalyzer
 
         var isHookMethod = methodSymbol.IsHookMethod(context.Compilation, out _, out var level, out _);
 
-        // Check for IAsyncInitializer.InitializeAsync()
+        // Check for IAsyncInitializer.InitializeAsync() and ICancellableAsyncInitializer.InitializeAsync(CancellationToken)
         var isInitializeAsyncMethod = false;
-        if (methodSymbol is { Name: "InitializeAsync", Parameters.IsDefaultOrEmpty: true })
+        if (methodSymbol is { Name: "InitializeAsync", Parameters.Length: 0 or 1 })
         {
-            var asyncInitializer = context.Compilation.GetTypeByMetadataName("TUnit.Core.Interfaces.IAsyncInitializer");
+            var asyncInitializer = context.Compilation.GetTypeByMetadataName(methodSymbol.Parameters.Length == 0
+                ? "TUnit.Core.Interfaces.IAsyncInitializer"
+                : "TUnit.Core.Interfaces.ICancellableAsyncInitializer");
             if (asyncInitializer != null && methodSymbol.ContainingType.Interfaces.Any(x =>
                 SymbolEqualityComparer.Default.Equals(x, asyncInitializer)))
             {
