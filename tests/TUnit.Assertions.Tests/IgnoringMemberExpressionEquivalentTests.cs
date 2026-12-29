@@ -1,0 +1,451 @@
+namespace TUnit.Assertions.Tests;
+
+public class IgnoringMemberExpressionEquivalentTests
+{
+    private static readonly Guid CorrelationId = Guid.Parse("8d0c9c1e-2f3a-4b5c-9d6e-7f8091a2b3c4");
+
+    [Test]
+    public async Task Single_Member_Is_Ignored()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Id = 99;
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => x.Id);
+    }
+
+    [Test]
+    public async Task Member_Outside_The_Selector_Is_Still_Compared()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Id = 99;
+        expected.Name = "Gadget";
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => x.Id))
+            .Throws<TUnitAssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("Property Name did not match");
+    }
+
+    [Test]
+    public async Task Nested_Member_Path_Is_Ignored()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Order.Customer.CreatedAt = new DateTime(2030, 12, 31);
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => x.Order.Customer.CreatedAt);
+    }
+
+    [Test]
+    public async Task Selectors_Chain_And_Mix_With_The_String_And_Type_Overloads()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Id = 99;
+        expected.Amount = 1234.56m;
+        expected.Order.Customer.CreatedAt = new DateTime(2030, 12, 31);
+        expected.Audit.ModifiedBy = "someone else";
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => x.Order.Customer.CreatedAt)
+            .IgnoringMember(x => x.Audit.ModifiedBy)
+            .IgnoringMember("Id")
+            .IgnoringType<decimal>();
+    }
+
+    [Test]
+    public async Task Value_Type_Member_Is_Ignored()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Amount = 1234.56m;
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => x.Amount);
+    }
+
+    [Test]
+    public async Task Boxing_Conversion_Does_Not_Reach_The_Member_Path()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Amount = 1234.56m;
+
+        // Selecting a value type as object makes the compiler wrap the member access in a
+        // Convert node; the resolver has to see through it to produce "Amount".
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember<object>(x => x.Amount);
+    }
+
+    [Test]
+    public async Task Nullable_Member_Is_Ignored()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.DeletedAt = new DateTime(2030, 12, 31);
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => x.DeletedAt);
+    }
+
+    [Test]
+    public async Task Lifting_A_Member_To_Nullable_Does_Not_Reach_The_Member_Path()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Order.Customer.CreatedAt = new DateTime(2030, 12, 31);
+
+        // DateTime lifted to DateTime? is another Convert node around the member access.
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember<DateTime?>(x => x.Order.Customer.CreatedAt);
+    }
+
+    [Test]
+    public async Task Member_Reached_Through_A_Field_Is_Ignored()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Audit.CorrelationId = Guid.Parse("00000000-0000-0000-0000-0000000000ff");
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => x.Audit.CorrelationId);
+    }
+
+    [Test]
+    public async Task Selector_Works_With_Partial_Equivalency()
+    {
+        var actual = CreateEntity();
+        var expected = new EntitySubset
+        {
+            Name = "Widget",
+            Id = 99
+        };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithPartialEquivalency()
+            .IgnoringMember(x => x.Id);
+    }
+
+    [Test]
+    public async Task Selector_Is_Written_To_The_Assertion_Expression()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Name = "Gadget";
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => x.Order.Customer.CreatedAt))
+            .Throws<TUnitAssertionException>();
+
+        await TUnitAssert.That(exception!.Message)
+            .Contains(".IgnoringMember(x => x.Order.Customer.CreatedAt)");
+    }
+
+    [Test]
+    public async Task Method_Call_Is_Rejected()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => x.Describe()))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message)
+            .Contains("The member selector 'x => x.Describe()' is not a chain of property or field accesses.");
+        await TUnitAssert.That(exception.Message)
+            .Contains("Only member access is supported, for example x => x.Order.Customer.CreatedAt.");
+        await TUnitAssert.That(exception.Message)
+            .Contains("Pass the path to IgnoringMember(string) when it cannot be written that way.");
+        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
+    }
+
+    [Test]
+    public async Task Indexer_Is_Rejected()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => x.Tags[0]))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message)
+            .Contains("is not a chain of property or field accesses.");
+        await TUnitAssert.That(exception.Message)
+            .Contains("Pass the path to IgnoringMember(string) when it cannot be written that way.");
+    }
+
+    [Test]
+    public async Task Selector_That_Reads_No_Member_Is_Rejected()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => x))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message)
+            .Contains("The member selector 'x => x' is not a chain of property or field accesses.");
+    }
+
+    [Test]
+    public async Task Selector_Rooted_Outside_Its_Parameter_Is_Rejected()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        var captured = CreateEntity();
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => captured.Name))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message)
+            .Contains("is not a chain of property or field accesses.");
+    }
+
+    [Test]
+    public async Task Negated_Assertion_Passes_While_The_Only_Difference_Is_Still_Compared()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Id = 99;
+
+        await TUnitAssert.That(actual)
+            .IsNotEquivalentTo(expected)
+            .IgnoringMember(x => x.Name);
+    }
+
+    [Test]
+    public async Task Negated_Assertion_Fails_Once_The_Only_Difference_Is_Ignored()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Id = 99;
+
+        // Without the exclusion the objects differ, so the negated assertion passes. Ignoring the
+        // one member they differ on makes them equivalent, which has to flip the result.
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .IgnoringMember(x => x.Id))
+            .Throws<TUnitAssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("objects are equivalent but should not be");
+    }
+
+    [Test]
+    public async Task Negated_Assertion_Fails_Once_The_Only_Nested_Difference_Is_Ignored()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Order.Customer.CreatedAt = new DateTime(2030, 12, 31);
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .IgnoringMember(x => x.Order.Customer.CreatedAt))
+            .Throws<TUnitAssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("objects are equivalent but should not be");
+    }
+
+    [Test]
+    public async Task Negated_Selector_Chains_And_Mixes_With_The_String_And_Type_Overloads()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Id = 99;
+        expected.Amount = 1234.56m;
+        expected.Order.Customer.CreatedAt = new DateTime(2030, 12, 31);
+        expected.Audit.ModifiedBy = "someone else";
+
+        // Every member the two differ on is excluded one way or another, so they are equivalent
+        // and the negated assertion must fail.
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .IgnoringMember(x => x.Order.Customer.CreatedAt)
+                    .IgnoringMember(x => x.Audit.ModifiedBy)
+                    .IgnoringMember("Id")
+                    .IgnoringType<decimal>())
+            .Throws<TUnitAssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("objects are equivalent but should not be");
+    }
+
+    [Test]
+    public async Task Negated_Selector_Works_With_Partial_Equivalency()
+    {
+        var actual = CreateEntity();
+        var expected = new EntitySubset
+        {
+            Name = "Widget",
+            Id = 99
+        };
+
+        // Partially equivalent once Id is excluded, so the negated assertion fails.
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .WithPartialEquivalency()
+                    .IgnoringMember(x => x.Id))
+            .Throws<TUnitAssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("objects are equivalent but should not be");
+    }
+
+    [Test]
+    public async Task Negated_Boxing_Conversion_Does_Not_Reach_The_Member_Path()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Amount = 1234.56m;
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .IgnoringMember<object>(x => x.Amount))
+            .Throws<TUnitAssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("objects are equivalent but should not be");
+    }
+
+    [Test]
+    public async Task Negated_Selector_Is_Written_To_The_Assertion_Expression()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+        expected.Id = 99;
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .IgnoringMember(x => x.Id))
+            .Throws<TUnitAssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains(".IgnoringMember(x => x.Id)");
+    }
+
+    [Test]
+    public async Task Negated_Method_Call_Is_Rejected()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .IgnoringMember(x => x.Describe()))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message)
+            .Contains("The member selector 'x => x.Describe()' is not a chain of property or field accesses.");
+        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
+    }
+
+    [Test]
+    public async Task Negated_Selector_That_Reads_No_Member_Is_Rejected()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .IgnoringMember(x => x))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message)
+            .Contains("The member selector 'x => x' is not a chain of property or field accesses.");
+    }
+
+    private static Entity CreateEntity() => new()
+    {
+        Id = 1,
+        Name = "Widget",
+        Amount = 9.99m,
+        DeletedAt = null,
+        Order = new OrderInfo
+        {
+            Reference = "ORD-1",
+            Customer = new CustomerInfo
+            {
+                Name = "Ada",
+                CreatedAt = new DateTime(2024, 1, 1)
+            }
+        },
+        Audit = new AuditInfo
+        {
+            CorrelationId = CorrelationId,
+            ModifiedBy = "ada"
+        },
+        Tags = ["red", "blue"]
+    };
+
+    public class Entity
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+        public decimal Amount { get; set; }
+        public DateTime? DeletedAt { get; set; }
+        public OrderInfo Order { get; set; } = new();
+        public List<string> Tags { get; set; } = [];
+
+        public AuditInfo Audit = new();
+
+        public string Describe() => Name ?? string.Empty;
+    }
+
+    public class OrderInfo
+    {
+        public string Reference { get; set; } = string.Empty;
+        public CustomerInfo Customer { get; set; } = new();
+    }
+
+    public class CustomerInfo
+    {
+        public string Name { get; set; } = string.Empty;
+        public DateTime CreatedAt { get; set; }
+    }
+
+    public class AuditInfo
+    {
+        public string ModifiedBy { get; set; } = string.Empty;
+
+        public Guid CorrelationId;
+    }
+
+    public class EntitySubset
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+    }
+}
