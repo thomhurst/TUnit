@@ -26,6 +26,28 @@ public class GeneratedThrowHelperTests
     }
 
     [Test]
+    [Arguments(0, 1)]
+    [Arguments(1, 0)]
+    [Arguments(1, 2)]
+    [Arguments(2, 1)]
+    [Arguments(10, 11)]
+    public async Task EnsureArgumentCount_Throws_The_ArgumentCount_Failure(int expected, int actual)
+    {
+        var exception = Assert.ThrowsExactly<ArgumentException>(() => GeneratedThrowHelper.EnsureArgumentCount(new object?[actual], expected));
+
+        await Assert.That(exception.Message).IsEqualTo(GeneratedThrowHelper.ArgumentCount(expected, actual).Message);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(10)]
+    public void EnsureArgumentCount_Accepts_The_Expected_Count(int count)
+    {
+        GeneratedThrowHelper.EnsureArgumentCount(new object?[count], count);
+    }
+
+    [Test]
     [Arguments(1, 0, "Expected at least 1 argument, but got 0")]
     [Arguments(2, 1, "Expected at least 2 arguments, but got 1")]
     public async Task ArgumentCountAtLeast_Message(int minimum, int actual, string message)
@@ -48,9 +70,8 @@ public class GeneratedThrowHelperTests
     }
 
     /// <summary>
-    /// The helper returns the exception instead of throwing it, so the <c>throw</c> stays in the
-    /// generated invoker and the stack trace a user sees starts there, exactly as it did when the
-    /// generated code built the message itself.
+    /// These methods return the exception instead of throwing it, because the generated code needs the
+    /// <c>throw</c> to end a <c>switch</c> section.
     /// </summary>
     [Test]
     public async Task Helper_Returns_The_Exception_Without_A_Stack_Trace()

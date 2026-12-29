@@ -1700,6 +1700,7 @@ namespace
                     .TestDependency[]? dependencies = null,
                     .IDataSourceAttribute[]? testDataSources = null,
                     string? filePath = null) { }
+        public .TestEntry<T> CreateData(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber, int endLineNumber, int endColumnNumber, ? returnType, .ParameterMetadata[]? parameterSignature, params .IDataSourceAttribute[] testDataSources) { }
         public .TestEntry<T> CreateTask(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
         public .TestEntry<T> CreateValueTask(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
         public .TestEntry<T> CreateVoid(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
@@ -2546,6 +2547,7 @@ namespace .Helpers
         public static  ArgumentCount(int expected, int actual) { }
         public static  ArgumentCountAtLeast(int minimum, int actual) { }
         public static  ArgumentCountBetween(int minimum, int maximum, int actual) { }
+        public static void EnsureArgumentCount(object?[] args, int expected) { }
     }
     public static class GenericTypeHelper
     {

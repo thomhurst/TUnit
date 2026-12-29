@@ -72,6 +72,84 @@ public class TestEntryBuilderTests
         await Assert.That(entry.TestDataSources).IsSameReferenceAs(sources);
     }
 
+    // CreateData is also called with positional arguments only, by
+    // TestMetadataGenerator.WriteDataTestEntryFactoryCall.
+    [Test]
+    public async Task DataFactoryParameterOrderMatchesGeneratedCall()
+    {
+        var parameters = typeof(TestEntryBuilder<object>).GetMethod(nameof(TestEntryBuilder<object>.CreateData))!.GetParameters();
+        await Assert.That(string.Join(", ", parameters.Select(p => p.Name)))
+            .IsEqualTo(string.Join(", ", [.. PlainFactoryParameterOrder, "returnType", "parameterSignature", "testDataSources"]));
+    }
+
+    [Test]
+    public async Task DataEntryMatchesFactory()
+    {
+        IDataSourceAttribute first = new ArgumentsAttribute(1);
+        IDataSourceAttribute second = new ArgumentsAttribute(2);
+        var entry = Builder().CreateData("M", "C.M", 1, 2, 3, 4, 5, 6, TestEntryFactory.VoidReturnType, null, first, second);
+
+        await Check(entry, typeof(void), methodSources: [first, second]);
+        await Assert.That(entry.TestDataSources.Length).IsEqualTo(2);
+        await Assert.That(entry.TestDataSources[0]).IsSameReferenceAs(first);
+        await Assert.That(entry.TestDataSources[1]).IsSameReferenceAs(second);
+    }
+
+    [Test]
+    public async Task DataEntryWithoutReturnTypeOrSourcesIsAPlainTaskEntry()
+    {
+        var entry = Builder().CreateData("M", "C.M", 1, 2, 3, 4, 5, 6, null, null);
+
+        await Check(entry, typeof(Task));
+        await Assert.That(entry.HasDataSource).IsFalse();
+        await Assert.That(entry.TestDataSources).IsEmpty();
+    }
+
+    [Test]
+    public async Task DataEntryKeepsClassDataSources()
+    {
+        var entry = Builder(static () => [new ArgumentsAttribute(1)]).CreateData("M", "C.M", 1, 2, 3, 4, 5, 6, null, null);
+
+        await Check(entry, typeof(Task), classSources: entry.ClassDataSources);
+        await Assert.That(entry.ClassDataSources.Length).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task DataEntriesAttachEachParameterArrayToTheirOwnMethod()
+    {
+        var builder = new TestEntryBuilder<SignatureTarget>(Metadata, static (_, _) => new SignatureTarget(),
+            static (_, _, _, _) => default, static _ => []);
+
+        var first = builder.CreateData(nameof(SignatureTarget.First), "C.First", 1, 0, 0, 0, 0, 0, null, Signature());
+        var second = builder.CreateData(nameof(SignatureTarget.Second), "C.Second", 1, 1, 0, 0, 0, 0, null, Signature());
+
+        var firstParameters = first.MethodMetadata.Parameters;
+        var secondParameters = second.MethodMetadata.Parameters;
+        await Assert.That(firstParameters).IsNotSameReferenceAs(secondParameters);
+        await Assert.That(firstParameters[0]).IsNotSameReferenceAs(secondParameters[0]);
+        await Assert.That(firstParameters[0].ReflectionInfo.Member.Name).IsEqualTo(nameof(SignatureTarget.First));
+        await Assert.That(firstParameters[1].ReflectionInfo.Name).IsEqualTo("text");
+        await Assert.That(secondParameters[0].ReflectionInfo.Member.Name).IsEqualTo(nameof(SignatureTarget.Second));
+        await Assert.That(secondParameters[1].ReflectionInfo.Name).IsEqualTo("text");
+
+        static ParameterMetadata[] Signature() =>
+        [
+            ParameterMetadataFactory.Create(typeof(int), "value", new ConcreteType(typeof(int)), false),
+            ParameterMetadataFactory.Create(typeof(string), "text", new ConcreteType(typeof(string)), false),
+        ];
+    }
+
+    private sealed class SignatureTarget
+    {
+        public void First(int value, string text)
+        {
+        }
+
+        public void Second(int value, string text)
+        {
+        }
+    }
+
     private static async Task Check(TestEntry<object> actual, Type returnType, string filePath = "main.cs",
         IDataSourceAttribute[]? classSources = null, IDataSourceAttribute[]? methodSources = null, int repeatCount = 0)
     {
