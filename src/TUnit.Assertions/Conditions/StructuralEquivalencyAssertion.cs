@@ -132,11 +132,23 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// which keeps every fluent configuration method on this class free of configuration-time
     /// failures.
     /// </summary>
+    /// <remarks>
+    /// The key is normalised to the underlying type of a nullable value type, which is the key
+    /// <see cref="TryGetComparer"/> looks up. Without it, <c>Using&lt;DateTime?&gt;</c> would
+    /// register under <c>DateTime?</c> while every member of that type looks up <c>DateTime</c>,
+    /// and the comparer would silently never run.
+    /// </remarks>
     private void RegisterComparer(Type type, Func<object?, object?, bool> comparer)
     {
         _comparers ??= new Dictionary<Type, Func<object?, object?, bool>>();
-        _comparers[type] = comparer;
+        _comparers[NormalizeComparerType(type)] = comparer;
     }
+
+    /// <summary>
+    /// Reduces a nullable value type to the type a comparer is keyed by, so that registration and
+    /// lookup agree whichever side spelled the type as nullable.
+    /// </summary>
+    private static Type NormalizeComparerType(Type type) => Nullable.GetUnderlyingType(type) ?? type;
 
     /// <summary>
     /// Finds the comparer registered for a declared type. The match is exact — a comparer registered
@@ -152,7 +164,7 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
             return false;
         }
 
-        return _comparers.TryGetValue(Nullable.GetUnderlyingType(declaredType) ?? declaredType, out comparer);
+        return _comparers.TryGetValue(NormalizeComparerType(declaredType), out comparer);
     }
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<TValue> metadata)

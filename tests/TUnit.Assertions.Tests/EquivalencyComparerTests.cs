@@ -346,6 +346,95 @@ public class EquivalencyComparerTests
             .WithTolerance(TimeSpan.FromSeconds(1));
     }
 
+    // ---------------------------------------------------------------------------------------
+    // A comparer registered for a nullable value type.
+    //
+    // Registration normalises the key the same way the lookup does, so Using<DateTime?> and
+    // Using<DateTime> register the same comparer and both reach a DateTime? member. Without the
+    // normalisation the nullable registration was a silent no-op: the comparer never ran and the
+    // walk fell back to Equals.
+    // ---------------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Comparer_Registered_For_A_Nullable_Type_Reaches_A_Nullable_Member()
+    {
+        var actual = new Window { Name = "w", ClosesAt = Noon };
+        var expected = new Window { Name = "w", ClosesAt = Noon.AddYears(5) };
+
+        // Equals says these differ by five years, so the assertion can only pass if the nullable
+        // comparer actually ran.
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<DateTime?>((a, b) => a!.Value.TimeOfDay == b!.Value.TimeOfDay);
+    }
+
+    [Test]
+    public async Task A_Comparer_Registered_For_A_Nullable_Type_Can_Reject_Values_Equals_Accepts()
+    {
+        var actual = new Window { Name = "w", ClosesAt = Noon };
+        var expected = new Window { Name = "w", ClosesAt = Noon };
+
+        // Equals says these are the same instant, so a failure can only come from the comparer.
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<DateTime?>((_, _) => false);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("ClosesAt");
+    }
+
+    [Test]
+    public async Task A_Comparer_Registered_For_A_Nullable_Type_Reaches_A_Non_Nullable_Member()
+    {
+        var actual = new Snapshot { Name = "s", TakenAt = Noon };
+        var expected = new Snapshot { Name = "s", TakenAt = Noon.AddYears(5) };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<DateTime?>((a, b) => a!.Value.TimeOfDay == b!.Value.TimeOfDay);
+    }
+
+    [Test]
+    public async Task A_Comparer_Registered_For_The_Underlying_Type_Reaches_A_Nullable_Member()
+    {
+        var actual = new Window { Name = "w", ClosesAt = Noon };
+        var expected = new Window { Name = "w", ClosesAt = Noon.AddYears(5) };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<DateTime>((a, b) => a.TimeOfDay == b.TimeOfDay);
+    }
+
+    [Test]
+    public async Task A_Null_Nullable_Member_On_One_Side_Does_Not_Reach_A_Nullable_Comparer()
+    {
+        var comparer = new RecordingComparer<DateTime?>((_, _) => true);
+        var actual = new Window { Name = "w", ClosesAt = Noon };
+        var expected = new Window { Name = "w", ClosesAt = null };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using(comparer);
+
+        await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(comparer.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Two_Null_Nullable_Members_Are_Equal_Without_Reaching_A_Nullable_Comparer()
+    {
+        var comparer = new RecordingComparer<DateTime?>((_, _) => false);
+        var actual = new Window { Name = "w", ClosesAt = null };
+        var expected = new Window { Name = "w", ClosesAt = null };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using(comparer);
+
+        await TUnitAssert.That(comparer.CallCount).IsEqualTo(0);
+    }
+
     private static Report BuildReport(DateTime at) => new()
     {
         Name = "quarterly",
@@ -508,5 +597,11 @@ public class EquivalencyComparerTests
     private class Document
     {
         public IIdentifier Id { get; init; } = new Slug();
+    }
+
+    private class Window
+    {
+        public string Name { get; init; } = string.Empty;
+        public DateTime? ClosesAt { get; init; }
     }
 }
