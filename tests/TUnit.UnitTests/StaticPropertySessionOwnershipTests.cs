@@ -128,6 +128,7 @@ public class StaticPropertySessionOwnershipTests
         var session = new Session();
         await session.InjectAsync(new FailsToInitialize());
         await session.StartAsync();
+        await session.InitializeBorrowedAsync();
 
         var first = await Assert.That(() => session.InjectAsync(new FailsToInitialize())).Throws<InvalidOperationException>();
         var second = await Assert.That(() => session.InjectAsync(new FailsToInitialize())).Throws<InvalidOperationException>();
@@ -189,6 +190,8 @@ public class StaticPropertySessionOwnershipTests
             => _injector.InjectPropertiesAsync(instance, new ConcurrentDictionary<string, object?>(), null, new TestContextEvents(), cancellationToken);
 
         public Task StartAsync(CancellationToken cancellationToken = default) => _handler.InitializeStaticPropertiesAsync([], cancellationToken);
+
+        public Task InitializeBorrowedAsync() => _handler.InitializeBorrowedPropertiesAsync(CancellationToken.None);
 
         public Task EndAsync() => _handler.ReleaseSessionCallbacksAfterFailedInitializationAsync().AsTask();
     }

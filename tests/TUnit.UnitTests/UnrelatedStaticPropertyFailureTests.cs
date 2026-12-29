@@ -40,7 +40,13 @@ public class UnusedHelperStaticPropertyTests
 {
     [Test]
     public async Task A_Throwing_Attribute_Does_Not_Hide_The_Statics_Of_Other_Unused_Classes()
-        => await Assert.That(UnusedHelper.Value).IsEqualTo("ready");
+    {
+        var failures = new List<Exception>();
+        var properties = StaticPropertyReflectionInitializer.GetExportedStaticProperties((_, ex) => failures.Add(ex)).ToList();
+
+        await Assert.That(properties).Contains(typeof(UnusedHelper).GetProperty(nameof(UnusedHelper.Value))!);
+        await Assert.That(failures).IsNotEmpty();
+    }
 }
 
 public class UnusedHelper

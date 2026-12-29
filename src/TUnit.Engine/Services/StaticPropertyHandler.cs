@@ -603,7 +603,11 @@ internal sealed class StaticPropertyHandler
 
         await InitializeStaticPropertiesAsync(StaticPropertyRegistry.GetRegisteredProperties()
             .Select(static p => GetProperty(p.DeclaringType, p.PropertyName, p.PropertyType)).Distinct(), cancellationToken).ConfigureAwait(false);
+        await InitializeBorrowedPropertiesAsync(cancellationToken).ConfigureAwait(false);
+    }
 
+    internal async Task InitializeBorrowedPropertiesAsync(CancellationToken cancellationToken)
+    {
         while (_borrowed.TryDequeue(out var property))
         {
             // The tests that borrowed the value report the failure. Others must still run.
