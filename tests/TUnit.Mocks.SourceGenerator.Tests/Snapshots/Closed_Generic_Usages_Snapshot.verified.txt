@@ -121,6 +121,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_IPair_TKey_TValue__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.IPair<TKey, TValue>;M0:Get`0(0:TKey)|TValue;";
         public static TestNamespace_IPair_TKey_TValue__Get_M0_MockCall<TKey, TValue> Get<TKey, TValue>(this global::TUnit.Mocks.Mock<global::TestNamespace.IPair<TKey, TValue>> mock, global::TUnit.Mocks.Arguments.Arg<TKey> key)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { key.Matcher };
@@ -185,7 +186,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_IPair_TKey_TValue__Get_M0_MockCall<TKey, TValue> : global::TUnit.Mocks.MockMethodCallBase<TestNamespace_IPair_TKey_TValue__Get_M0_MockCall<TKey, TValue>, TValue>
     {
-        internal TestNamespace_IPair_TKey_TValue__Get_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public TestNamespace_IPair_TKey_TValue__Get_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -323,6 +324,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_IRepository_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.IRepository<T>;M0:Find`0(0:int)|T?;";
         public static TestNamespace_IRepository_T__Find_M0_MockCall<T> Find<T>(this global::TUnit.Mocks.Mock<global::TestNamespace.IRepository<T>> mock, global::TUnit.Mocks.Arguments.Arg<int> id)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { id.Matcher };
@@ -387,7 +389,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_IRepository_T__Find_M0_MockCall<T> : global::TUnit.Mocks.MockMethodCallBase<TestNamespace_IRepository_T__Find_M0_MockCall<T>, T?>
     {
-        internal TestNamespace_IRepository_T__Find_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public TestNamespace_IRepository_T__Find_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

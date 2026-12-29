@@ -8,10 +8,12 @@ namespace TUnit.Engine.Logging;
 
 /// <summary>
 /// Console interceptor that captures output and routes it to registered sinks.
-/// The interceptor itself doesn't write anywhere - it only routes to sinks:
+/// While a session is running, the interceptor itself doesn't write anywhere - it only routes to sinks:
 /// - TestOutputSink: accumulates to Context.OutputWriter/ErrorOutputWriter
 /// - ConsoleOutputSink: writes to actual console
 /// - RealTimeOutputSink: streams to IDEs
+/// Output that belongs to no context and has no sink to go to, such as reporter messages printed after
+/// the session has closed, passes straight through to the original console stream (#8107).
 /// </summary>
 internal abstract class OptimizedConsoleInterceptor : TextWriter
 {
@@ -38,6 +40,31 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
     {
         Context.Current.MarkConsoleOutputCaptured();
         return GetLineBuffer();
+    }
+
+    /// <summary>
+    /// Whether output written now belongs to no context and has no sink to go to. Late output from a
+    /// finished test or session still has a context, so it never leaks into the console.
+    /// </summary>
+    // Outside an execution scope Context.Current is the process-wide global context.
+    private static bool IsUnowned => Context.Current is GlobalContext && TUnitLoggerFactory.GetSinks().Length == 0;
+
+    /// <summary>
+    /// Writes to the original stream, bypassing the line buffer and the sinks.
+    /// </summary>
+    private void WriteToOriginalOut(string? value, bool newLine = false)
+    {
+        // Text buffered while a sink was still registered comes first.
+        value = GetLineBuffer().AppendAndDrain(value);
+
+        if (newLine)
+        {
+            GetOriginalOut().WriteLine(value);
+        }
+        else
+        {
+            GetOriginalOut().Write(value);
+        }
     }
 
     private protected abstract TextWriter GetOriginalOut();
@@ -80,6 +107,12 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
 
     public override void Flush()
     {
+        if (IsUnowned)
+        {
+            WriteToOriginalOut(null);
+            return;
+        }
+
         var content = GetLineBuffer().FlushIfNonEmpty();
         if (content != null)
         {
@@ -89,6 +122,12 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
 
     public override async Task FlushAsync()
     {
+        if (IsUnowned)
+        {
+            WriteToOriginalOut(null);
+            return;
+        }
+
         var content = GetLineBuffer().FlushIfNonEmpty();
         if (content != null)
         {
@@ -98,12 +137,21 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
 
     // Write methods - buffer partial writes until we get a complete line
     public override void Write(bool value) => Write(value.ToString());
-    public override void Write(char value) => GetLineBufferForWrite().Append(value);
+    public override void Write(char value)
+    {
+        if (IsUnowned)
+        {
+            WriteToOriginalOut(value.ToString());
+            return;
+        }
+
+        GetLineBufferForWrite().Append(value);
+    }
     public override void Write(char[]? buffer)
     {
         if (buffer != null)
         {
-            GetLineBufferForWrite().Append(buffer, 0, buffer.Length);
+            Write(buffer, 0, buffer.Length);
         }
     }
     public override void Write(decimal value) => Write(value.ToString());
@@ -115,11 +163,26 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
     public override void Write(string? value)
     {
         if (value == null) return;
+        if (IsUnowned)
+        {
+            WriteToOriginalOut(value);
+            return;
+        }
+
         GetLineBufferForWrite().Append(value);
     }
     public override void Write(uint value) => Write(value.ToString());
     public override void Write(ulong value) => Write(value.ToString());
-    public override void Write(char[] buffer, int index, int count) => GetLineBufferForWrite().Append(buffer, index, count);
+    public override void Write(char[] buffer, int index, int count)
+    {
+        if (IsUnowned)
+        {
+            WriteToOriginalOut(new string(buffer, index, count));
+            return;
+        }
+
+        GetLineBufferForWrite().Append(buffer, index, count);
+    }
     public override void Write(string format, object? arg0) => Write(string.Format(format, arg0));
     public override void Write(string format, object? arg0, object? arg1) => Write(string.Format(format, arg0, arg1));
     public override void Write(string format, object? arg0, object? arg1, object? arg2) => Write(string.Format(format, arg0, arg1, arg2));
@@ -128,6 +191,12 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
     // WriteLine methods - flush buffer and route complete line to sinks
     public override void WriteLine()
     {
+        if (IsUnowned)
+        {
+            WriteToOriginalOut(null, newLine: true);
+            return;
+        }
+
         RouteToSinks(GetLineBufferForWrite().Drain());
     }
 
@@ -144,6 +213,12 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
 
     public override void WriteLine(string? value)
     {
+        if (IsUnowned)
+        {
+            WriteToOriginalOut(value, newLine: true);
+            return;
+        }
+
         // Prepend any buffered content
         value = GetLineBufferForWrite().AppendAndDrain(value);
         RouteToSinks(value);
@@ -174,6 +249,12 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
 
     public override async Task WriteLineAsync(string? value)
     {
+        if (IsUnowned)
+        {
+            WriteToOriginalOut(value, newLine: true);
+            return;
+        }
+
         value = GetLineBufferForWrite().AppendAndDrain(value);
         await RouteToSinksAsync(value).ConfigureAwait(false);
     }

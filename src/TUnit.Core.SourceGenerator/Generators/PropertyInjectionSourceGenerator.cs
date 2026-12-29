@@ -233,6 +233,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         var getterAccess = property.GetMethod == null || property.GetAttributes().Any(IsObsolete) || property.GetMethod.GetAttributes().Any(IsObsolete)
             ? PropertyGetterAccess.Forwarded
             : property.GetMethod.DeclaredAccessibility == Accessibility.Public ? PropertyGetterAccess.Declared : PropertyGetterAccess.Reflected;
+        if (!CanEmitGetter(property)) getterAccess = PropertyGetterAccess.None;
 
         return new PropertyDataSourceModel
         {
@@ -874,21 +875,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         sb.AppendLine("    public bool ShouldInitialize => true;");
         sb.AppendLine();
 
-        // Generate UnsafeAccessor methods for init-only properties on non-generic types
-        foreach (var prop in model.Properties)
-        {
-            if (prop.IsInitOnly && !prop.IsContainingTypeGeneric)
-            {
-                var backingFieldName = $"<{prop.PropertyName}>k__BackingField";
-
-                // For non-generic types: use regular UnsafeAccessor on .NET 8+
-                sb.AppendLine("#if NET8_0_OR_GREATER");
-                sb.AppendLine($"    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"{backingFieldName}\")]");
-                sb.AppendLine($"    private static extern ref {prop.PropertyTypeFullyQualified} Get{prop.PropertyName}BackingField({(prop.IsContainingTypeValueType ? "ref " : "")}{prop.ContainingTypeFullyQualified} instance);");
-                sb.AppendLine("#endif");
-                sb.AppendLine();
-            }
-        }
+        WriteInitSetters(sb, model.Properties);
 
         // GetPropertyMetadata method
         sb.AppendLine("    public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata()");
@@ -902,28 +889,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         sb.AppendLine("    }");
         sb.AppendLine("}");
 
-        // Generate generic accessor classes for init-only properties on generic types
-        // These must be outside the property source class and be generic themselves
-        foreach (var prop in model.Properties)
-        {
-            if (prop.IsInitOnly && prop.IsContainingTypeGeneric && prop.GenericTypeParameters != null && prop.ContainingTypeOpenGeneric != null)
-            {
-                var backingFieldName = $"<{prop.PropertyName}>k__BackingField";
-                var accessorClassName = $"{model.SafeClassName}_{prop.PropertyName}_GenericAccessor";
-                var constraintsClause = prop.GenericTypeConstraints != null ? $" {prop.GenericTypeConstraints}" : "";
-                // Use type parameter name if property type is a type parameter (e.g., T), otherwise use concrete type
-                var returnType = prop.PropertyTypeAsTypeParameter ?? prop.PropertyTypeFullyQualified;
-
-                sb.AppendLine();
-                sb.AppendLine("#if NET9_0_OR_GREATER");
-                sb.AppendLine($"internal static class {accessorClassName}<{prop.GenericTypeParameters}>{constraintsClause}");
-                sb.AppendLine("{");
-                sb.AppendLine($"    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"{backingFieldName}\")]");
-                sb.AppendLine($"    public static extern ref {returnType} GetBackingField({(prop.IsContainingTypeValueType ? "ref " : "")}{prop.ContainingTypeOpenGeneric} instance);");
-                sb.AppendLine("}");
-                sb.AppendLine("#endif");
-            }
-        }
+        WriteGenericInitSetters(sb, model.Properties, model.SafeClassName);
 
         sb.AppendLine("}");
 
@@ -938,6 +904,48 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         sb.AppendLine("}");
 
         context.AddSource(fileName, sb.ToString());
+    }
+
+    // C# cannot call an init accessor after construction. Call the accessor itself rather than writing its
+    // backing field, which would bypass an override and does not exist when the accessor has a body.
+    private static void WriteInitSetters(StringBuilder sb, IEnumerable<PropertyDataSourceModel> properties)
+    {
+        foreach (var prop in properties)
+        {
+            if (!prop.IsInitOnly || prop.IsContainingTypeGeneric) continue;
+
+            sb.AppendLine("#if NET8_0_OR_GREATER");
+            WriteInitSetter(sb, prop, $"private static extern void Set{prop.PropertyName}", prop.ContainingTypeFullyQualified, prop.PropertyTypeFullyQualified);
+            sb.AppendLine("#endif");
+            sb.AppendLine();
+        }
+    }
+
+    // An accessor for a generic type must itself be declared in a generic type.
+    private static void WriteGenericInitSetters(StringBuilder sb, IEnumerable<PropertyDataSourceModel> properties, string safeClassName)
+    {
+        foreach (var prop in properties)
+        {
+            if (!prop.IsInitOnly || !prop.IsContainingTypeGeneric || prop.GenericTypeParameters == null || prop.ContainingTypeOpenGeneric == null) continue;
+
+            var constraints = prop.GenericTypeConstraints != null ? $" {prop.GenericTypeConstraints}" : "";
+
+            sb.AppendLine();
+            sb.AppendLine("#if NET9_0_OR_GREATER");
+            sb.AppendLine($"internal static class {safeClassName}_{prop.PropertyName}_GenericAccessor<{prop.GenericTypeParameters}>{constraints}");
+            sb.AppendLine("{");
+            WriteInitSetter(sb, prop, "public static extern void Set", prop.ContainingTypeOpenGeneric, prop.PropertyTypeAsTypeParameter ?? prop.PropertyTypeFullyQualified);
+            sb.AppendLine("}");
+            sb.AppendLine("#endif");
+        }
+    }
+
+    private static void WriteInitSetter(StringBuilder sb, PropertyDataSourceModel prop, string declaration, string containingType, string propertyType)
+    {
+        sb.AppendLine($"    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = \"set_{prop.PropertyName}\")]");
+        // The runtime matches the accessor by its exact signature, and PropertyTypeFullyQualified omits the '?' of a nullable value type.
+        var nullable = prop.IsNullableValueType ? "?" : "";
+        sb.AppendLine($"    {declaration}({(prop.IsContainingTypeValueType ? "ref " : "")}{containingType} instance, {propertyType}{nullable} value);");
     }
 
     private static void GeneratePropertyMetadata(StringBuilder sb, PropertyDataSourceModel prop, string classTypeName, string safeClassName)
@@ -973,7 +981,11 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
         // A public forwarder can return a fallback even when the annotated property is empty.
         // Leave an inaccessible inherited getter to the cached metadata lookup.
-        if (prop.IsStatic)
+        if (prop.GetterAccess == PropertyGetterAccess.None)
+        {
+            // PropertyInjectionMetadata reads it through reflection, if it can be read at all.
+        }
+        else if (prop.IsStatic)
         {
             sb.AppendLine($"            GetProperty = static _ => {prop.ContainingTypeFullyQualified}.{prop.PropertyName},");
         }
@@ -1008,37 +1020,17 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
         if (prop.IsInitOnly)
         {
-            if (prop.IsContainingTypeGeneric && prop.GenericTypeArguments != null)
-            {
-                // For generic types: .NET 9+ uses generic accessor class, older versions use reflection
-                var accessorClassName = $"{safeClassName}_{prop.PropertyName}_GenericAccessor";
+            // Without a matching UnsafeAccessor, resolve the annotated declaration through reflection.
+            var isGeneric = prop.IsContainingTypeGeneric && prop.GenericTypeArguments != null;
+            var setter = isGeneric
+                ? $"{safeClassName}_{prop.PropertyName}_GenericAccessor<{prop.GenericTypeArguments}>.Set"
+                : $"Set{prop.PropertyName}";
 
-                sb.AppendLine("#if NET9_0_OR_GREATER");
-                sb.AppendLine($"                {accessorClassName}<{prop.GenericTypeArguments}>.GetBackingField({(prop.IsContainingTypeValueType ? "ref " : "")}typedInstance) = {castExpression};");
-                sb.AppendLine("#else");
-                sb.AppendLine($"                var backingField = typeof({prop.ContainingTypeFullyQualified}).GetField(\"<{prop.PropertyName}>k__BackingField\",");
-                sb.AppendLine("                    global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.NonPublic);");
-                sb.AppendLine($"                backingField.SetValue({(prop.IsContainingTypeValueType ? "instance" : "typedInstance")}, value);");
-                sb.AppendLine("#endif");
-            }
-            else
-            {
-                // For non-generic types: .NET 8+ uses UnsafeAccessor
-                sb.AppendLine("#if NET8_0_OR_GREATER");
-                if (prop.ContainingTypeFullyQualified != classTypeName)
-                {
-                    sb.AppendLine($"                Get{prop.PropertyName}BackingField(({prop.ContainingTypeFullyQualified})typedInstance) = {castExpression};");
-                }
-                else
-                {
-                    sb.AppendLine($"                Get{prop.PropertyName}BackingField({(prop.IsContainingTypeValueType ? "ref " : "")}typedInstance) = {castExpression};");
-                }
-                sb.AppendLine("#else");
-                sb.AppendLine($"                var backingField = typeof({prop.ContainingTypeFullyQualified}).GetField(\"<{prop.PropertyName}>k__BackingField\",");
-                sb.AppendLine("                    global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.NonPublic);");
-                sb.AppendLine($"                backingField.SetValue({(prop.IsContainingTypeValueType ? "instance" : "typedInstance")}, value);");
-                sb.AppendLine("#endif");
-            }
+            sb.AppendLine(isGeneric ? "#if NET9_0_OR_GREATER" : "#if NET8_0_OR_GREATER");
+            sb.AppendLine($"                {setter}({(prop.IsContainingTypeValueType ? "ref " : "")}typedInstance, {castExpression});");
+            sb.AppendLine("#else");
+            sb.AppendLine($"                {DeclaredProperty($"typeof({prop.ContainingTypeFullyQualified})", prop.PropertyName, type: null)}.SetValue(instance, value);");
+            sb.AppendLine("#endif");
         }
         else if (prop.IsStatic)
         {
@@ -1149,21 +1141,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         sb.AppendLine("    public bool ShouldInitialize => true;");
         sb.AppendLine();
 
-        // Generate UnsafeAccessor methods for init-only properties on non-generic types
-        foreach (var prop in model.DataSourceProperties)
-        {
-            if (prop.IsInitOnly && !prop.IsContainingTypeGeneric)
-            {
-                var backingFieldName = $"<{prop.PropertyName}>k__BackingField";
-
-                // For non-generic types: use regular UnsafeAccessor on .NET 8+
-                sb.AppendLine("#if NET8_0_OR_GREATER");
-                sb.AppendLine($"    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"{backingFieldName}\")]");
-                sb.AppendLine($"    private static extern ref {prop.PropertyTypeFullyQualified} Get{prop.PropertyName}BackingField({(prop.IsContainingTypeValueType ? "ref " : "")}{prop.ContainingTypeFullyQualified} instance);");
-                sb.AppendLine("#endif");
-                sb.AppendLine();
-            }
-        }
+        WriteInitSetters(sb, model.DataSourceProperties);
 
         // GetPropertyMetadata method
         sb.AppendLine("    public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata()");
@@ -1180,27 +1158,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         sb.AppendLine("    }");
         sb.AppendLine("}");
 
-        // Generate generic accessor classes for init-only properties on generic types
-        foreach (var prop in model.DataSourceProperties)
-        {
-            if (prop.IsInitOnly && prop.IsContainingTypeGeneric && prop.GenericTypeParameters != null && prop.ContainingTypeOpenGeneric != null)
-            {
-                var backingFieldName = $"<{prop.PropertyName}>k__BackingField";
-                var accessorClassName = $"{model.SafeTypeName}_{prop.PropertyName}_GenericAccessor";
-                var constraintsClause = prop.GenericTypeConstraints != null ? $" {prop.GenericTypeConstraints}" : "";
-                // Use type parameter name if property type is a type parameter (e.g., T), otherwise use concrete type
-                var returnType = prop.PropertyTypeAsTypeParameter ?? prop.PropertyTypeFullyQualified;
-
-                sb.AppendLine();
-                sb.AppendLine("#if NET9_0_OR_GREATER");
-                sb.AppendLine($"internal static class {accessorClassName}<{prop.GenericTypeParameters}>{constraintsClause}");
-                sb.AppendLine("{");
-                sb.AppendLine($"    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"{backingFieldName}\")]");
-                sb.AppendLine($"    public static extern ref {returnType} GetBackingField({(prop.IsContainingTypeValueType ? "ref " : "")}{prop.ContainingTypeOpenGeneric} instance);");
-                sb.AppendLine("}");
-                sb.AppendLine("#endif");
-            }
-        }
+        WriteGenericInitSetters(sb, model.DataSourceProperties, model.SafeTypeName);
 
         sb.AppendLine("}");
 
@@ -1228,6 +1186,20 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         for (var current = accessor.OverriddenMethod; current != null; current = current.OverriddenMethod)
             if (current.IsObsoleteError() || current.AssociatedSymbol?.IsObsoleteError() == true) return true;
         return false;
+    }
+
+    // Whether generated code in this assembly can read the property.
+    private static bool CanEmitGetter(IPropertySymbol property)
+    {
+        if (property.IsObsoleteError()) return false;
+
+        // A setter-only override reads through the getter it inherits.
+        var declaration = property;
+        while (declaration.GetMethod == null && declaration.OverriddenProperty is { } overridden) declaration = overridden;
+
+        return declaration.GetMethod is { DeclaredAccessibility: Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal } getter
+            && !getter.IsObsoleteError()
+            && !OverridesObsoleteAccessor(getter);
     }
 
     // An alias-only base can declare a getter or setter without a name we can emit.

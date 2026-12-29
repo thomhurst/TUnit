@@ -111,6 +111,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ExternalLib_ExternalResponse_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ExternalLib.ExternalResponse;P0:StatusCode[]|int;P1:IsSuccess[]|bool;P2:Reason[]|string;S3:Reason[]|string;";
         extension(global::TUnit.Mocks.Mock<global::ExternalLib.ExternalResponse> mock)
         {
             public global::TUnit.Mocks.PropertyMockCall<int> StatusCode

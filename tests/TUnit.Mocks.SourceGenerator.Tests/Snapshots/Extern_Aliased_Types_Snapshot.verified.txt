@@ -77,6 +77,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class Lib_Services_Handler_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=LibAlias::Lib.Services.Handler;M0:Handle`0(0:LibAlias::Lib.Services.Message)|LibAlias::Lib.Services.Message;";
         public static Lib_Services_Handler_Handle_M0_MockCall Handle(this global::TUnit.Mocks.Mock<LibAlias::Lib.Services.Handler> mock, global::TUnit.Mocks.Arguments.Arg<LibAlias::Lib.Services.Message> message)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { message.Matcher };
@@ -147,7 +148,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class Lib_Services_Handler_Handle_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<Lib_Services_Handler_Handle_M0_MockCall, LibAlias::Lib.Services.Message>
     {
-        internal Lib_Services_Handler_Handle_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public Lib_Services_Handler_Handle_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -378,6 +379,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class Lib_Services_IPublisher_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=LibAlias::Lib.Services.IPublisher;M0:PublishAsync`0(0:global::System.Guid~0:global::System.Threading.CancellationToken)|global::System.Threading.Tasks.Task;P1:Last[]|LibAlias::Lib.Services.Message?;E:Published|global::System.EventHandler<LibAlias::Lib.Services.Message>?";
         public static Lib_Services_IPublisher_PublishAsync_M0_MockCall PublishAsync(this global::TUnit.Mocks.Mock<LibAlias::Lib.Services.IPublisher> mock, global::TUnit.Mocks.Arguments.Arg<global::System.Guid> id, global::TUnit.Mocks.Arguments.Arg<global::System.Threading.CancellationToken> ct)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { id.Matcher, ct.Matcher };
@@ -475,7 +477,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class Lib_Services_IPublisher_PublishAsync_M0_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<Lib_Services_IPublisher_PublishAsync_M0_MockCall>
     {
-        internal Lib_Services_IPublisher_PublishAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public Lib_Services_IPublisher_PublishAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Return a pre-built Task directly (e.g., from a TaskCompletionSource).</summary>
@@ -629,6 +631,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class Lib_Services_IRepository_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=LibAlias::Lib.Services.IRepository<T>;M0:Get`0(0:int)|T;";
         public static Lib_Services_IRepository_T__Get_M0_MockCall<T> Get<T>(this global::TUnit.Mocks.Mock<LibAlias::Lib.Services.IRepository<T>> mock, global::TUnit.Mocks.Arguments.Arg<int> id)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { id.Matcher };
@@ -693,7 +696,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class Lib_Services_IRepository_T__Get_M0_MockCall<T> : global::TUnit.Mocks.MockMethodCallBase<Lib_Services_IRepository_T__Get_M0_MockCall<T>, T>
     {
-        internal Lib_Services_IRepository_T__Get_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public Lib_Services_IRepository_T__Get_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -882,6 +885,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_ILocal_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.ILocal;M0:Echo`0(0:LibAlias::Lib.Services.Message)|LibAlias::Lib.Services.Message;";
         public static TestNamespace_ILocal_Echo_M0_MockCall Echo(this global::TUnit.Mocks.Mock<global::TestNamespace.ILocal> mock, global::TUnit.Mocks.Arguments.Arg<LibAlias::Lib.Services.Message> message)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { message.Matcher };
@@ -946,7 +950,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_ILocal_Echo_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<TestNamespace_ILocal_Echo_M0_MockCall, LibAlias::Lib.Services.Message>
     {
-        internal TestNamespace_ILocal_Echo_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public TestNamespace_ILocal_Echo_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

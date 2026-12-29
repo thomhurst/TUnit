@@ -120,6 +120,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_IBothSlots_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.IBothSlots;P0:V[]|int;S1:V[]|int;P2:this[0:int]|string;S3:this[0:int]|string;";
         extension(global::TUnit.Mocks.Mock<global::TestNamespace.IBothSlots> mock)
         {
             public global::TUnit.Mocks.PropertyMockCall<int> V

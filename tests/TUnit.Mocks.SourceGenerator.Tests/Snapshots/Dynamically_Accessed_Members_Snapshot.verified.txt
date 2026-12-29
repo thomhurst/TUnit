@@ -161,6 +161,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IOptionsSource_TOptions_TKey__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IOptionsSource<TOptions, TKey>;P0:Value[]|TOptions;M1:Get`0(0:TKey~0:string?)|TOptions;M2:Resolve`1(0:string)|TService;E:Changed|global::System.EventHandler<TOptions>?";
         public static IOptionsSource_TOptions_TKey__Get_M1_MockCall<TOptions, TKey> Get<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(1))] TOptions, TKey>(this global::TUnit.Mocks.Mock<global::IOptionsSource<TOptions, TKey>> mock, global::TUnit.Mocks.Arguments.Arg<TKey> key, global::TUnit.Mocks.Arguments.Arg<string?> name) where TOptions : class
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { key.Matcher, name.Matcher };
@@ -289,7 +290,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IOptionsSource_TOptions_TKey__Get_M1_MockCall<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(1))] TOptions, TKey> : global::TUnit.Mocks.MockMethodCallBase<IOptionsSource_TOptions_TKey__Get_M1_MockCall<TOptions, TKey>, TOptions> where TOptions : class
     {
-        internal IOptionsSource_TOptions_TKey__Get_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IOptionsSource_TOptions_TKey__Get_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -320,7 +321,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IOptionsSource_TOptions_TKey__Resolve_M2_MockCall<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(-1))] TService, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(1))] TOptions, TKey> : global::TUnit.Mocks.MockMethodCallBase<IOptionsSource_TOptions_TKey__Resolve_M2_MockCall<TService, TOptions, TKey>, TService> where TOptions : class
     {
-        internal IOptionsSource_TOptions_TKey__Resolve_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IOptionsSource_TOptions_TKey__Resolve_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

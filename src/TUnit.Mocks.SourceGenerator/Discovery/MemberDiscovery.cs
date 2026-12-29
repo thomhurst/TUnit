@@ -903,7 +903,8 @@ internal static class MemberDiscovery
         {
             MemberId = shared.MemberId,
             SetterMemberId = shared.SetterMemberId,
-            IsSharedSlotAlias = true
+            IsSharedSlotAlias = true,
+            SharedSlotPartnerOwnerTypeIndex = shared.OwnerTypeIndex
         };
     }
 
@@ -1247,6 +1248,7 @@ internal static class MemberDiscovery
             OverrideAccessModifier = GetOverrideAccessModifier(evt, compilationAssembly),
             IsSignatureAccessibleFromAssembly = TypeAccessibility.IsAccessibleFromAssembly(evt.Type, compilation),
             RaiseParameterList = raiseParameterList,
+            RaiseParametersPubliclyNameable = raiseParams.All(p => TypeAccessibility.IsEffectivelyPublic(p.Type)),
             ObsoleteAttribute = GetObsoleteAttributeSyntax(evt)
         };
     }

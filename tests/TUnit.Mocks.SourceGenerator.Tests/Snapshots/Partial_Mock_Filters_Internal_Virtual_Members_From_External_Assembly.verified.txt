@@ -105,6 +105,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ExternalLib_ExternalClient_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ExternalLib.ExternalClient;M0:PublicMethod`0(0:string)|string;M1:ProtectedInternalMethod`0()|string;P2:PublicProperty[]|string;S3:PublicProperty[]|string;";
         public static ExternalLib_ExternalClient_PublicMethod_M0_MockCall PublicMethod(this global::TUnit.Mocks.Mock<global::ExternalLib.ExternalClient> mock, global::TUnit.Mocks.Arguments.Arg<string> input)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { input.Matcher };
@@ -187,7 +188,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ExternalLib_ExternalClient_PublicMethod_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<ExternalLib_ExternalClient_PublicMethod_M0_MockCall, string>
     {
-        internal ExternalLib_ExternalClient_PublicMethod_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ExternalLib_ExternalClient_PublicMethod_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

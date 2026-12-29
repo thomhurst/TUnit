@@ -37,6 +37,14 @@ internal sealed record MockParameterModel : IEquatable<MockParameterModel>
     /// </summary>
     public string? ParamsElementType { get; init; }
 
+    /// <summary>
+    /// Only set on a multi-type mock's own model, for non-span ref-struct out/ref parameters: the
+    /// setter delegate types the combo's setup surfaces (the primary's, and each pair's) store for
+    /// this parameter. The combo declares no delegate of its own, so its implementation reads the
+    /// configured value back through these.
+    /// </summary>
+    public EquatableArray<string> SetterDelegateTypes { get; init; } = EquatableArray<string>.Empty;
+
     public bool Equals(MockParameterModel? other)
     {
         if (other is null) return false;
@@ -47,7 +55,8 @@ internal sealed record MockParameterModel : IEquatable<MockParameterModel>
             && IsValueType == other.IsValueType
             && IsRefStruct == other.IsRefStruct
             && SpanElementType == other.SpanElementType
-            && ParamsElementType == other.ParamsElementType;
+            && ParamsElementType == other.ParamsElementType
+            && SetterDelegateTypes.Equals(other.SetterDelegateTypes);
     }
 
     public override int GetHashCode()

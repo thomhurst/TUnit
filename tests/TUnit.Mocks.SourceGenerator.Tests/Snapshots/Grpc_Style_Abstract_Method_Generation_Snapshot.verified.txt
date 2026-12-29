@@ -78,6 +78,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ExternalLib_GrpcClient_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ExternalLib.GrpcClient;M1:Call`0()|string;";
         public static global::TUnit.Mocks.MockMethodCall<string> Call(this global::TUnit.Mocks.Mock<global::ExternalLib.GrpcClient> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();

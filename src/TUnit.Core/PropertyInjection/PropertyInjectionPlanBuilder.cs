@@ -82,18 +82,20 @@ internal static class PropertyInjectionPlanBuilder
 
             foreach (var property in properties)
             {
-                // Skip if we've already processed a property with this name (overridden in derived class)
-                if (!processedProperties.Add(property.Name))
+                // Skip if a derived class already supplies a data source for this name
+                if (processedProperties.Contains(property.Name))
                 {
                     continue;
                 }
 
-                // Check for data source attributes, including inherited attributes
+                // Reflection does not return a base property's attributes for its override. As in source-generated
+                // mode, an override or hiding property without its own data source leaves the annotated one in place.
                 foreach (var attr in property.GetCustomAttributes(inherit: true))
                 {
                     if (attr is IDataSourceAttribute dataSourceAttr)
                     {
-                        propertyDataSourcePairs.Add(new(property, property.CanRead ? property : null, CreateFactory(property, dataSourceAttr)));
+                        processedProperties.Add(property.Name);
+                        propertyDataSourcePairs.Add(new(property, PropertyInjectionMetadata.FindReadableDeclaration(property), CreateFactory(property, dataSourceAttr)));
                         break; // Only one data source per property
                     }
                 }

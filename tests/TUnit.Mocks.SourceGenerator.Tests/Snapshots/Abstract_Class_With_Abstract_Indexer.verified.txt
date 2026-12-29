@@ -100,6 +100,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class Repository_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::Repository;P0:this[0:int]|object;P1:this[0:string]|object;P2:this[0:int~0:int]|string;S3:this[0:int~0:int]|string;P4:this[0:bool]|string;S5:this[0:bool]|string;";
         public static global::TUnit.Mocks.MockMethodCall<object> Item(this global::TUnit.Mocks.Mock<global::Repository> mock, global::TUnit.Mocks.Arguments.Arg<int> index)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { index.Matcher };

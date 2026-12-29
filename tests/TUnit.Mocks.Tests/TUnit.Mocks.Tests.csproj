@@ -37,6 +37,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\TUnit.Mocks.Assertions\TUnit.Mocks.Assertions.csproj" />
     <ProjectReference Include="..\TUnit.Mocks.SharedMocks.TargetLib\TUnit.Mocks.SharedMocks.TargetLib.csproj" />
+    <ProjectReference Include="..\TUnit.Mocks.SharedMocks.LegacyTargetLib\TUnit.Mocks.SharedMocks.LegacyTargetLib.csproj" />
 
     <!-- Wire source generator for mock generation in test code -->
     <ProjectReference Include="..\..\src\TUnit.Mocks.SourceGenerator\TUnit.Mocks.SourceGenerator.csproj"
