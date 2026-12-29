@@ -67,98 +67,39 @@ internal static class TUnit_TestProject_NumberArgumentTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.NumberArgumentTests>[]
         {
-            __builder.Create(
-                methodName: "Int",
-                fullyQualifiedName: "TUnit.TestProject.NumberArgumentTests.Int",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.NumberArgumentTests), "Int", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Double",
-                fullyQualifiedName: "TUnit.TestProject.NumberArgumentTests.Double",
-                lineNumber: 15,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1.1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.NumberArgumentTests), "Double", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(double), "d", new global::TUnit.Core.ConcreteType(typeof(double)), false)
-                }),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Float",
-                fullyQualifiedName: "TUnit.TestProject.NumberArgumentTests.Float",
-                lineNumber: 22,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1.1f),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.NumberArgumentTests), "Float", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(float), "f", new global::TUnit.Core.ConcreteType(typeof(float)), false)
-                }),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Long",
-                fullyQualifiedName: "TUnit.TestProject.NumberArgumentTests.Long",
-                lineNumber: 29,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1L),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.NumberArgumentTests), "Long", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(long), "l", new global::TUnit.Core.ConcreteType(typeof(long)), false)
-                }),
-                methodIndex: 3,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "ULong",
-                fullyQualifiedName: "TUnit.TestProject.NumberArgumentTests.ULong",
-                lineNumber: 36,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1UL),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.NumberArgumentTests), "ULong", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(ulong), "l", new global::TUnit.Core.ConcreteType(typeof(ulong)), false)
-                }),
-                methodIndex: 4,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "UInt",
-                fullyQualifiedName: "TUnit.TestProject.NumberArgumentTests.UInt",
-                lineNumber: 43,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1U),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.NumberArgumentTests), "UInt", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(uint), "i", new global::TUnit.Core.ConcreteType(typeof(uint)), false)
-                }),
-                methodIndex: 5,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Int", "TUnit.TestProject.NumberArgumentTests.Int", 8, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Double", "TUnit.TestProject.NumberArgumentTests.Double", 15, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(double), "d", new global::TUnit.Core.ConcreteType(typeof(double)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1.1)),
+            __builder.CreateData("Float", "TUnit.TestProject.NumberArgumentTests.Float", 22, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(float), "f", new global::TUnit.Core.ConcreteType(typeof(float)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1.1f)),
+            __builder.CreateData("Long", "TUnit.TestProject.NumberArgumentTests.Long", 29, 3, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(long), "l", new global::TUnit.Core.ConcreteType(typeof(long)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1L)),
+            __builder.CreateData("ULong", "TUnit.TestProject.NumberArgumentTests.ULong", 36, 4, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(ulong), "l", new global::TUnit.Core.ConcreteType(typeof(ulong)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1UL)),
+            __builder.CreateData("UInt", "TUnit.TestProject.NumberArgumentTests.UInt", 43, 5, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(uint), "i", new global::TUnit.Core.ConcreteType(typeof(uint)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1U)),
         };
     }
 }

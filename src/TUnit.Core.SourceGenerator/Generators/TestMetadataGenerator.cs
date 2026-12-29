@@ -5556,6 +5556,10 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             {
                 writer.AppendLine(PlainEntryArgumentOrderComment);
             }
+            if (HasDataEntry(classGroup))
+            {
+                writer.AppendLine(DataEntryArgumentOrderComment);
+            }
             if (ShouldChunkEntries(classGroup))
             {
                 WriteChunkedEntries(writer, classGroup, entryType);
@@ -5728,11 +5732,77 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         return false;
     }
 
+    /// <summary>
+    /// True when data sources, parameters and a return type are all an entry adds to a plain one, in
+    /// the form <c>TestEntryBuilder&lt;T&gt;.CreateData</c> takes them.
+    /// </summary>
+    private static bool IsDataEntry(TestMethodSourceCode method, ClassTestGroup classGroup)
+    {
+        if (!HasNestedConstruction(method)
+            || method.DependenciesCode != null
+            || method.FilterDataArgumentsCode.Length != 0
+            || method.FilePath != classGroup.ClassFilePath)
+        {
+            return false;
+        }
+
+        // CreateData attaches the parameters itself, as those of a public instance method declared on the
+        // test class. Methods that are attached any other way keep their explicit attach call.
+        if (method.ParametersAttachCode != null
+            && method.ParametersAttachCode != $"global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof({classGroup.ClassFullyQualified}), \"{method.MethodName}\", false, ")
+        {
+            return false;
+        }
+
+        return method.TestDataSourcesCode == null || GetDataSourceArguments(method.TestDataSourcesCode) != null;
+    }
+
+    /// <summary>
+    /// The elements of an array expression from <see cref="PreGenerateMethodDataSourcesExpression"/>, without
+    /// the comma after the last one, so that they can be passed as separate arguments. Returns null when an
+    /// invalid data source left a comment there instead of an expression: an array initializer accepts the
+    /// comma before it, an argument list does not.
+    /// </summary>
+    private static string? GetDataSourceArguments(string arrayExpression)
+    {
+        var start = arrayExpression.IndexOf('{') + 1;
+        var elements = arrayExpression.Substring(start, arrayExpression.LastIndexOf('}') - start).Trim();
+        return elements.EndsWith(",", StringComparison.Ordinal) ? elements.Substring(0, elements.Length - 1) : null;
+    }
+
+    /// <summary>
+    /// Documents the positional argument list of <c>CreateData</c> in the generated file, once per class
+    /// like <see cref="PlainEntryArgumentOrderComment"/>.
+    /// </summary>
+    private const string DataEntryArgumentOrderComment =
+        "// CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, "
+        + "attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType "
+        + "(null for Task), parameterSignature, testDataSources.";
+
+    private static bool HasDataEntry(ClassTestGroup classGroup)
+    {
+        foreach (var method in classGroup.Methods)
+        {
+            if (IsDataEntry(method, classGroup))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void WriteTestEntryFactoryCall(CodeWriter writer, ClassTestGroup classGroup, TestMethodSourceCode method, string terminator)
     {
         if (IsPlainEntry(method, classGroup.ClassFilePath))
         {
             WritePlainTestEntryFactoryCall(writer, method, terminator);
+            return;
+        }
+
+        if (IsDataEntry(method, classGroup))
+        {
+            WriteDataTestEntryFactoryCall(writer, method, terminator);
             return;
         }
 
@@ -5753,10 +5823,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
         if (method.ReturnType != StandardReturnType.Task)
         {
-            var returnType = method.CustomReturnTypeCode ?? (method.ReturnType == StandardReturnType.Void
-                ? "global::TUnit.Core.TestEntryFactory.VoidReturnType"
-                : "global::TUnit.Core.TestEntryFactory.ValueTaskReturnType");
-            writer.AppendLine($"returnType: {returnType},");
+            writer.AppendLine($"returnType: {GetReturnTypeArgument(method)},");
         }
         if (method.ParametersArrayCode != null)
         {
@@ -5773,6 +5840,60 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         writer.AppendLine($"attributeGroupIndex: {method.AttributeGroupIndex.ToString(CultureInfo.InvariantCulture)}){terminator}");
         writer.Unindent();
     }
+
+    /// <summary>
+    /// The return type argument of <c>Create</c> and <c>CreateData</c>, which both read null as Task.
+    /// </summary>
+    private static string GetReturnTypeArgument(TestMethodSourceCode method) =>
+        method.CustomReturnTypeCode ?? method.ReturnType switch
+        {
+            StandardReturnType.Void => "global::TUnit.Core.TestEntryFactory.VoidReturnType",
+            StandardReturnType.ValueTask => "global::TUnit.Core.TestEntryFactory.ValueTaskReturnType",
+            _ => "null"
+        };
+
+    /// <summary>
+    /// Writes an entry with data sources, parameters or a return type as a <c>CreateData</c> call with
+    /// positional arguments, for the reasons given on <see cref="WritePlainTestEntryFactoryCall"/>.
+    /// </summary>
+    /// <remarks>
+    /// The order must match <c>TestEntryBuilder&lt;T&gt;.CreateData</c>. As with the plain factories, the
+    /// snapshot tests and <c>TestEntryBuilderTests</c> pin it, because a wrong order still compiles.
+    /// </remarks>
+    private static void WriteDataTestEntryFactoryCall(CodeWriter writer, TestMethodSourceCode method, string terminator)
+    {
+        var signature = method.ParametersArrayCode switch
+        {
+            null => "null",
+            _ when method.ParameterSignatureIndex >= 0 => $"__Sig{method.ParameterSignatureIndex.ToString(CultureInfo.InvariantCulture)}()",
+            var arrayCode => arrayCode
+        };
+
+        var call = $"__builder.CreateData({FormatPositionalEntryArguments(method)}, {GetReturnTypeArgument(method)}, {signature}";
+        if (method.TestDataSourcesCode is null)
+        {
+            writer.AppendRaw($"{call}){terminator}");
+            return;
+        }
+
+        writer.AppendRaw($"{call},");
+        writer.Indent();
+        // Not AppendRaw, which would indent the lines of a multi-line string literal.
+        writer.AppendLine($"{GetDataSourceArguments(method.TestDataSourcesCode)}){terminator}");
+        writer.Unindent();
+    }
+
+    /// <summary>
+    /// The arguments every positional entry factory starts with.
+    /// </summary>
+    private static string FormatPositionalEntryArguments(TestMethodSourceCode method) =>
+        $"\"{EscapeString(method.MethodName)}\", \"{EscapeString(method.FullyQualifiedName)}\", "
+        + $"{method.LineNumber.ToString(CultureInfo.InvariantCulture)}, "
+        + $"{method.MethodIndex.ToString(CultureInfo.InvariantCulture)}, "
+        + $"{method.AttributeGroupIndex.ToString(CultureInfo.InvariantCulture)}, "
+        + $"{method.StartColumnNumber.ToString(CultureInfo.InvariantCulture)}, "
+        + $"{method.EndLineNumber.ToString(CultureInfo.InvariantCulture)}, "
+        + $"{method.EndColumnNumber.ToString(CultureInfo.InvariantCulture)}";
 
     /// <summary>
     /// Writes a plain entry as a single call with positional arguments.
@@ -5803,14 +5924,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             _ => throw new InvalidOperationException()
         };
 
-        writer.AppendLine(
-            $"__builder.{factory}(\"{EscapeString(method.MethodName)}\", \"{EscapeString(method.FullyQualifiedName)}\", "
-            + $"{method.LineNumber.ToString(CultureInfo.InvariantCulture)}, "
-            + $"{method.MethodIndex.ToString(CultureInfo.InvariantCulture)}, "
-            + $"{method.AttributeGroupIndex.ToString(CultureInfo.InvariantCulture)}, "
-            + $"{method.StartColumnNumber.ToString(CultureInfo.InvariantCulture)}, "
-            + $"{method.EndLineNumber.ToString(CultureInfo.InvariantCulture)}, "
-            + $"{method.EndColumnNumber.ToString(CultureInfo.InvariantCulture)}){terminator}");
+        writer.AppendLine($"__builder.{factory}({FormatPositionalEntryArguments(method)}){terminator}");
     }
 
     private enum TestReturnPattern

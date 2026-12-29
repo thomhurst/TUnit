@@ -107,63 +107,29 @@ internal static class TUnit_TestProject_MethodDataSourceDrivenTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.MethodDataSourceDrivenTests>[]
         {
-            __builder.Create(
-                methodName: "DataSource_Method",
-                fullyQualifiedName: "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_Method",
-                lineNumber: 12,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("SomeMethod")
+            __builder.CreateData("DataSource_Method", "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_Method", 12, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("SomeMethod")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.MethodDataSourceDrivenTests.SomeMethod()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MethodDataSourceDrivenTests), "DataSource_Method", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "DataSource_Method2",
-                fullyQualifiedName: "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_Method2",
-                lineNumber: 19,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("SomeMethod")
+    }),
+            __builder.CreateData("DataSource_Method2", "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_Method2", 19, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("SomeMethod")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.MethodDataSourceDrivenTests.SomeMethod()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MethodDataSourceDrivenTests), "DataSource_Method2", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "DataSource_Method_WithAction",
-                fullyQualifiedName: "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_Method_WithAction",
-                lineNumber: 26,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("SomeAction")
+    }),
+            __builder.CreateData("DataSource_Method_WithAction", "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_Method_WithAction", 26, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Action), "action", new global::TUnit.Core.ConcreteType(typeof(global::System.Action)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("SomeAction")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.MethodDataSourceDrivenTests.SomeAction()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MethodDataSourceDrivenTests), "DataSource_Method_WithAction", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Action), "action", new global::TUnit.Core.ConcreteType(typeof(global::System.Action)), false)
-                }),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "DataSource_Method3",
-                fullyQualifiedName: "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_Method3",
-                lineNumber: 33,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("SomeMethod")
+    }),
+            __builder.CreateData("DataSource_Method3", "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_Method3", 33, 3, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("SomeMethod")
     {
         Arguments = new object[] { 5 },
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () =>
@@ -180,19 +146,9 @@ internal static class TUnit_TestProject_MethodDataSourceDrivenTests__TestSource
             var arguments = new object[] { 5 };
             return global::TUnit.TestProject.MethodDataSourceDrivenTests.SomeMethod(((int)arguments[0]));
         }),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MethodDataSourceDrivenTests), "DataSource_Method3", false, __Sig0()),
-                methodIndex: 3,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "DataSource_Method4",
-                fullyQualifiedName: "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_Method4",
-                lineNumber: 42,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("SomeMethod")
+    }),
+            __builder.CreateData("DataSource_Method4", "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_Method4", 42, 4, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("SomeMethod")
     {
         Arguments = new object[] { "Hello World!", 5, true },
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () =>
@@ -227,47 +183,23 @@ internal static class TUnit_TestProject_MethodDataSourceDrivenTests__TestSource
             var arguments = new object[] { "Hello World!", 8, true };
             return global::TUnit.TestProject.MethodDataSourceDrivenTests.SomeMethod(((string)arguments[0]), ((int)arguments[1]), ((bool)arguments[2]));
         }),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MethodDataSourceDrivenTests), "DataSource_Method4", false, __Sig0()),
-                methodIndex: 4,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "DataSource_WithBaseReturn",
-                fullyQualifiedName: "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_WithBaseReturn",
-                lineNumber: 53,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("MethodWithBaseReturn")
+    }),
+            __builder.CreateData("DataSource_WithBaseReturn", "TUnit.TestProject.MethodDataSourceDrivenTests.DataSource_WithBaseReturn", 53, 5, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MethodDataSourceDrivenTests.BaseValue), "value", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MethodDataSourceDrivenTests.BaseValue)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("MethodWithBaseReturn")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.MethodDataSourceDrivenTests.MethodWithBaseReturn()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MethodDataSourceDrivenTests), "DataSource_WithBaseReturn", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MethodDataSourceDrivenTests.BaseValue), "value", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MethodDataSourceDrivenTests.BaseValue)), false)
-                }),
-                methodIndex: 5,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "EnumerableFuncArrayTest",
-                fullyQualifiedName: "TUnit.TestProject.MethodDataSourceDrivenTests.EnumerableFuncArrayTest",
-                lineNumber: 59,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("EnumerableFuncArrayTestData")
+    }),
+            __builder.CreateData("EnumerableFuncArrayTest", "TUnit.TestProject.MethodDataSourceDrivenTests.EnumerableFuncArrayTest", 59, 6, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "strings", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("EnumerableFuncArrayTestData")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.MethodDataSourceDrivenTests.EnumerableFuncArrayTestData()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MethodDataSourceDrivenTests), "EnumerableFuncArrayTest", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "strings", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
-                }),
-                methodIndex: 6,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

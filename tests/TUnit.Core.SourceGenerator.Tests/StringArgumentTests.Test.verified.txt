@@ -63,15 +63,14 @@ internal static class TUnit_TestProject_StringArgumentTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.StringArgumentTests>[]
         {
-            __builder.Create(
-                methodName: "Normal",
-                fullyQualifiedName: "TUnit.TestProject.StringArgumentTests.Normal",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(""),
+            __builder.CreateData("Normal", "TUnit.TestProject.StringArgumentTests.Normal", 8, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "s", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(""),
     new global::TUnit.Core.ArgumentsAttribute(@"\"),
     new global::TUnit.Core.ArgumentsAttribute(@"\t"),
     new global::TUnit.Core.ArgumentsAttribute("\t"),
@@ -82,37 +81,19 @@ internal static class TUnit_TestProject_StringArgumentTests__TestSource
         Hello
         World
         """
-),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.StringArgumentTests), "Normal", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "s", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Nullable",
-                fullyQualifiedName: "TUnit.TestProject.StringArgumentTests.Nullable",
-                lineNumber: 27,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(""),
+)),
+            __builder.CreateData("Nullable", "TUnit.TestProject.StringArgumentTests.Nullable", 27, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "s", new global::TUnit.Core.ConcreteType(typeof(string)), true)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(""),
     new global::TUnit.Core.ArgumentsAttribute(@"\"),
     new global::TUnit.Core.ArgumentsAttribute(@"\t"),
     new global::TUnit.Core.ArgumentsAttribute("\t"),
     new global::TUnit.Core.ArgumentsAttribute("\\t"),
     new global::TUnit.Core.ArgumentsAttribute("\\\t"),
     new global::TUnit.Core.ArgumentsAttribute("\\\\t"),
-    new global::TUnit.Core.ArgumentsAttribute(null),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.StringArgumentTests), "Nullable", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "s", new global::TUnit.Core.ConcreteType(typeof(string)), true)
-                }),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+    new global::TUnit.Core.ArgumentsAttribute(null)),
         };
     }
 }

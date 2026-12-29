@@ -89,6 +89,7 @@ internal static class TUnit_TestProject_MatrixTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.MatrixTests>[13];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -96,192 +97,75 @@ internal static class TUnit_TestProject_MatrixTests__TestSource
     }
     private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.MatrixTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.MatrixTests>[] entries)
     {
-        entries[0] = __builder.Create(
-            methodName: "MatrixTest_One",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.MatrixTest_One",
-            lineNumber: 9,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "MatrixTest_One", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "str", new global::TUnit.Core.ConcreteType(typeof(string)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
-            }),
-            methodIndex: 0,
-            attributeGroupIndex: 0);
-        entries[1] = __builder.Create(
-            methodName: "MatrixTest_Two",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.MatrixTest_Two",
-            lineNumber: 19,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "MatrixTest_Two", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i2", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i3", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
-            }),
-            methodIndex: 1,
-            attributeGroupIndex: 0);
-        entries[2] = __builder.Create(
-            methodName: "MatrixTest_Enum",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.MatrixTest_Enum",
-            lineNumber: 30,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "MatrixTest_Enum", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.TestEnum), "testEnum", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.TestEnum)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.TestEnum?), "testEnum2", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.TestEnum?)), true)
-            }),
-            methodIndex: 2,
-            attributeGroupIndex: 0);
-        entries[3] = __builder.Create(
-            methodName: "AutoGenerateBools",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.AutoGenerateBools",
-            lineNumber: 40,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "AutoGenerateBools", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "str", new global::TUnit.Core.ConcreteType(typeof(string)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
-            }),
-            methodIndex: 3,
-            attributeGroupIndex: 0);
-        entries[4] = __builder.Create(
-            methodName: "AutoGenerateBools2",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.AutoGenerateBools2",
-            lineNumber: 49,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "AutoGenerateBools2", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "str", new global::TUnit.Core.ConcreteType(typeof(string)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool?), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool?)), true)
-            }),
-            methodIndex: 4,
-            attributeGroupIndex: 0);
-        entries[5] = __builder.Create(
-            methodName: "ImplicitConversion",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.ImplicitConversion",
-            lineNumber: 58,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "ImplicitConversion", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(OneOf<global::TUnit.TestProject.TestEnum, TestEnum2>), "enum", new global::TUnit.Core.ConcreteType(typeof(OneOf<global::TUnit.TestProject.TestEnum, TestEnum2>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
-            }),
-            methodIndex: 5,
-            attributeGroupIndex: 0);
-        entries[6] = __builder.Create(
-            methodName: "ExcludingAutoGeneratedMatrixValues",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.ExcludingAutoGeneratedMatrixValues",
-            lineNumber: 67,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "ExcludingAutoGeneratedMatrixValues", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MatrixTests.CountToTenEnum), "enum", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MatrixTests.CountToTenEnum)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
-            }),
-            methodIndex: 6,
-            attributeGroupIndex: 0);
-        entries[7] = __builder.Create(
-            methodName: "Method1",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.Method1",
-            lineNumber: 116,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method1", false, __Sig0()),
-            methodIndex: 7,
-            attributeGroupIndex: 0);
-        entries[8] = __builder.Create(
-            methodName: "Method2",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.Method2",
-            lineNumber: 124,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method2", false, __Sig0()),
-            methodIndex: 8,
-            attributeGroupIndex: 0);
-        entries[9] = __builder.Create(
-            methodName: "Method3",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.Method3",
-            lineNumber: 132,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method3", false, __Sig0()),
-            methodIndex: 9,
-            attributeGroupIndex: 0);
+        entries[0] = __builder.CreateData("MatrixTest_One", "TUnit.TestProject.MatrixTests.MatrixTest_One", 9, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "str", new global::TUnit.Core.ConcreteType(typeof(string)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
+        },
+            new global::TUnit.Core.MatrixDataSourceAttribute());
+        entries[1] = __builder.CreateData("MatrixTest_Two", "TUnit.TestProject.MatrixTests.MatrixTest_Two", 19, 1, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i2", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i3", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
+        },
+            new global::TUnit.Core.MatrixDataSourceAttribute());
+        entries[2] = __builder.CreateData("MatrixTest_Enum", "TUnit.TestProject.MatrixTests.MatrixTest_Enum", 30, 2, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "i", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.TestEnum), "testEnum", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.TestEnum)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.TestEnum?), "testEnum2", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.TestEnum?)), true)
+        },
+            new global::TUnit.Core.MatrixDataSourceAttribute());
+        entries[3] = __builder.CreateData("AutoGenerateBools", "TUnit.TestProject.MatrixTests.AutoGenerateBools", 40, 3, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "str", new global::TUnit.Core.ConcreteType(typeof(string)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
+        },
+            new global::TUnit.Core.MatrixDataSourceAttribute());
+        entries[4] = __builder.CreateData("AutoGenerateBools2", "TUnit.TestProject.MatrixTests.AutoGenerateBools2", 49, 4, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "str", new global::TUnit.Core.ConcreteType(typeof(string)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool?), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool?)), true)
+        },
+            new global::TUnit.Core.MatrixDataSourceAttribute());
+        entries[5] = __builder.CreateData("ImplicitConversion", "TUnit.TestProject.MatrixTests.ImplicitConversion", 58, 5, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(OneOf<global::TUnit.TestProject.TestEnum, TestEnum2>), "enum", new global::TUnit.Core.ConcreteType(typeof(OneOf<global::TUnit.TestProject.TestEnum, TestEnum2>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
+        },
+            new global::TUnit.Core.MatrixDataSourceAttribute());
+        entries[6] = __builder.CreateData("ExcludingAutoGeneratedMatrixValues", "TUnit.TestProject.MatrixTests.ExcludingAutoGeneratedMatrixValues", 67, 6, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MatrixTests.CountToTenEnum), "enum", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MatrixTests.CountToTenEnum)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "boolean", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
+        },
+            new global::TUnit.Core.MatrixDataSourceAttribute());
+        entries[7] = __builder.CreateData("Method1", "TUnit.TestProject.MatrixTests.Method1", 116, 7, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.MatrixDataSourceAttribute());
+        entries[8] = __builder.CreateData("Method2", "TUnit.TestProject.MatrixTests.Method2", 124, 8, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.MatrixDataSourceAttribute());
+        entries[9] = __builder.CreateData("Method3", "TUnit.TestProject.MatrixTests.Method3", 132, 9, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.MatrixDataSourceAttribute());
     }
     private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.MatrixTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.MatrixTests>[] entries)
     {
-        entries[10] = __builder.Create(
-            methodName: "Method4",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.Method4",
-            lineNumber: 140,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Method4", false, __Sig0()),
-            methodIndex: 10,
-            attributeGroupIndex: 0);
-        entries[11] = __builder.Create(
-            methodName: "Exclusion",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.Exclusion",
-            lineNumber: 148,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "Exclusion", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "item", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "item2", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
-            methodIndex: 11,
-            attributeGroupIndex: 1);
-        entries[12] = __builder.Create(
-            methodName: "MatrixMethod_WithEnumParameter_UsesOnlyMethodValues",
-            fullyQualifiedName: "TUnit.TestProject.MatrixTests.MatrixMethod_WithEnumParameter_UsesOnlyMethodValues",
-            lineNumber: 197,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.MatrixTests), "MatrixMethod_WithEnumParameter_UsesOnlyMethodValues", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "flag", new global::TUnit.Core.ConcreteType(typeof(bool)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MatrixTests.CountToTenEnum), "enum", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MatrixTests.CountToTenEnum)), false)
-            }),
-            methodIndex: 12,
-            attributeGroupIndex: 0);
+        entries[10] = __builder.CreateData("Method4", "TUnit.TestProject.MatrixTests.Method4", 140, 10, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.MatrixDataSourceAttribute());
+        entries[11] = __builder.CreateData("Exclusion", "TUnit.TestProject.MatrixTests.Exclusion", 148, 11, 1, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "item", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "item2", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+        },
+            new global::TUnit.Core.MatrixDataSourceAttribute());
+        entries[12] = __builder.CreateData("MatrixMethod_WithEnumParameter_UsesOnlyMethodValues", "TUnit.TestProject.MatrixTests.MatrixMethod_WithEnumParameter_UsesOnlyMethodValues", 197, 12, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "flag", new global::TUnit.Core.ConcreteType(typeof(bool)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MatrixTests.CountToTenEnum), "enum", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MatrixTests.CountToTenEnum)), false)
+        },
+            new global::TUnit.Core.MatrixDataSourceAttribute());
     }
 }
 internal static partial class TUnit_TestRegistration

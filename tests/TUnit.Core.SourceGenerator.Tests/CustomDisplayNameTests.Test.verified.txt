@@ -138,75 +138,40 @@ internal static class TUnit_TestProject_CustomDisplayNameTests__TestSource
             createAttributes: __Attributes,
             filePath: "");
         // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.CustomDisplayNameTests>[]
         {
             __builder.CreateTask("Test", "TUnit.TestProject.CustomDisplayNameTests.Test", 11, 0, 0, Columns_Scrubbed),
             __builder.CreateTask("Test2", "TUnit.TestProject.CustomDisplayNameTests.Test2", 18, 1, 1, Columns_Scrubbed),
-            __builder.Create(
-                methodName: "Test3",
-                fullyQualifiedName: "TUnit.TestProject.CustomDisplayNameTests.Test3",
-                lineNumber: 25,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("foo", 1, true),
-    new global::TUnit.Core.ArgumentsAttribute("bar", 2, false),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.CustomDisplayNameTests), "Test3", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value1", new global::TUnit.Core.ConcreteType(typeof(string)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value2", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "value3", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
-                }),
-                methodIndex: 2,
-                attributeGroupIndex: 2),
-            __builder.Create(
-                methodName: "MethodDataSourceTest",
-                fullyQualifiedName: "TUnit.TestProject.CustomDisplayNameTests.MethodDataSourceTest",
-                lineNumber: 37,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("Method")
+            __builder.CreateData("Test3", "TUnit.TestProject.CustomDisplayNameTests.Test3", 25, 2, 2, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value1", new global::TUnit.Core.ConcreteType(typeof(string)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value2", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "value3", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute("foo", 1, true),
+    new global::TUnit.Core.ArgumentsAttribute("bar", 2, false)),
+            __builder.CreateData("MethodDataSourceTest", "TUnit.TestProject.CustomDisplayNameTests.MethodDataSourceTest", 37, 3, 3, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "foo", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("Method")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.CustomDisplayNameTests.Method()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.CustomDisplayNameTests), "MethodDataSourceTest", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "foo", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
-                methodIndex: 3,
-                attributeGroupIndex: 3),
-            __builder.Create(
-                methodName: "TestParameterNamePrefixBug",
-                fullyQualifiedName: "TUnit.TestProject.CustomDisplayNameTests.TestParameterNamePrefixBug",
-                lineNumber: 45,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(100, "Type1"),
+    }),
+            __builder.CreateData("TestParameterNamePrefixBug", "TUnit.TestProject.CustomDisplayNameTests.TestParameterNamePrefixBug", 45, 4, 4, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "someValue", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "someValueType", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(100, "Type1"),
     new global::TUnit.Core.ArgumentsAttribute(200, "Type2"),
-    new global::TUnit.Core.ArgumentsAttribute(300, "Type1"),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.CustomDisplayNameTests), "TestParameterNamePrefixBug", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "someValue", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "someValueType", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
-                methodIndex: 4,
-                attributeGroupIndex: 4),
-            __builder.Create(
-                methodName: "PasswordTest",
-                fullyQualifiedName: "TUnit.TestProject.CustomDisplayNameTests.PasswordTest",
-                lineNumber: 65,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.TestProject.CustomDisplayNameTests.MyGenerator(),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.CustomDisplayNameTests), "PasswordTest", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "password", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
-                methodIndex: 5,
-                attributeGroupIndex: 5),
+    new global::TUnit.Core.ArgumentsAttribute(300, "Type1")),
+            __builder.CreateData("PasswordTest", "TUnit.TestProject.CustomDisplayNameTests.PasswordTest", 65, 5, 5, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "password", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+            },
+                new global::TUnit.TestProject.CustomDisplayNameTests.MyGenerator()),
             __builder.CreateTask("SameClassConstantTest", "TUnit.TestProject.CustomDisplayNameTests.SameClassConstantTest", 72, 6, 6, Columns_Scrubbed),
             __builder.CreateTask("DifferentClassConstantTest", "TUnit.TestProject.CustomDisplayNameTests.DifferentClassConstantTest", 79, 7, 6, Columns_Scrubbed),
             __builder.CreateTask("NestedClassConstantTest", "TUnit.TestProject.CustomDisplayNameTests.NestedClassConstantTest", 86, 8, 6, Columns_Scrubbed),

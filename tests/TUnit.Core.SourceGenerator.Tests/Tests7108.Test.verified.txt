@@ -3346,53 +3346,27 @@ internal static class TUnit_TestProject_Bugs__7108_GenericMethodNonTupleMethodDa
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests>[]
         {
-            __builder.Create(
-                methodName: "Private_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests.Private_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element",
-                lineNumber: 434,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("PrivateObjectFieldRows")
+            __builder.CreateData("Private_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element", "TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests.Private_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element", 434, 0, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("PrivateObjectFieldRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue(dataGeneratorMetadata, static () => typeof(global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests).GetField("PrivateObjectFieldRows", global::System.Reflection.BindingFlags.Static | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.DeclaredOnly)!.GetValue(null)),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests), "Private_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Private_Object_Property_Holding_An_Array_Yields_A_Row_Per_Element",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests.Private_Object_Property_Holding_An_Array_Yields_A_Row_Per_Element",
-                lineNumber: 441,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("PrivateObjectPropertyRows")
+    }),
+            __builder.CreateData("Private_Object_Property_Holding_An_Array_Yields_A_Row_Per_Element", "TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests.Private_Object_Property_Holding_An_Array_Yields_A_Row_Per_Element", 441, 1, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("PrivateObjectPropertyRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue(dataGeneratorMetadata, static () => typeof(global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests).GetProperty("PrivateObjectPropertyRows", global::System.Reflection.BindingFlags.Static | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.DeclaredOnly)!.GetValue(null)),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests), "Private_Object_Property_Holding_An_Array_Yields_A_Row_Per_Element", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "NonGeneric_Single_Tuple_Parameter_Is_Not_Spread",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests.NonGeneric_Single_Tuple_Parameter_Is_Not_Spread",
-                lineNumber: 473,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TupleParameterRows")
+    }),
+            __builder.CreateData("NonGeneric_Single_Tuple_Parameter_Is_Not_Spread", "TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests.NonGeneric_Single_Tuple_Parameter_Is_Not_Spread", 473, 2, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("TupleParameterRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests.TupleParameterRows()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests), "NonGeneric_Single_Tuple_Parameter_Is_Not_Spread", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false)
-                }),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

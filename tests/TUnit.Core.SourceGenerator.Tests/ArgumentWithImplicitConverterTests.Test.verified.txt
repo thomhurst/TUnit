@@ -63,42 +63,23 @@ internal static class TUnit_TestProject_ArgumentWithImplicitConverterTests__Test
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.ArgumentWithImplicitConverterTests>[]
         {
-            __builder.Create(
-                methodName: "Explicit",
-                fullyQualifiedName: "TUnit.TestProject.ArgumentWithImplicitConverterTests.Explicit",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
+            __builder.CreateData("Explicit", "TUnit.TestProject.ArgumentWithImplicitConverterTests.Explicit", 8, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.ExplicitInteger), "integer", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ExplicitInteger)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1),
     new global::TUnit.Core.ArgumentsAttribute(2),
-    new global::TUnit.Core.ArgumentsAttribute(3),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgumentWithImplicitConverterTests), "Explicit", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.ExplicitInteger), "integer", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ExplicitInteger)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Implicit",
-                fullyQualifiedName: "TUnit.TestProject.ArgumentWithImplicitConverterTests.Implicit",
-                lineNumber: 17,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
+    new global::TUnit.Core.ArgumentsAttribute(3)),
+            __builder.CreateData("Implicit", "TUnit.TestProject.ArgumentWithImplicitConverterTests.Implicit", 17, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.ImplicitInteger), "integer", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ImplicitInteger)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1),
     new global::TUnit.Core.ArgumentsAttribute(2),
-    new global::TUnit.Core.ArgumentsAttribute(3),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgumentWithImplicitConverterTests), "Implicit", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.ImplicitInteger), "integer", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ImplicitInteger)), false)
-                }),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+    new global::TUnit.Core.ArgumentsAttribute(3)),
         };
     }
 }

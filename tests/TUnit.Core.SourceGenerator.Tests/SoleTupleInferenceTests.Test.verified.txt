@@ -7654,44 +7654,25 @@ internal static class TUnit_TestProject_Bugs__7639_NestedSingletonBoundaryTests_
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests>[]
         {
-            __builder.Create(
-                methodName: "ReferenceOuter",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.ReferenceOuter",
-                lineNumber: 640,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("Rows")
+            __builder.CreateData("ReferenceOuter", "TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.ReferenceOuter", 640, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::System.Tuple<int>>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::System.Tuple<int>>)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("Rows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.Rows()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests), "ReferenceOuter", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::System.Tuple<int>>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::System.Tuple<int>>)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "ValueOuter",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.ValueOuter",
-                lineNumber: 648,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("Rows")
+    }),
+            __builder.CreateData("ValueOuter", "TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.ValueOuter", 648, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.Tuple<int>>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.Tuple<int>>)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("Rows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.Rows()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests), "ValueOuter", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.Tuple<int>>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.Tuple<int>>)), false)
-                }),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

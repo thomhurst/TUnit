@@ -122,152 +122,53 @@ internal static class TUnit_TestProject_DataDrivenTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.DataDrivenTests>[]
         {
-            __builder.Create(
-                methodName: "DataSource_Method",
-                fullyQualifiedName: "TUnit.TestProject.DataDrivenTests.DataSource_Method",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
+            __builder.CreateData("DataSource_Method", "TUnit.TestProject.DataDrivenTests.DataSource_Method", 8, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1),
     new global::TUnit.Core.ArgumentsAttribute(2),
-    new global::TUnit.Core.ArgumentsAttribute(3),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "DataSource_Method", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "DataSource_Method",
-                fullyQualifiedName: "TUnit.TestProject.DataDrivenTests.DataSource_Method",
-                lineNumber: 17,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1, "String"),
+    new global::TUnit.Core.ArgumentsAttribute(3)),
+            __builder.CreateData("DataSource_Method", "TUnit.TestProject.DataDrivenTests.DataSource_Method", 17, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value2", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1, "String"),
     new global::TUnit.Core.ArgumentsAttribute(2, "String2"),
-    new global::TUnit.Core.ArgumentsAttribute(3, "String3"),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "DataSource_Method", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value2", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "EnumValue",
-                fullyQualifiedName: "TUnit.TestProject.DataDrivenTests.EnumValue",
-                lineNumber: 26,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(global::TUnit.TestProject.TestEnum.One),
+    new global::TUnit.Core.ArgumentsAttribute(3, "String3")),
+            __builder.CreateData("EnumValue", "TUnit.TestProject.DataDrivenTests.EnumValue", 26, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.TestEnum), "testEnum", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.TestEnum)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(global::TUnit.TestProject.TestEnum.One),
     new global::TUnit.Core.ArgumentsAttribute(global::TUnit.TestProject.TestEnum.Two),
-    new global::TUnit.Core.ArgumentsAttribute(-1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "EnumValue", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.TestEnum), "testEnum", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.TestEnum)), false)
-                }),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "NullValue",
-                fullyQualifiedName: "TUnit.TestProject.DataDrivenTests.NullValue",
-                lineNumber: 35,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(null),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "NullValue", false, __Sig1()),
-                methodIndex: 3,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "EmptyString",
-                fullyQualifiedName: "TUnit.TestProject.DataDrivenTests.EmptyString",
-                lineNumber: 42,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(""),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "EmptyString", false, __Sig1()),
-                methodIndex: 4,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "NonEmptyString",
-                fullyQualifiedName: "TUnit.TestProject.DataDrivenTests.NonEmptyString",
-                lineNumber: 49,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("Foo bar!"),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "NonEmptyString", false, __Sig1()),
-                methodIndex: 5,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "BooleanString",
-                fullyQualifiedName: "TUnit.TestProject.DataDrivenTests.BooleanString",
-                lineNumber: 56,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(null),
+    new global::TUnit.Core.ArgumentsAttribute(-1)),
+            __builder.CreateData("NullValue", "TUnit.TestProject.DataDrivenTests.NullValue", 35, 3, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig1(),
+                new global::TUnit.Core.ArgumentsAttribute(null)),
+            __builder.CreateData("EmptyString", "TUnit.TestProject.DataDrivenTests.EmptyString", 42, 4, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig1(),
+                new global::TUnit.Core.ArgumentsAttribute("")),
+            __builder.CreateData("NonEmptyString", "TUnit.TestProject.DataDrivenTests.NonEmptyString", 49, 5, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig1(),
+                new global::TUnit.Core.ArgumentsAttribute("Foo bar!")),
+            __builder.CreateData("BooleanString", "TUnit.TestProject.DataDrivenTests.BooleanString", 56, 6, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool?), "value", new global::TUnit.Core.ConcreteType(typeof(bool?)), true)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(null),
     new global::TUnit.Core.ArgumentsAttribute(false),
-    new global::TUnit.Core.ArgumentsAttribute(true),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "BooleanString", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool?), "value", new global::TUnit.Core.ConcreteType(typeof(bool?)), true)
-                }),
-                methodIndex: 6,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Type",
-                fullyQualifiedName: "TUnit.TestProject.DataDrivenTests.Type",
-                lineNumber: 65,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(typeof(object)),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "Type", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Type), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Type)), false)
-                }),
-                methodIndex: 7,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "IntegerArray",
-                fullyQualifiedName: "TUnit.TestProject.DataDrivenTests.IntegerArray",
-                lineNumber: 72,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(new[] { 1, 2, 3 }),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "IntegerArray", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "values", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
-                }),
-                methodIndex: 8,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "IntMaxValue",
-                fullyQualifiedName: "TUnit.TestProject.DataDrivenTests.IntMaxValue",
-                lineNumber: 79,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(2147483647),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "IntMaxValue", false, __Sig0()),
-                methodIndex: 9,
-                attributeGroupIndex: 0),
+    new global::TUnit.Core.ArgumentsAttribute(true)),
+            __builder.CreateData("Type", "TUnit.TestProject.DataDrivenTests.Type", 65, 7, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Type), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Type)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(typeof(object))),
+            __builder.CreateData("IntegerArray", "TUnit.TestProject.DataDrivenTests.IntegerArray", 72, 8, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "values", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(new[] { 1, 2, 3 })),
+            __builder.CreateData("IntMaxValue", "TUnit.TestProject.DataDrivenTests.IntMaxValue", 79, 9, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(2147483647)),
         };
     }
 }

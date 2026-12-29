@@ -97,25 +97,17 @@ internal static class TUnit_TestProject_Bugs__6150_Tests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._6150.Tests>[]
         {
-            __builder.Create(
-                methodName: "JaggedArray",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._6150.Tests.JaggedArray",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("Data")
+            __builder.CreateData("JaggedArray", "TUnit.TestProject.Bugs._6150.Tests.JaggedArray", 8, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(byte[][]), "data", new global::TUnit.Core.ConcreteType(typeof(byte[][])), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("Data")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._6150.Tests.Data()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._6150.Tests), "JaggedArray", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(byte[][]), "data", new global::TUnit.Core.ConcreteType(typeof(byte[][])), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

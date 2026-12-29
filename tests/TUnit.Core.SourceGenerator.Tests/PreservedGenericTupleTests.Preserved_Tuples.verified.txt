@@ -1804,36 +1804,19 @@ internal static class TUnit_TestProject_Bugs__7514_PreservedGenericTupleTests__T
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>[]
         {
-            __builder.Create(
-                methodName: "NestedSingletonElement",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.NestedSingletonElement",
-                lineNumber: 139,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.InstanceMethodDataSourceAttribute("NestedSingletonRow")
+            __builder.CreateData("NestedSingletonElement", "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.NestedSingletonElement", 139, 0, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.InstanceMethodDataSourceAttribute("NestedSingletonRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests)instance).NestedSingletonRow() ?? global::System.Array.Empty<object>()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests), "NestedSingletonElement", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "NestedReferenceSingletonElement",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.NestedReferenceSingletonElement",
-                lineNumber: 146,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.InstanceMethodDataSourceAttribute("NestedReferenceSingletonRow")
+    }),
+            __builder.CreateData("NestedReferenceSingletonElement", "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.NestedReferenceSingletonElement", 146, 1, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.InstanceMethodDataSourceAttribute("NestedReferenceSingletonRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests)instance).NestedReferenceSingletonRow() ?? global::System.Array.Empty<object>()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests), "NestedReferenceSingletonElement", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

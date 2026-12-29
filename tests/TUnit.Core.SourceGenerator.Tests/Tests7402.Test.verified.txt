@@ -332,6 +332,7 @@ internal static class TUnit_TestProject_Bugs__7402_StaticTupleDataSourceTests__T
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests>[15];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -339,30 +340,19 @@ internal static class TUnit_TestProject_Bugs__7402_StaticTupleDataSourceTests__T
     }
     private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests>[] entries)
     {
-        entries[0] = __builder.Create(
-            methodName: "Long_Tuple_Elements_Can_Be_Converted",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Long_Tuple_Elements_Can_Be_Converted",
-            lineNumber: 20,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("LongNumericValue")
+        entries[0] = __builder.CreateData("Long_Tuple_Elements_Can_Be_Converted", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Long_Tuple_Elements_Can_Be_Converted", 20, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<long, long, long, long, long, long, long, global::System.ValueTuple<long>>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<long, long, long, long, long, long, long, global::System.ValueTuple<long>>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("LongNumericValue")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.LongNumericValue()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Long_Tuple_Elements_Can_Be_Converted", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<long, long, long, long, long, long, long, global::System.ValueTuple<long>>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<long, long, long, long, long, long, long, global::System.ValueTuple<long>>)), false)
-            }),
-            methodIndex: 0,
-            attributeGroupIndex: 0);
-        entries[1] = __builder.Create(
-            methodName: "Tuple_Elements_Can_Be_Converted",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Tuple_Elements_Can_Be_Converted",
-            lineNumber: 27,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NumericValue")
+    });
+        entries[1] = __builder.CreateData("Tuple_Elements_Can_Be_Converted", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Tuple_Elements_Can_Be_Converted", 27, 1, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<long, long>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<long, long>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("NumericValue")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.NumericValue()),
     },
@@ -381,225 +371,108 @@ internal static class TUnit_TestProject_Bugs__7402_StaticTupleDataSourceTests__T
     new global::TUnit.Core.MethodDataSourceAttribute("NumericAsyncRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromAsyncEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.NumericAsyncRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Tuple_Elements_Can_Be_Converted", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<long, long>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<long, long>)), false)
-            }),
-            methodIndex: 1,
-            attributeGroupIndex: 0);
-        entries[2] = __builder.Create(
-            methodName: "Tuple_Conversion_With_Trailing_Token",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Tuple_Conversion_With_Trailing_Token",
-            lineNumber: 39,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NumericValue")
+    });
+        entries[2] = __builder.CreateData("Tuple_Conversion_With_Trailing_Token", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Tuple_Conversion_With_Trailing_Token", 39, 2, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<long, long>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<long, long>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("NumericValue")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.NumericValue()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Tuple_Conversion_With_Trailing_Token", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<long, long>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<long, long>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
-            }),
-            methodIndex: 2,
-            attributeGroupIndex: 0);
-        entries[3] = __builder.Create(
-            methodName: "Tuple_Conversion_With_Leading_Token",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Tuple_Conversion_With_Leading_Token",
-            lineNumber: 47,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NumericValue")
+    });
+        entries[3] = __builder.CreateData("Tuple_Conversion_With_Leading_Token", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Tuple_Conversion_With_Leading_Token", 47, 3, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<long, long>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<long, long>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("NumericValue")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.NumericValue()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Tuple_Conversion_With_Leading_Token", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<long, long>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<long, long>)), false)
-            }),
-            methodIndex: 3,
-            attributeGroupIndex: 0);
-        entries[4] = __builder.Create(
-            methodName: "Long_Reference_Tuple_Elements_Can_Be_Converted",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Long_Reference_Tuple_Elements_Can_Be_Converted",
-            lineNumber: 58,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("LongReferenceValue")
+    });
+        entries[4] = __builder.CreateData("Long_Reference_Tuple_Elements_Can_Be_Converted", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Long_Reference_Tuple_Elements_Can_Be_Converted", 58, 4, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<long, long, long, long, long, long, long, global::System.Tuple<long>>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<long, long, long, long, long, long, long, global::System.Tuple<long>>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("LongReferenceValue")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.LongReferenceValue()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Long_Reference_Tuple_Elements_Can_Be_Converted", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<long, long, long, long, long, long, long, global::System.Tuple<long>>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<long, long, long, long, long, long, long, global::System.Tuple<long>>)), false)
-            }),
-            methodIndex: 4,
-            attributeGroupIndex: 0);
-        entries[5] = __builder.Create(
-            methodName: "Reference_Tuple_Character_Can_Be_Converted_To_Decimal",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Reference_Tuple_Character_Can_Be_Converted_To_Decimal",
-            lineNumber: 68,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("CharacterReferenceValue")
+    });
+        entries[5] = __builder.CreateData("Reference_Tuple_Character_Can_Be_Converted_To_Decimal", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Reference_Tuple_Character_Can_Be_Converted_To_Decimal", 68, 5, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<decimal>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<decimal>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("CharacterReferenceValue")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.CharacterReferenceValue()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Reference_Tuple_Character_Can_Be_Converted_To_Decimal", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<decimal>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<decimal>)), false)
-            }),
-            methodIndex: 5,
-            attributeGroupIndex: 0);
-        entries[6] = __builder.Create(
-            methodName: "Reference_Tuple_Uses_Implicit_Conversion_To_Nullable_Tuple",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Reference_Tuple_Uses_Implicit_Conversion_To_Nullable_Tuple",
-            lineNumber: 108,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NullableTupleOperatorRow")
+    });
+        entries[6] = __builder.CreateData("Reference_Tuple_Uses_Implicit_Conversion_To_Nullable_Tuple", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Reference_Tuple_Uses_Implicit_Conversion_To_Nullable_Tuple", 108, 6, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::System.ValueTuple<int, int>?>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::System.ValueTuple<int, int>?>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("NullableTupleOperatorRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.NullableTupleOperatorRow()),
     },
     new global::TUnit.Core.MethodDataSourceAttribute("NullableTupleOperatorRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.NullableTupleOperatorRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Reference_Tuple_Uses_Implicit_Conversion_To_Nullable_Tuple", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::System.ValueTuple<int, int>?>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::System.ValueTuple<int, int>?>)), false)
-            }),
-            methodIndex: 6,
-            attributeGroupIndex: 0);
-        entries[7] = __builder.Create(
-            methodName: "Nested_Tuple_Uses_Implicit_Conversion",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Nested_Tuple_Uses_Implicit_Conversion",
-            lineNumber: 126,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ImplicitNestedValue")
+    });
+        entries[7] = __builder.CreateData("Nested_Tuple_Uses_Implicit_Conversion", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Nested_Tuple_Uses_Implicit_Conversion", 126, 7, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.MethodDataSourceAttribute("ImplicitNestedValue")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.ImplicitNestedValue()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Nested_Tuple_Uses_Implicit_Conversion", false, __Sig0()),
-            methodIndex: 7,
-            attributeGroupIndex: 0);
-        entries[8] = __builder.Create(
-            methodName: "Nested_Tuple_Uses_Explicit_Conversion",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Nested_Tuple_Uses_Explicit_Conversion",
-            lineNumber: 133,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ExplicitNestedValue")
+    });
+        entries[8] = __builder.CreateData("Nested_Tuple_Uses_Explicit_Conversion", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Nested_Tuple_Uses_Explicit_Conversion", 133, 8, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.MethodDataSourceAttribute("ExplicitNestedValue")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.ExplicitNestedValue()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Nested_Tuple_Uses_Explicit_Conversion", false, __Sig0()),
-            methodIndex: 8,
-            attributeGroupIndex: 0);
-        entries[9] = __builder.Create(
-            methodName: "Null_Nested_Tuple_Uses_Default",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Null_Nested_Tuple_Uses_Default",
-            lineNumber: 144,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NullNestedValue")
+    });
+        entries[9] = __builder.CreateData("Null_Nested_Tuple_Uses_Default", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Null_Nested_Tuple_Uses_Default", 144, 9, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.MethodDataSourceAttribute("NullNestedValue")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.NullNestedValue()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Null_Nested_Tuple_Uses_Default", false, __Sig0()),
-            methodIndex: 9,
-            attributeGroupIndex: 0);
+    });
     }
     private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests>[] entries)
     {
-        entries[10] = __builder.Create(
-            methodName: "Nested_Tuple_Elements_Can_Be_Converted",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Nested_Tuple_Elements_Can_Be_Converted",
-            lineNumber: 155,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NestedNumericValue")
+        entries[10] = __builder.CreateData("Nested_Tuple_Elements_Can_Be_Converted", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Nested_Tuple_Elements_Can_Be_Converted", 155, 10, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<long, long>, long>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<long, long>, long>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("NestedNumericValue")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.NestedNumericValue()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Nested_Tuple_Elements_Can_Be_Converted", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<long, long>, long>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<long, long>, long>)), false)
-            }),
-            methodIndex: 10,
-            attributeGroupIndex: 0);
-        entries[11] = __builder.Create(
-            methodName: "Nested_Long_Tuple_Elements_Can_Be_Converted",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Nested_Long_Tuple_Elements_Can_Be_Converted",
-            lineNumber: 165,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NestedLongNumericValue")
+    });
+        entries[11] = __builder.CreateData("Nested_Long_Tuple_Elements_Can_Be_Converted", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Nested_Long_Tuple_Elements_Can_Be_Converted", 165, 11, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<long, long, long, long, long, long, long, global::System.ValueTuple<long>>, long>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<long, long, long, long, long, long, long, global::System.ValueTuple<long>>, long>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("NestedLongNumericValue")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.NestedLongNumericValue()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Nested_Long_Tuple_Elements_Can_Be_Converted", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<long, long, long, long, long, long, long, global::System.ValueTuple<long>>, long>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<long, long, long, long, long, long, long, global::System.ValueTuple<long>>, long>)), false)
-            }),
-            methodIndex: 11,
-            attributeGroupIndex: 0);
-        entries[12] = __builder.Create(
-            methodName: "Converted_Tuple_Holding_Null_Stays_A_Tuple",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Converted_Tuple_Holding_Null_Stays_A_Tuple",
-            lineNumber: 172,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("Value")
+    });
+        entries[12] = __builder.CreateData("Converted_Tuple_Holding_Null_Stays_A_Tuple", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Converted_Tuple_Holding_Null_Stays_A_Tuple", 172, 12, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<object>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<object>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("Value")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Value()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Converted_Tuple_Holding_Null_Stays_A_Tuple", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<object>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<object>)), false)
-            }),
-            methodIndex: 12,
-            attributeGroupIndex: 0);
-        entries[13] = __builder.Create(
-            methodName: "Converted_Value_Tuple_Holds_Null",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Converted_Value_Tuple_Holds_Null",
-            lineNumber: 182,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NullValueTuple")
+    });
+        entries[13] = __builder.CreateData("Converted_Value_Tuple_Holds_Null", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Converted_Value_Tuple_Holds_Null", 182, 13, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("NullValueTuple")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.NullValueTuple()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Converted_Value_Tuple_Holds_Null", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object>)), false)
-            }),
-            methodIndex: 13,
-            attributeGroupIndex: 0);
-        entries[14] = __builder.Create(
-            methodName: "Tuple_Holding_Null_Stays_A_Tuple",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Tuple_Holding_Null_Stays_A_Tuple",
-            lineNumber: 199,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("Value")
+    });
+        entries[14] = __builder.CreateData("Tuple_Holding_Null_Stays_A_Tuple", "TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Tuple_Holding_Null_Stays_A_Tuple", 199, 14, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<string>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<string>)), true)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("Value")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.Value()),
     },
@@ -618,14 +491,7 @@ internal static class TUnit_TestProject_Bugs__7402_StaticTupleDataSourceTests__T
     new global::TUnit.Core.MethodDataSourceAttribute("AsyncRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromAsyncEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests.AsyncRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7402.StaticTupleDataSourceTests), "Tuple_Holding_Null_Stays_A_Tuple", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<string>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<string>)), true)
-            }),
-            methodIndex: 14,
-            attributeGroupIndex: 0);
+    });
     }
 }
 internal static partial class TUnit_TestRegistration

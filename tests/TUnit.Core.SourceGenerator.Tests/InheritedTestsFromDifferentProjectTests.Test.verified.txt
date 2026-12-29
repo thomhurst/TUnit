@@ -72,39 +72,20 @@ internal static class TUnit_TestProject_InheritedTestsFromDifferentProjectTests_
             createAttributes: __Attributes,
             filePath: "");
         // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests>[]
         {
             __builder.CreateVoid("Test", "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.Test", 9, 0, 0, Columns_Scrubbed),
-            __builder.Create(
-                methodName: "GenericMethodDataSource",
-                fullyQualifiedName: "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.GenericMethodDataSource",
-                lineNumber: 14,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("Foo")
+            __builder.CreateData("GenericMethodDataSource", "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.GenericMethodDataSource", 14, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("Foo")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.TestData.Foo()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests), "GenericMethodDataSource", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "NonGenericMethodDataSource",
-                fullyQualifiedName: "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.NonGenericMethodDataSource",
-                lineNumber: 20,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute(typeof(global::TUnit.TestProject.TestData), "Foo")
+    }),
+            __builder.CreateData("NonGenericMethodDataSource", "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.NonGenericMethodDataSource", 20, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute(typeof(global::TUnit.TestProject.TestData), "Foo")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.TestData.Foo()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests), "NonGenericMethodDataSource", false, __Sig0()),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
+    }),
             __builder.CreateTask("VerifyInheritedCategoriesAreAvailable", "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.VerifyInheritedCategoriesAreAvailable", 26, 3, 0, Columns_Scrubbed),
         };
     }

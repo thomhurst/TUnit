@@ -34,16 +34,17 @@ public class TestsBase
         return TestMetadataGenerator.RunTest(inputFile, runTestOptions, assertions);
     }
 
-    // Plain entries are emitted as one positional call, so the start column, end line and end
-    // column are no longer on lines of their own and ScrubLinesContaining cannot reach them.
+    // Plain and data entries are emitted as positional calls, so the start column, end line and end
+    // column are not on lines of their own and ScrubLinesContaining cannot reach them.
     // They are scrubbed for the same reason as before: Roslyn versions report different column
     // spans, and the snapshots must not depend on that.
-    private static readonly Regex PlainEntryColumns = new(
-        @"^(.*__builder\.(?:CreateVoid|CreateTask|CreateValueTask)\(.*), \d+, \d+, \d+\)(.*)$",
+    // They follow the two names and three other integers, whatever comes after them.
+    private static readonly Regex PositionalEntryColumns = new(
+        """(__builder\.(?:CreateVoid|CreateTask|CreateValueTask|CreateData)\("[^"]*", "[^"]*", \d+, \d+, \d+), \d+, \d+, \d+(?=[,)])""",
         RegexOptions.Compiled);
 
-    internal static string ScrubPlainEntryColumns(string line) =>
-        PlainEntryColumns.Replace(line, "$1, Columns_Scrubbed)$2");
+    internal static string ScrubPositionalEntryColumns(string line) =>
+        PositionalEntryColumns.Replace(line, "$1, Columns_Scrubbed");
 }
 
 public class TestsBase<TGenerator> where TGenerator : IIncrementalGenerator, new()
@@ -201,7 +202,7 @@ public class TestsBase<TGenerator> where TGenerator : IIncrementalGenerator, new
             .ScrubLinesContaining("startColumnNumber: ")
             .ScrubLinesContaining("endLineNumber: ")
             .ScrubLinesContaining("endColumnNumber: ")
-            .ScrubLinesWithReplace(TestsBase.ScrubPlainEntryColumns);
+            .ScrubLinesWithReplace(TestsBase.ScrubPositionalEntryColumns);
 
         if (runTestOptions.VerifyConfigurator != null)
         {

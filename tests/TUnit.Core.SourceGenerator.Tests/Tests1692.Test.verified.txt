@@ -62,23 +62,15 @@ internal static class TUnit_TestProject_Bugs__1692_Tests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._1692.Tests>[]
         {
-            __builder.Create(
-                methodName: "NullTest",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._1692.Tests.NullTest",
-                lineNumber: 10,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(null),
-    new global::TUnit.Core.ArgumentsAttribute(null),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1692.Tests), "NullTest", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "t", new global::TUnit.Core.ConcreteType(typeof(string)), true)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateData("NullTest", "TUnit.TestProject.Bugs._1692.Tests.NullTest", 10, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "t", new global::TUnit.Core.ConcreteType(typeof(string)), true)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(null),
+    new global::TUnit.Core.ArgumentsAttribute(null)),
         };
     }
 }

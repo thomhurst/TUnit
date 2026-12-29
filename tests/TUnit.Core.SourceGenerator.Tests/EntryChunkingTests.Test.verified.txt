@@ -75,128 +75,29 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests>[]
         {
-            __builder.Create(
-                methodName: "Data00",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data00",
-                lineNumber: 13,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data00", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data01",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data01",
-                lineNumber: 19,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data01", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data02",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data02",
-                lineNumber: 25,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data02", false, __Sig0()),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data03",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data03",
-                lineNumber: 31,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data03", false, __Sig0()),
-                methodIndex: 3,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data04",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data04",
-                lineNumber: 37,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data04", false, __Sig0()),
-                methodIndex: 4,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data05",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data05",
-                lineNumber: 43,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data05", false, __Sig0()),
-                methodIndex: 5,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data06",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data06",
-                lineNumber: 49,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data06", false, __Sig0()),
-                methodIndex: 6,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data07",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data07",
-                lineNumber: 55,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data07", false, __Sig0()),
-                methodIndex: 7,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data08",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data08",
-                lineNumber: 61,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data08", false, __Sig0()),
-                methodIndex: 8,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data09",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data09",
-                lineNumber: 67,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data09", false, __Sig0()),
-                methodIndex: 9,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Data00", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data00", 13, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data01", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data01", 19, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data02", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data02", 25, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data03", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data03", 31, 3, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data04", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data04", 37, 4, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data05", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data05", 43, 5, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data06", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data06", 49, 6, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data07", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data07", 55, 7, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data08", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data08", 61, 8, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data09", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data09", 67, 9, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
         };
     }
 }
@@ -286,6 +187,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests>[11];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -293,141 +195,31 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     }
     private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests>[] entries)
     {
-        entries[0] = __builder.Create(
-            methodName: "Data00",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data00",
-            lineNumber: 78,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data00", false, __Sig0()),
-            methodIndex: 0,
-            attributeGroupIndex: 0);
-        entries[1] = __builder.Create(
-            methodName: "Data01",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data01",
-            lineNumber: 84,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data01", false, __Sig0()),
-            methodIndex: 1,
-            attributeGroupIndex: 0);
-        entries[2] = __builder.Create(
-            methodName: "Data02",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data02",
-            lineNumber: 90,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data02", false, __Sig0()),
-            methodIndex: 2,
-            attributeGroupIndex: 0);
-        entries[3] = __builder.Create(
-            methodName: "Data03",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data03",
-            lineNumber: 96,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data03", false, __Sig0()),
-            methodIndex: 3,
-            attributeGroupIndex: 0);
-        entries[4] = __builder.Create(
-            methodName: "Data04",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data04",
-            lineNumber: 102,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data04", false, __Sig0()),
-            methodIndex: 4,
-            attributeGroupIndex: 0);
-        entries[5] = __builder.Create(
-            methodName: "Data05",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data05",
-            lineNumber: 108,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data05", false, __Sig0()),
-            methodIndex: 5,
-            attributeGroupIndex: 0);
-        entries[6] = __builder.Create(
-            methodName: "Data06",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data06",
-            lineNumber: 114,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data06", false, __Sig0()),
-            methodIndex: 6,
-            attributeGroupIndex: 0);
-        entries[7] = __builder.Create(
-            methodName: "Data07",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data07",
-            lineNumber: 120,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data07", false, __Sig0()),
-            methodIndex: 7,
-            attributeGroupIndex: 0);
-        entries[8] = __builder.Create(
-            methodName: "Data08",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data08",
-            lineNumber: 126,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data08", false, __Sig0()),
-            methodIndex: 8,
-            attributeGroupIndex: 0);
-        entries[9] = __builder.Create(
-            methodName: "Data09",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data09",
-            lineNumber: 132,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data09", false, __Sig0()),
-            methodIndex: 9,
-            attributeGroupIndex: 0);
+        entries[0] = __builder.CreateData("Data00", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data00", 78, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[1] = __builder.CreateData("Data01", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data01", 84, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[2] = __builder.CreateData("Data02", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data02", 90, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[3] = __builder.CreateData("Data03", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data03", 96, 3, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[4] = __builder.CreateData("Data04", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data04", 102, 4, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[5] = __builder.CreateData("Data05", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data05", 108, 5, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[6] = __builder.CreateData("Data06", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data06", 114, 6, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[7] = __builder.CreateData("Data07", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data07", 120, 7, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[8] = __builder.CreateData("Data08", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data08", 126, 8, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[9] = __builder.CreateData("Data09", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data09", 132, 9, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
     }
     private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests>[] entries)
     {
-        entries[10] = __builder.Create(
-            methodName: "Data10",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data10",
-            lineNumber: 138,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data10", false, __Sig0()),
-            methodIndex: 10,
-            attributeGroupIndex: 0);
+        entries[10] = __builder.CreateData("Data10", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data10", 138, 10, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
     }
 }
 internal static partial class TUnit_TestRegistration
@@ -626,6 +418,7 @@ internal static class TUnit_TestProject_EntryChunking_ManyPlainOneDataDrivenEntr
             createAttributes: __Attributes,
             filePath: "");
         // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests>[]
         {
             __builder.CreateVoid("Plain00", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain00", 209, 0, 0, Columns_Scrubbed),
@@ -640,21 +433,11 @@ internal static class TUnit_TestProject_EntryChunking_ManyPlainOneDataDrivenEntr
             __builder.CreateVoid("Plain09", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain09", 254, 9, 0, Columns_Scrubbed),
             __builder.CreateVoid("Plain10", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain10", 259, 10, 0, Columns_Scrubbed),
             __builder.CreateVoid("Plain11", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain11", 264, 11, 0, Columns_Scrubbed),
-            __builder.Create(
-                methodName: "Data12",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Data12",
-                lineNumber: 269,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests), "Data12", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
-                methodIndex: 12,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Data12", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Data12", 269, 12, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1)),
             __builder.CreateVoid("Plain13", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain13", 275, 13, 0, Columns_Scrubbed),
             __builder.CreateVoid("Plain14", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain14", 280, 14, 0, Columns_Scrubbed),
             __builder.CreateVoid("Plain15", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain15", 285, 15, 0, Columns_Scrubbed),
@@ -766,6 +549,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
             createAttributes: __Attributes,
             filePath: "");
         // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests>[20];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -775,157 +559,37 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     {
         entries[0] = __builder.CreateVoid("Plain00", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain00", 340, 0, 0, Columns_Scrubbed);
         entries[1] = __builder.CreateVoid("Plain01", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain01", 345, 1, 0, Columns_Scrubbed);
-        entries[2] = __builder.Create(
-            methodName: "Data02",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data02",
-            lineNumber: 350,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data02", false, __Sig0()),
-            methodIndex: 2,
-            attributeGroupIndex: 0);
-        entries[3] = __builder.Create(
-            methodName: "Data03",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data03",
-            lineNumber: 356,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data03", false, __Sig0()),
-            methodIndex: 3,
-            attributeGroupIndex: 0);
-        entries[4] = __builder.Create(
-            methodName: "Data04",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data04",
-            lineNumber: 362,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data04", false, __Sig0()),
-            methodIndex: 4,
-            attributeGroupIndex: 0);
+        entries[2] = __builder.CreateData("Data02", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data02", 350, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[3] = __builder.CreateData("Data03", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data03", 356, 3, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[4] = __builder.CreateData("Data04", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data04", 362, 4, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
         entries[5] = __builder.CreateVoid("Plain05", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain05", 368, 5, 0, Columns_Scrubbed);
-        entries[6] = __builder.Create(
-            methodName: "Data06",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data06",
-            lineNumber: 373,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data06", false, __Sig0()),
-            methodIndex: 6,
-            attributeGroupIndex: 0);
-        entries[7] = __builder.Create(
-            methodName: "Data07",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data07",
-            lineNumber: 379,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data07", false, __Sig0()),
-            methodIndex: 7,
-            attributeGroupIndex: 0);
-        entries[8] = __builder.Create(
-            methodName: "Data08",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data08",
-            lineNumber: 385,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data08", false, __Sig0()),
-            methodIndex: 8,
-            attributeGroupIndex: 0);
-        entries[9] = __builder.Create(
-            methodName: "Data09",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data09",
-            lineNumber: 391,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data09", false, __Sig0()),
-            methodIndex: 9,
-            attributeGroupIndex: 0);
+        entries[6] = __builder.CreateData("Data06", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data06", 373, 6, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[7] = __builder.CreateData("Data07", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data07", 379, 7, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[8] = __builder.CreateData("Data08", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data08", 385, 8, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[9] = __builder.CreateData("Data09", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data09", 391, 9, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
         entries[10] = __builder.CreateVoid("Plain10", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain10", 397, 10, 0, Columns_Scrubbed);
         entries[11] = __builder.CreateVoid("Plain11", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain11", 402, 11, 0, Columns_Scrubbed);
-        entries[12] = __builder.Create(
-            methodName: "Data12",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data12",
-            lineNumber: 407,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data12", false, __Sig0()),
-            methodIndex: 12,
-            attributeGroupIndex: 0);
-        entries[13] = __builder.Create(
-            methodName: "Data13",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data13",
-            lineNumber: 413,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data13", false, __Sig0()),
-            methodIndex: 13,
-            attributeGroupIndex: 0);
-        entries[14] = __builder.Create(
-            methodName: "Data14",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data14",
-            lineNumber: 419,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data14", false, __Sig0()),
-            methodIndex: 14,
-            attributeGroupIndex: 0);
+        entries[12] = __builder.CreateData("Data12", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data12", 407, 12, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[13] = __builder.CreateData("Data13", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data13", 413, 13, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[14] = __builder.CreateData("Data14", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data14", 419, 14, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
         entries[15] = __builder.CreateVoid("Plain15", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain15", 425, 15, 0, Columns_Scrubbed);
     }
     private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests>[] entries)
     {
-        entries[16] = __builder.Create(
-            methodName: "Data16",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data16",
-            lineNumber: 430,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data16", false, __Sig0()),
-            methodIndex: 16,
-            attributeGroupIndex: 0);
-        entries[17] = __builder.Create(
-            methodName: "Data17",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data17",
-            lineNumber: 436,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data17", false, __Sig0()),
-            methodIndex: 17,
-            attributeGroupIndex: 0);
+        entries[16] = __builder.CreateData("Data16", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data16", 430, 16, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[17] = __builder.CreateData("Data17", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data17", 436, 17, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
         entries[18] = __builder.CreateVoid("Plain18", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain18", 442, 18, 0, Columns_Scrubbed);
         entries[19] = __builder.CreateVoid("Plain19", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain19", 447, 19, 0, Columns_Scrubbed);
     }
@@ -1117,6 +781,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
             createAttributes: __Attributes,
             filePath: "");
         // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests>[111];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -1124,66 +789,16 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     }
     private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests>[] entries)
     {
-        entries[0] = __builder.Create(
-            methodName: "Data000",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data000",
-            lineNumber: 458,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data000", false, __Sig0()),
-            methodIndex: 0,
-            attributeGroupIndex: 0);
-        entries[1] = __builder.Create(
-            methodName: "Data001",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data001",
-            lineNumber: 464,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data001", false, __Sig0()),
-            methodIndex: 1,
-            attributeGroupIndex: 0);
-        entries[2] = __builder.Create(
-            methodName: "Data002",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data002",
-            lineNumber: 470,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data002", false, __Sig0()),
-            methodIndex: 2,
-            attributeGroupIndex: 0);
-        entries[3] = __builder.Create(
-            methodName: "Data003",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data003",
-            lineNumber: 476,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data003", false, __Sig0()),
-            methodIndex: 3,
-            attributeGroupIndex: 0);
-        entries[4] = __builder.Create(
-            methodName: "Data004",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data004",
-            lineNumber: 482,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data004", false, __Sig0()),
-            methodIndex: 4,
-            attributeGroupIndex: 0);
+        entries[0] = __builder.CreateData("Data000", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data000", 458, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[1] = __builder.CreateData("Data001", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data001", 464, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[2] = __builder.CreateData("Data002", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data002", 470, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[3] = __builder.CreateData("Data003", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data003", 476, 3, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[4] = __builder.CreateData("Data004", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data004", 482, 4, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
         entries[5] = __builder.CreateVoid("Plain005", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain005", 488, 5, 0, Columns_Scrubbed);
         entries[6] = __builder.CreateVoid("Plain006", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain006", 493, 6, 0, Columns_Scrubbed);
         entries[7] = __builder.CreateVoid("Plain007", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain007", 498, 7, 0, Columns_Scrubbed);
@@ -1287,78 +902,18 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
         entries[102] = __builder.CreateVoid("Plain102", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain102", 973, 102, 0, Columns_Scrubbed);
         entries[103] = __builder.CreateVoid("Plain103", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain103", 978, 103, 0, Columns_Scrubbed);
         entries[104] = __builder.CreateVoid("Plain104", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain104", 983, 104, 0, Columns_Scrubbed);
-        entries[105] = __builder.Create(
-            methodName: "Data105",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data105",
-            lineNumber: 988,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data105", false, __Sig0()),
-            methodIndex: 105,
-            attributeGroupIndex: 0);
-        entries[106] = __builder.Create(
-            methodName: "Data106",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data106",
-            lineNumber: 994,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data106", false, __Sig0()),
-            methodIndex: 106,
-            attributeGroupIndex: 0);
-        entries[107] = __builder.Create(
-            methodName: "Data107",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data107",
-            lineNumber: 1000,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data107", false, __Sig0()),
-            methodIndex: 107,
-            attributeGroupIndex: 0);
-        entries[108] = __builder.Create(
-            methodName: "Data108",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data108",
-            lineNumber: 1006,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data108", false, __Sig0()),
-            methodIndex: 108,
-            attributeGroupIndex: 0);
-        entries[109] = __builder.Create(
-            methodName: "Data109",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data109",
-            lineNumber: 1012,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data109", false, __Sig0()),
-            methodIndex: 109,
-            attributeGroupIndex: 0);
-        entries[110] = __builder.Create(
-            methodName: "Data110",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data110",
-            lineNumber: 1018,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data110", false, __Sig0()),
-            methodIndex: 110,
-            attributeGroupIndex: 0);
+        entries[105] = __builder.CreateData("Data105", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data105", 988, 105, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[106] = __builder.CreateData("Data106", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data106", 994, 106, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[107] = __builder.CreateData("Data107", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data107", 1000, 107, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[108] = __builder.CreateData("Data108", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data108", 1006, 108, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[109] = __builder.CreateData("Data109", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data109", 1012, 109, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[110] = __builder.CreateData("Data110", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data110", 1018, 110, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
     }
 }
 internal static partial class TUnit_TestRegistration

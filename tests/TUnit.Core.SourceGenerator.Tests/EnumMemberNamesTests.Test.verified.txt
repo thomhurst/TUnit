@@ -62,25 +62,16 @@ internal static class TUnit_TestProject_Bugs__1432_EnumMemberNamesTests__TestSou
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._1432.EnumMemberNamesTests>[]
         {
-            __builder.Create(
-                methodName: "SomeTest",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._1432.EnumMemberNamesTests.SomeTest",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("A"),
+            __builder.CreateData("SomeTest", "TUnit.TestProject.Bugs._1432.EnumMemberNamesTests.SomeTest", 8, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute("A"),
     new global::TUnit.Core.ArgumentsAttribute("B"),
-    new global::TUnit.Core.ArgumentsAttribute("C"),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1432.EnumMemberNamesTests), "SomeTest", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+    new global::TUnit.Core.ArgumentsAttribute("C")),
         };
     }
 }

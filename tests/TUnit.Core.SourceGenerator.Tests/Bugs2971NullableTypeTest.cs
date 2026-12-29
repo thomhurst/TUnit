@@ -30,7 +30,7 @@ internal class Bugs2971NullableTypeTest : TestsBase
                 .ScrubLinesContaining("startColumnNumber: ")
                 .ScrubLinesContaining("endLineNumber: ")
                 .ScrubLinesContaining("endColumnNumber: ")
-                .ScrubLinesWithReplace(TestsBase.ScrubPlainEntryColumns)
+                .ScrubLinesWithReplace(TestsBase.ScrubPositionalEntryColumns)
                 .UniqueForTargetFrameworkAndVersion();
         });
 

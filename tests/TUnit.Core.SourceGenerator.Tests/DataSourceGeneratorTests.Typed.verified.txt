@@ -86,47 +86,18 @@ internal static class TUnit_TestProject_DataSourceGeneratorTests__TestSource
                 new global::TUnit.TestProject.Attributes.AutoFixtureGeneratorAttribute(),
             },
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.DataSourceGeneratorTests>[]
         {
-            __builder.Create(
-                methodName: "GeneratedData_Method",
-                fullyQualifiedName: "TUnit.TestProject.DataSourceGeneratorTests.GeneratedData_Method",
-                lineNumber: 12,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.TestProject.Attributes.AutoFixtureGeneratorAttribute<int>(),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataSourceGeneratorTests), "GeneratedData_Method", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "GeneratedData_Method2",
-                fullyQualifiedName: "TUnit.TestProject.DataSourceGeneratorTests.GeneratedData_Method2",
-                lineNumber: 18,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.TestProject.Attributes.AutoFixtureGeneratorAttribute<int, string, bool>(),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataSourceGeneratorTests), "GeneratedData_Method2", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "GeneratedData_Method3",
-                fullyQualifiedName: "TUnit.TestProject.DataSourceGeneratorTests.GeneratedData_Method3",
-                lineNumber: 24,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.TestProject.Attributes.AutoFixtureGeneratorAttribute(),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataSourceGeneratorTests), "GeneratedData_Method3", false, __Sig0()),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
+            __builder.CreateData("GeneratedData_Method", "TUnit.TestProject.DataSourceGeneratorTests.GeneratedData_Method", 12, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+            },
+                new global::TUnit.TestProject.Attributes.AutoFixtureGeneratorAttribute<int>()),
+            __builder.CreateData("GeneratedData_Method2", "TUnit.TestProject.DataSourceGeneratorTests.GeneratedData_Method2", 18, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.TestProject.Attributes.AutoFixtureGeneratorAttribute<int, string, bool>()),
+            __builder.CreateData("GeneratedData_Method3", "TUnit.TestProject.DataSourceGeneratorTests.GeneratedData_Method3", 24, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.TestProject.Attributes.AutoFixtureGeneratorAttribute()),
         };
     }
 }

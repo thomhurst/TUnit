@@ -252,41 +252,15 @@ internal static class TUnit_TestProject_SharedParameterSignatureTests__TestSourc
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.SharedParameterSignatureTests>[]
         {
-            __builder.Create(
-                methodName: "Shared_Signature_First",
-                fullyQualifiedName: "TUnit.TestProject.SharedParameterSignatureTests.Shared_Signature_First",
-                lineNumber: 18,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1, "one"),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.SharedParameterSignatureTests), "Shared_Signature_First", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Shared_Signature_Second",
-                fullyQualifiedName: "TUnit.TestProject.SharedParameterSignatureTests.Shared_Signature_Second",
-                lineNumber: 30,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(2, "two"),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.SharedParameterSignatureTests), "Shared_Signature_Second", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Shared_Signature_Third",
-                fullyQualifiedName: "TUnit.TestProject.SharedParameterSignatureTests.Shared_Signature_Third",
-                lineNumber: 42,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(3, "three"),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.SharedParameterSignatureTests), "Shared_Signature_Third", false, __Sig0()),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Shared_Signature_First", "TUnit.TestProject.SharedParameterSignatureTests.Shared_Signature_First", 18, 0, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1, "one")),
+            __builder.CreateData("Shared_Signature_Second", "TUnit.TestProject.SharedParameterSignatureTests.Shared_Signature_Second", 30, 1, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(2, "two")),
+            __builder.CreateData("Shared_Signature_Third", "TUnit.TestProject.SharedParameterSignatureTests.Shared_Signature_Third", 42, 2, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(3, "three")),
             __builder.Create(
                 methodName: "Shared_NonPublic_First",
                 fullyQualifiedName: "TUnit.TestProject.SharedParameterSignatureTests.Shared_NonPublic_First",
@@ -309,20 +283,11 @@ internal static class TUnit_TestProject_SharedParameterSignatureTests__TestSourc
                 parameters: global::TUnit.Core.ParameterMetadataFactory.ForNonPublicMethod(typeof(global::TUnit.TestProject.SharedParameterSignatureTests), "Shared_NonPublic_Second", false, 0, [global::System.Diagnostics.CodeAnalysis.DynamicDependency("Shared_NonPublic_Second(System.Int32)", typeof(global::TUnit.TestProject.SharedParameterSignatureTests))] static () => { }, __Sig1()),
                 methodIndex: 4,
                 attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Unique_Signature",
-                fullyQualifiedName: "TUnit.TestProject.SharedParameterSignatureTests.Unique_Signature",
-                lineNumber: 76,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(6.5),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.SharedParameterSignatureTests), "Unique_Signature", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(double), "measurement", new global::TUnit.Core.ConcreteType(typeof(double)), false)
-                }),
-                methodIndex: 5,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Unique_Signature", "TUnit.TestProject.SharedParameterSignatureTests.Unique_Signature", 76, 5, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(double), "measurement", new global::TUnit.Core.ConcreteType(typeof(double)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(6.5)),
         };
     }
 }
@@ -408,23 +373,15 @@ internal static class TUnit_TestProject_SharedParameterSignatureTests_SingleTest
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.SharedParameterSignatureTests.SingleTest>[]
         {
-            __builder.Create(
-                methodName: "Only_Test",
-                fullyQualifiedName: "TUnit.TestProject.SharedParameterSignatureTests+SingleTest.Only_Test",
-                lineNumber: 120,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(9, "nine"),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.SharedParameterSignatureTests.SingleTest), "Only_Test", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "text", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Only_Test", "TUnit.TestProject.SharedParameterSignatureTests+SingleTest.Only_Test", 120, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "text", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(9, "nine")),
         };
     }
 }

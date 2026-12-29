@@ -409,120 +409,49 @@ internal static class TUnit_TestProject_OneElementValueTupleTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.OneElementValueTupleTests>[]
         {
-            __builder.Create(
-                methodName: "SingleElementFromInstance",
-                fullyQualifiedName: "TUnit.TestProject.OneElementValueTupleTests.SingleElementFromInstance",
-                lineNumber: 13,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.InstanceMethodDataSourceAttribute("InstanceRows")
+            __builder.CreateData("SingleElementFromInstance", "TUnit.TestProject.OneElementValueTupleTests.SingleElementFromInstance", 13, 0, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.InstanceMethodDataSourceAttribute("InstanceRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.OneElementValueTupleTests)instance).InstanceRows() ?? global::System.Array.Empty<object>()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "SingleElementFromInstance", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "SingleElement",
-                fullyQualifiedName: "TUnit.TestProject.OneElementValueTupleTests.SingleElement",
-                lineNumber: 20,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("Rows")
+    }),
+            __builder.CreateData("SingleElement", "TUnit.TestProject.OneElementValueTupleTests.SingleElement", 20, 1, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("Rows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.OneElementValueTupleTests.Rows()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "SingleElement", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "NestedElement",
-                fullyQualifiedName: "TUnit.TestProject.OneElementValueTupleTests.NestedElement",
-                lineNumber: 32,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NestedRows")
+    }),
+            __builder.CreateData("NestedElement", "TUnit.TestProject.OneElementValueTupleTests.NestedElement", 32, 2, 0, Columns_Scrubbed, null, __Sig1(),
+                new global::TUnit.Core.MethodDataSourceAttribute("NestedRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.OneElementValueTupleTests.NestedRows()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "NestedElement", false, __Sig1()),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "NestedElementFromInstance",
-                fullyQualifiedName: "TUnit.TestProject.OneElementValueTupleTests.NestedElementFromInstance",
-                lineNumber: 40,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.InstanceMethodDataSourceAttribute("InstanceNestedRows")
+    }),
+            __builder.CreateData("NestedElementFromInstance", "TUnit.TestProject.OneElementValueTupleTests.NestedElementFromInstance", 40, 3, 0, Columns_Scrubbed, null, __Sig1(),
+                new global::TUnit.Core.InstanceMethodDataSourceAttribute("InstanceNestedRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.OneElementValueTupleTests)instance).InstanceNestedRows() ?? global::System.Array.Empty<object>()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "NestedElementFromInstance", false, __Sig1()),
-                methodIndex: 3,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "WrappedNestedElement",
-                fullyQualifiedName: "TUnit.TestProject.OneElementValueTupleTests.WrappedNestedElement",
-                lineNumber: 53,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("WrappedNestedRows")
+    }),
+            __builder.CreateData("WrappedNestedElement", "TUnit.TestProject.OneElementValueTupleTests.WrappedNestedElement", 53, 4, 0, Columns_Scrubbed, null, __Sig1(),
+                new global::TUnit.Core.MethodDataSourceAttribute("WrappedNestedRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.OneElementValueTupleTests.WrappedNestedRows()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedNestedElement", false, __Sig1()),
-                methodIndex: 4,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "WrappedNestedElementFromInstance",
-                fullyQualifiedName: "TUnit.TestProject.OneElementValueTupleTests.WrappedNestedElementFromInstance",
-                lineNumber: 57,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.InstanceMethodDataSourceAttribute("InstanceWrappedNestedRows")
+    }),
+            __builder.CreateData("WrappedNestedElementFromInstance", "TUnit.TestProject.OneElementValueTupleTests.WrappedNestedElementFromInstance", 57, 5, 0, Columns_Scrubbed, null, __Sig1(),
+                new global::TUnit.Core.InstanceMethodDataSourceAttribute("InstanceWrappedNestedRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.OneElementValueTupleTests)instance).InstanceWrappedNestedRows() ?? global::System.Array.Empty<object>()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedNestedElementFromInstance", false, __Sig1()),
-                methodIndex: 5,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "WrappedPairExpandsOuterTuple",
-                fullyQualifiedName: "TUnit.TestProject.OneElementValueTupleTests.WrappedPairExpandsOuterTuple",
-                lineNumber: 79,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("WrappedPairRows")
+    }),
+            __builder.CreateData("WrappedPairExpandsOuterTuple", "TUnit.TestProject.OneElementValueTupleTests.WrappedPairExpandsOuterTuple", 79, 6, 0, Columns_Scrubbed, null, __Sig2(),
+                new global::TUnit.Core.MethodDataSourceAttribute("WrappedPairRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.OneElementValueTupleTests.WrappedPairRows()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedPairExpandsOuterTuple", false, __Sig2()),
-                methodIndex: 6,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "WrappedPairExpandsOuterTupleFromInstance",
-                fullyQualifiedName: "TUnit.TestProject.OneElementValueTupleTests.WrappedPairExpandsOuterTupleFromInstance",
-                lineNumber: 86,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.InstanceMethodDataSourceAttribute("InstanceWrappedPairRows")
+    }),
+            __builder.CreateData("WrappedPairExpandsOuterTupleFromInstance", "TUnit.TestProject.OneElementValueTupleTests.WrappedPairExpandsOuterTupleFromInstance", 86, 7, 0, Columns_Scrubbed, null, __Sig2(),
+                new global::TUnit.Core.InstanceMethodDataSourceAttribute("InstanceWrappedPairRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.OneElementValueTupleTests)instance).InstanceWrappedPairRows() ?? global::System.Array.Empty<object>()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedPairExpandsOuterTupleFromInstance", false, __Sig2()),
-                methodIndex: 7,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

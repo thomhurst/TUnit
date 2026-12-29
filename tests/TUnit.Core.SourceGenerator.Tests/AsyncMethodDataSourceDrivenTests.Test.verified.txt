@@ -72,75 +72,35 @@ internal static class TUnit_TestProject_AsyncMethodDataSourceDrivenTests__TestSo
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests>[]
         {
-            __builder.Create(
-                methodName: "AsyncMethodDataSource_SingleValue",
-                fullyQualifiedName: "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_SingleValue",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("AsyncDataMethod")
+            __builder.CreateData("AsyncMethodDataSource_SingleValue", "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_SingleValue", 8, 0, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("AsyncDataMethod")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncDataMethod()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests), "AsyncMethodDataSource_SingleValue", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "AsyncMethodDataSource_Tuples",
-                fullyQualifiedName: "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_Tuples",
-                lineNumber: 15,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("AsyncDataMethodWithTuples")
+    }),
+            __builder.CreateData("AsyncMethodDataSource_Tuples", "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_Tuples", 15, 1, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value1", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value2", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("AsyncDataMethodWithTuples")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncDataMethodWithTuples()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests), "AsyncMethodDataSource_Tuples", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value1", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value2", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "AsyncMethodDataSource_Enumerable",
-                fullyQualifiedName: "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_Enumerable",
-                lineNumber: 23,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("AsyncEnumerableDataMethod")
+    }),
+            __builder.CreateData("AsyncMethodDataSource_Enumerable", "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_Enumerable", 23, 2, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("AsyncEnumerableDataMethod")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncEnumerableDataMethod()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests), "AsyncMethodDataSource_Enumerable", false, __Sig0()),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "AsyncMethodDataSource_Func",
-                fullyQualifiedName: "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_Func",
-                lineNumber: 30,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("AsyncFuncDataMethod")
+    }),
+            __builder.CreateData("AsyncMethodDataSource_Func", "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_Func", 30, 3, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("AsyncFuncDataMethod")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncFuncDataMethod()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests), "AsyncMethodDataSource_Func", false, __Sig0()),
-                methodIndex: 3,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "AsyncMethodDataSource_WithArguments",
-                fullyQualifiedName: "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_WithArguments",
-                lineNumber: 37,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("AsyncDataMethodWithArgs")
+    }),
+            __builder.CreateData("AsyncMethodDataSource_WithArguments", "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_WithArguments", 37, 4, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("AsyncDataMethodWithArgs")
     {
         Arguments = new object[] { 5 },
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () =>
@@ -148,42 +108,20 @@ internal static class TUnit_TestProject_AsyncMethodDataSourceDrivenTests__TestSo
             var arguments = new object[] { 5 };
             return global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncDataMethodWithArgs(((int)arguments[0]));
         }),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests), "AsyncMethodDataSource_WithArguments", false, __Sig0()),
-                methodIndex: 4,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "AsyncMethodDataSource_ExternalClass",
-                fullyQualifiedName: "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_ExternalClass",
-                lineNumber: 44,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute(typeof(global::TUnit.TestProject.AsyncExternalDataSource), "GetData")
+    }),
+            __builder.CreateData("AsyncMethodDataSource_ExternalClass", "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.AsyncMethodDataSource_ExternalClass", 44, 5, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute(typeof(global::TUnit.TestProject.AsyncExternalDataSource), "GetData")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.AsyncExternalDataSource.GetData()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests), "AsyncMethodDataSource_ExternalClass", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
-                methodIndex: 5,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "ValueTaskMethodDataSource_SingleValue",
-                fullyQualifiedName: "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.ValueTaskMethodDataSource_SingleValue",
-                lineNumber: 51,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ValueTaskDataMethod")
+    }),
+            __builder.CreateData("ValueTaskMethodDataSource_SingleValue", "TUnit.TestProject.AsyncMethodDataSourceDrivenTests.ValueTaskMethodDataSource_SingleValue", 51, 6, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("ValueTaskDataMethod")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests.ValueTaskDataMethod()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.AsyncMethodDataSourceDrivenTests), "ValueTaskMethodDataSource_SingleValue", false, __Sig0()),
-                methodIndex: 6,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

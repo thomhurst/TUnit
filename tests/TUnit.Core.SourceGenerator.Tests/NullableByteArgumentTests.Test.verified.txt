@@ -63,41 +63,22 @@ internal static class TUnit_TestProject_NullableByteArgumentTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.NullableByteArgumentTests>[]
         {
-            __builder.Create(
-                methodName: "Test",
-                fullyQualifiedName: "TUnit.TestProject.NullableByteArgumentTests.Test",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute((byte) 1),
-    new global::TUnit.Core.ArgumentsAttribute(null),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.NullableByteArgumentTests), "Test", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(byte?), "someByte", new global::TUnit.Core.ConcreteType(typeof(byte?)), true)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Test2",
-                fullyQualifiedName: "TUnit.TestProject.NullableByteArgumentTests.Test2",
-                lineNumber: 15,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute((byte) 1, (byte) 1),
-    new global::TUnit.Core.ArgumentsAttribute((byte) 1, null),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.NullableByteArgumentTests), "Test2", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(byte), "byte1", new global::TUnit.Core.ConcreteType(typeof(byte)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(byte?), "byte2", new global::TUnit.Core.ConcreteType(typeof(byte?)), true)
-                }),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Test", "TUnit.TestProject.NullableByteArgumentTests.Test", 8, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(byte?), "someByte", new global::TUnit.Core.ConcreteType(typeof(byte?)), true)
+            },
+                new global::TUnit.Core.ArgumentsAttribute((byte) 1),
+    new global::TUnit.Core.ArgumentsAttribute(null)),
+            __builder.CreateData("Test2", "TUnit.TestProject.NullableByteArgumentTests.Test2", 15, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(byte), "byte1", new global::TUnit.Core.ConcreteType(typeof(byte)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(byte?), "byte2", new global::TUnit.Core.ConcreteType(typeof(byte?)), true)
+            },
+                new global::TUnit.Core.ArgumentsAttribute((byte) 1, (byte) 1),
+    new global::TUnit.Core.ArgumentsAttribute((byte) 1, null)),
         };
     }
 }
