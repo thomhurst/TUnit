@@ -13,7 +13,7 @@ public sealed class ICustomCollectionMock : global::TUnit.Mocks.Mock<global::ICu
         Object.Add(item);
     }
 
-    global::System.Collections.Generic.IEnumerator<int> global::System.Collections.Generic.IEnumerable<int>.GetEnumerator() => ((global::System.Collections.Generic.IEnumerable<int>)Object).GetEnumerator();
+    global::System.Collections.Generic.IEnumerator<int> global::System.Collections.Generic.IEnumerable<int>.GetEnumerator() => Object.GetEnumerator();
 
     global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => ((global::System.Collections.IEnumerable)Object).GetEnumerator();
 

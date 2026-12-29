@@ -8,7 +8,7 @@ public sealed class ITestEnum_T_Mock<T> : global::TUnit.Mocks.Mock<global::ITest
     internal ITestEnum_T_Mock(global::ITestEnum<T> mockObject, global::TUnit.Mocks.MockEngine<global::ITestEnum<T>> engine)
         : base(mockObject, engine) { }
 
-    global::System.Collections.Generic.IEnumerator<T> global::System.Collections.Generic.IEnumerable<T>.GetEnumerator() => ((global::System.Collections.Generic.IEnumerable<T>)Object).GetEnumerator();
+    global::System.Collections.Generic.IEnumerator<T> global::System.Collections.Generic.IEnumerable<T>.GetEnumerator() => Object.GetEnumerator();
 
     global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => ((global::System.Collections.IEnumerable)Object).GetEnumerator();
 }

@@ -18,12 +18,6 @@ internal sealed record MockExplicitInterfaceSlot : IEquatable<MockExplicitInterf
     public bool HasSetter { get; init; }
     /// <summary>Whether this slot's setter is an <c>init</c> accessor (#6829).</summary>
     public bool IsInitOnly { get; init; }
-    /// <summary>
-    /// For methods, the <see cref="MockTypeParameterModel.DynamicallyAccessedMembersAttribute"/> of each
-    /// type parameter as <i>this</i> slot declares it: the trimmer wants every implementation to repeat
-    /// exactly the annotations of the slot it implements (IL2095).
-    /// </summary>
-    public EquatableArray<string> TypeParameterAttributes { get; init; } = EquatableArray<string>.Empty;
 
     public bool Equals(MockExplicitInterfaceSlot? other)
     {
@@ -31,8 +25,7 @@ internal sealed record MockExplicitInterfaceSlot : IEquatable<MockExplicitInterf
         return InterfaceName == other.InterfaceName
             && HasGetter == other.HasGetter
             && HasSetter == other.HasSetter
-            && IsInitOnly == other.IsInitOnly
-            && TypeParameterAttributes.Equals(other.TypeParameterAttributes);
+            && IsInitOnly == other.IsInitOnly;
     }
 
     public override int GetHashCode()
@@ -44,7 +37,6 @@ internal sealed record MockExplicitInterfaceSlot : IEquatable<MockExplicitInterf
             hash = hash * 31 + HasGetter.GetHashCode();
             hash = hash * 31 + HasSetter.GetHashCode();
             hash = hash * 31 + IsInitOnly.GetHashCode();
-            hash = hash * 31 + TypeParameterAttributes.GetHashCode();
             return hash;
         }
     }

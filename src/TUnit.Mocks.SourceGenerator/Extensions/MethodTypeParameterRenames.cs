@@ -59,28 +59,6 @@ internal static class MethodTypeParameterRenames
         return new Scope(previous, changed: true);
     }
 
-    /// <summary>
-    /// Displays <paramref name="method"/>'s type parameters by position until the returned scope is
-    /// disposed, so signatures that differ only in type parameter names render the same.
-    /// </summary>
-    public static Scope EnterPositional(IMethodSymbol method)
-    {
-        var previous = _active;
-        if (method.TypeParameters.Length == 0)
-        {
-            return new Scope(previous, changed: false);
-        }
-
-        var names = new Dictionary<ITypeParameterSymbol, string>(SymbolEqualityComparer.Default);
-        foreach (var typeParameter in method.TypeParameters)
-        {
-            names[typeParameter] = "`" + typeParameter.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        _active = names;
-        return new Scope(previous, changed: true);
-    }
-
     public static string GetName(ITypeParameterSymbol typeParameter)
         => _active is { } renames && renames.TryGetValue(typeParameter, out var renamed)
             ? renamed

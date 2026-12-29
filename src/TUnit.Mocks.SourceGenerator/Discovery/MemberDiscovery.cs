@@ -32,11 +32,7 @@ internal static class MemberDiscovery
         public readonly List<MockMemberModel> Properties = new();
         public readonly List<MockEventModel> Events = new();
         public readonly Dictionary<string, (int Index, ITypeSymbol? ReturnType)> SeenMethods = new();
-        /// <summary>
-        /// Index of the method with this exact signature: <see cref="NonMockableEntry"/>'s when the mock
-        /// cannot override it, null when a mocked method hides it with a different return type.
-        /// </summary>
-        public readonly Dictionary<string, int?> SeenFullMethods = new();
+        public readonly HashSet<string> SeenFullMethods = new();
         public readonly Dictionary<string, int?> SeenProperties = new();
         public readonly HashSet<string> SeenEvents = new();
         /// <summary>
@@ -118,10 +114,8 @@ internal static class MemberDiscovery
     /// hiding — CS0550, #6263). Both true for methods, where accessor presence is irrelevant.</param>
     /// <param name="slotIsInitOnly">Whether the slot's setter is an <c>init</c> accessor, which the
     /// forward has to match exactly (CS8855, #6829). Irrelevant for methods, hence the default.</param>
-    /// <param name="slotTypeParameterAttributes">The annotations a method slot declares on its type
-    /// parameters. Irrelevant for properties, hence the default.</param>
     private static void RecordAdditionalWrapperInterface(List<MockMemberModel> members, int index, string interfaceFqn,
-        bool slotHasGetter, bool slotHasSetter, bool slotIsInitOnly = false, EquatableArray<string>? slotTypeParameterAttributes = null)
+        bool slotHasGetter, bool slotHasSetter, bool slotIsInitOnly = false)
     {
         var existing = members[index];
         var ownSlot = existing.ExplicitInterfaceName ?? existing.DeclaringInterfaceName;
@@ -133,67 +127,12 @@ internal static class MemberDiscovery
             InterfaceName = interfaceFqn,
             HasGetter = slotHasGetter,
             HasSetter = slotHasSetter,
-            IsInitOnly = slotIsInitOnly,
-            TypeParameterAttributes = slotTypeParameterAttributes ?? EquatableArray<string>.Empty
+            IsInitOnly = slotIsInitOnly
         };
         members[index] = existing with
         {
             AdditionalExplicitSlots = new EquatableArray<MockExplicitInterfaceSlot>(array.Add(slot))
         };
-    }
-
-    /// <summary>
-    /// Records that a method identical to the one at <paramref name="index"/> is declared by another
-    /// interface. When its type parameter annotations differ, the mock implementation has to implement
-    /// that slot separately too, not only the wrapper.
-    /// </summary>
-    private static void RecordAdditionalMethodSlot(List<MockMemberModel> methods, int index, IMethodSymbol slot,
-        string interfaceFqn, INamedTypeSymbol? primaryClassSymbol, Compilation compilation)
-    {
-        var attributes = new EquatableArray<string>(
-            slot.TypeParameters.Select(tp => tp.GetDynamicallyAccessedMembersAttribute(compilation)).ToImmutableArray());
-        var annotationsDiffer = !attributes.Equals(GetTypeParameterAttributes(methods[index]));
-
-        // Class-primary mocks have no wrapper, so they need the slot only for differing annotations.
-        if (primaryClassSymbol is not null && !(annotationsDiffer && AnswersOnlyThroughEngine(methods[index]))) return;
-
-        RecordAdditionalWrapperInterface(methods, index, interfaceFqn, slotHasGetter: true, slotHasSetter: true,
-            slotTypeParameterAttributes: attributes);
-    }
-
-    private static EquatableArray<string> GetTypeParameterAttributes(MockMemberModel method)
-        => new(method.TypeParameters.Select(tp => tp.DynamicallyAccessedMembersAttribute).ToImmutableArray());
-
-    /// <summary>
-    /// Whether the generated body never runs code that relies on the type parameter annotations. An
-    /// override of a virtual class method can: it falls back to the base implementation.
-    /// </summary>
-    private static bool AnswersOnlyThroughEngine(MockMemberModel method)
-        => method.DeclaringInterfaceName is not null || method.IsAbstractMember;
-
-    /// <summary>
-    /// The attribute an explicit implementation needs to delegate to <paramref name="target"/> when that
-    /// method's annotations demand more than its own. Suppressing IL2091 is safe because the target only
-    /// dispatches through the engine, which never reflects over the type argument. Its return type can
-    /// require the annotations, so no unannotated method could hold the shared body instead.
-    /// </summary>
-    private static string GetTrimWarningSuppression(MockMemberModel target, MockMemberModel explicitMethod, Compilation compilation)
-    {
-        if (!AnswersOnlyThroughEngine(target)) return "";
-
-        for (var i = 0; i < target.TypeParameters.Length; i++)
-        {
-            var required = target.TypeParameters[i].DynamicallyAccessedMembersAttribute;
-            if (required.Length > 0 && required != explicitMethod.TypeParameters[i].DynamicallyAccessedMembersAttribute)
-            {
-                return compilation.GetNameableType("System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute") is not null
-                    ? "[global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2091\", "
-                        + "Justification = \"The mock never reflects over the type argument.\")]"
-                    : "";
-            }
-        }
-
-        return "";
     }
 
     /// <summary>Event counterpart of <see cref="RecordAdditionalWrapperInterface"/>. Locates the
@@ -314,72 +253,42 @@ internal static class MemberDiscovery
                             // Same name+params already seen. Check if return type differs
                             // (e.g. IEnumerable<T>.GetEnumerator vs IEnumerable.GetEnumerator).
                             var fullKey = GetFullMethodKey(method);
-                            int? sharedMemberId = null;
-                            if (!state.SeenFullMethods.TryAdd(fullKey, state.Methods.Count))
+                            if (!state.SeenFullMethods.Add(fullKey))
                             {
-                                // Exact signature already seen. A mocked method that is implicitly
-                                // implemented answers this slot too.
-                                var sameSignature = state.SeenFullMethods[fullKey];
-                                if (sameSignature is >= 0 && state.Methods[sameSignature.Value].ExplicitInterfaceName is null)
+                                // Exact signature already seen. Normally a true duplicate — but when
+                                // the prior sighting is a non-mockable class member (NonMockableEntry)
+                                // and we're walking an additional interface, re-implement explicitly
+                                // so the mock intercepts interface dispatch anyway.
+                                if (primaryClassSymbol is null || existing.Index != NonMockableEntry.Index)
                                 {
                                     // Single-interface mocks generate a wrapper that forwards each member
                                     // as an explicit interface impl, which satisfies only the slot it names.
                                     // This duplicate is a distinct slot (base member hidden by `new`, or one
                                     // inherited from multiple interfaces) — record it so the wrapper also
                                     // forwards that slot, else the build fails with CS0535 (#6252).
-                                    RecordAdditionalMethodSlot(state.Methods, sameSignature.Value, method, interfaceFqn, primaryClassSymbol, compilation);
+                                    if (primaryClassSymbol is null && existing.Index >= 0)
+                                    {
+                                        RecordAdditionalWrapperInterface(state.Methods, existing.Index, interfaceFqn, slotHasGetter: true, slotHasSetter: true);
+                                    }
                                     continue;
                                 }
-
-                                // The class itself answers this slot.
-                                if (sameSignature is null || (sameSignature < 0 && primaryClassSymbol is null)) continue;
-
-                                // What remains is a non-mockable class member, which the mock can only
-                                // intercept explicitly, or an explicit impl, which satisfies no slot but
-                                // its own. Either way this slot needs its own explicit impl.
-                                if (sameSignature >= 0)
-                                {
-                                    sharedMemberId = state.Methods[sameSignature.Value].MemberId;
-                                }
-                                else
-                                {
-                                    state.SeenFullMethods[fullKey] = state.Methods.Count;
-                                }
+                                if (!state.SeenExplicitImpls.Add($"{interfaceFqn}|{fullKey}")) continue;
+                                state.Methods.Add(Tag(CreateMethodModel(method, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, explicitInterfaceCanDelegate: false, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames), ownerTypeIndex));
+                                break;
                             }
-
-                            // The same interface can be reached through several additional interfaces.
-                            if (!state.SeenExplicitImpls.Add($"{interfaceFqn}|{fullKey}")) continue;
 
                             // Signature collision with different return type → explicit interface impl.
                             // Delegation is safe only if the public method's return type implements
-                            // the explicit impl's return type (e.g. IEnumerator<T> : IEnumerator), and
-                            // only if there is a public method to call, which accepts the type arguments.
+                            // the explicit impl's return type (e.g. IEnumerator<T> : IEnumerator).
                             var canDelegate = existing.ReturnType is not null
-                                && state.Methods[existing.Index].ExplicitInterfaceName is null
-                                && (state.Methods[existing.Index].ConstraintKey is ""
-                                    || state.Methods[existing.Index].ConstraintKey == GetConstraintKey(method))
                                 && CanDelegateReturnType(existing.ReturnType, method.ReturnType);
-                            var explicitModel = CreateMethodModel(method, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, explicitInterfaceCanDelegate: canDelegate, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames);
-                            if (canDelegate)
-                            {
-                                explicitModel = explicitModel with { TrimWarningSuppression = GetTrimWarningSuppression(state.Methods[existing.Index], explicitModel, compilation) };
-                            }
-                            if (sharedMemberId is { } memberId)
-                            {
-                                // Identical signatures are one member of the mock, whichever interface it
-                                // is set up, called or verified through.
-                                explicitModel = explicitModel with { MemberId = memberId };
-                                state.MemberIdCounter--;
-                            }
-                            state.Methods.Add(Tag(explicitModel, ownerTypeIndex));
+                            state.Methods.Add(Tag(CreateMethodModel(method, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, explicitInterfaceCanDelegate: canDelegate, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames), ownerTypeIndex));
                         }
                         else
                         {
                             var explicitName = RequiresExplicitImpl(primaryClassSymbol, method) ? interfaceFqn : null;
-                            var fullKey = GetFullMethodKey(method);
                             state.SeenMethods[key] = (state.Methods.Count, method.ReturnType);
-                            state.SeenFullMethods[fullKey] = state.Methods.Count;
-                            if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{fullKey}");
+                            state.SeenFullMethods.Add(GetFullMethodKey(method));
                             state.Methods.Add(Tag(CreateMethodModel(method, ref state.MemberIdCounter, explicitName, interfaceFqn, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames), ownerTypeIndex));
                         }
                         break;
@@ -394,15 +303,33 @@ internal static class MemberDiscovery
                             {
                                 // Check if return type differs (e.g. IFoo.Tag:string vs IBar.Tag:int)
                                 var existingProp = state.Properties[existingIndex.Value];
-                                if (existingProp.ReturnType != property.Type.GetFullyQualifiedNameWithNullability()
-                                    || existingProp.IsStaticAbstract
-                                    // Same signature, different setter kinds (`set` vs `init`) — one member
-                                    // cannot implement both slots, because each implementation has to match
-                                    // its slot's accessor kind (CS8854/CS8855, #6829).
-                                    || HasSetterKindCollision(existingProp, property, compilationAssembly)
-                                    || (primaryClassSymbol is not null && NeedsExplicitImplBesideClassMember(existingProp, property)))
+                                if (existingProp.ReturnType != property.Type.GetFullyQualifiedNameWithNullability())
                                 {
-                                    AddExplicitProperty(property, key, interfaceFqn, compilationAssembly, compilation, state, ownerTypeIndex);
+                                    // Signature collision with different return type → explicit interface impl
+                                    state.Properties.Add(Tag(CreatePropertyModel(property, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                                }
+                                else if (HasSetterKindCollision(existingProp, property, compilationAssembly))
+                                {
+                                    // Same signature, different setter kinds (`set` vs `init`) — one
+                                    // member cannot implement both slots, because each implementation
+                                    // has to match its slot's accessor kind (CS8854/CS8855, #6829).
+                                    // This slot gets its own explicit impl instead of being merged.
+                                    if (state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
+                                    {
+                                        state.Properties.Add(Tag(CreateExplicitSlotAlias(property, existingProp, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                                    }
+                                }
+                                else if (primaryClassSymbol is not null
+                                    && ((!existingProp.HasGetter && property.GetMethod is not null)
+                                        || (!existingProp.HasSetter && property.SetMethod is not null)))
+                                {
+                                    // Class-primary additional walk: the existing model may be an
+                                    // override of a base virtual, and an override can't add accessors
+                                    // the base lacks (CS0546) — satisfy the interface explicitly instead.
+                                    if (state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
+                                    {
+                                        state.Properties.Add(Tag(CreatePropertyModel(property, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                                    }
                                 }
                                 else if (primaryClassSymbol is null)
                                 {
@@ -418,16 +345,15 @@ internal static class MemberDiscovery
                                 // else: class-primary walk and the existing member already covers
                                 // every accessor the interface needs — plain dedup.
                             }
-                            else if (primaryClassSymbol is not null)
+                            else if (primaryClassSymbol is not null && state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
                             {
                                 // Blocked by a non-mockable class member — intercept via explicit impl.
-                                AddExplicitProperty(property, key, interfaceFqn, compilationAssembly, compilation, state, ownerTypeIndex);
+                                state.Properties.Add(Tag(CreatePropertyModel(property, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
                             }
                         }
                         else
                         {
                             var explicitName = RequiresExplicitImpl(primaryClassSymbol, property) ? interfaceFqn : null;
-                            if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}");
                             state.SeenProperties[key] = state.Properties.Count;
                             state.Properties.Add(Tag(CreatePropertyModel(property, ref state.MemberIdCounter, explicitName, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
                         }
@@ -436,16 +362,18 @@ internal static class MemberDiscovery
 
                     case IPropertySymbol indexer when indexer.IsIndexer:
                     {
-                        var key = GetIndexerKey(indexer);
+                        var paramTypes = string.Join(',', indexer.Parameters.Select(p => p.Type.GetFullyQualifiedName()));
+                        var key = $"I:[{paramTypes}]";
                         if (state.SeenProperties.TryGetValue(key, out var existingIndex))
                         {
                             if (existingIndex.HasValue
-                                && (state.Properties[existingIndex.Value].PropertyKey != GetIndexerSignatureKey(indexer)
-                                    || HasSetterKindCollision(state.Properties[existingIndex.Value], indexer, compilationAssembly)
-                                    || (primaryClassSymbol is not null && NeedsExplicitImplBesideClassMember(state.Properties[existingIndex.Value], indexer))))
+                                && HasSetterKindCollision(state.Properties[existingIndex.Value], indexer, compilationAssembly))
                             {
-                                // See the property case.
-                                AddExplicitProperty(indexer, key, interfaceFqn, compilationAssembly, compilation, state, ownerTypeIndex);
+                                // See the property case: clashing setter kinds can't share a member.
+                                if (state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
+                                {
+                                    state.Properties.Add(Tag(CreateExplicitSlotAlias(indexer, state.Properties[existingIndex.Value], interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                                }
                             }
                             else if (existingIndex.HasValue)
                             {
@@ -461,15 +389,14 @@ internal static class MemberDiscovery
                                         indexer.SetMethod?.IsInitOnly == true);
                                 }
                             }
-                            else if (primaryClassSymbol is not null)
+                            else if (primaryClassSymbol is not null && state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
                             {
-                                AddExplicitProperty(indexer, key, interfaceFqn, compilationAssembly, compilation, state, ownerTypeIndex);
+                                state.Properties.Add(Tag(CreateIndexerModel(indexer, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
                             }
                         }
                         else
                         {
                             var explicitName = RequiresExplicitImpl(primaryClassSymbol, indexer) ? interfaceFqn : null;
-                            if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}");
                             state.SeenProperties[key] = state.Properties.Count;
                             state.Properties.Add(Tag(CreateIndexerModel(indexer, ref state.MemberIdCounter, explicitName, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
                         }
@@ -538,8 +465,8 @@ internal static class MemberDiscovery
                 if (member is IMethodSymbol { IsSealed: true } sealedMethod)
                 {
                     var sealedKey = GetMethodKey(sealedMethod);
-                    MarkFullMethodSeen(sealedMethod, sealedKey);
                     seenMethods.TryAdd(sealedKey, NonMockableEntry);
+                    seenFullMethods.Add(GetFullMethodKey(sealedMethod));
                     continue;
                 }
                 if (member is IPropertySymbol { IsSealed: true } sealedProp)
@@ -560,7 +487,7 @@ internal static class MemberDiscovery
                     {
                         var key = GetMethodKey(method);
                         // Seed both seen sets so the interface loop doesn't re-add class members
-                        MarkFullMethodSeen(method, key);
+                        seenFullMethods.Add(GetFullMethodKey(method));
                         // ref / ref readonly returns can't be routed through the mock engine —
                         // treat them as non-mockable so the inherited impl flows through unchanged.
                         if (method.ReturnsByRef || method.ReturnsByRefReadonly)
@@ -572,7 +499,6 @@ internal static class MemberDiscovery
                         {
                             if (seenMethods.ContainsKey(key)) continue;
                             seenMethods[key] = (methods.Count, method.ReturnType);
-                            seenFullMethods[GetFullMethodKey(method)] = methods.Count;
                             methods.Add(CreateMethodModel(method, ref memberIdCounter, null, compilationAssembly: compilationAssembly, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames));
                         }
                         else
@@ -609,7 +535,8 @@ internal static class MemberDiscovery
 
                     case IPropertySymbol indexer when indexer.IsIndexer:
                     {
-                        var key = GetIndexerKey(indexer);
+                        var paramTypes = string.Join(',', indexer.Parameters.Select(p => p.Type.GetFullyQualifiedName()));
+                        var key = $"I:[{paramTypes}]";
                         if (indexer.IsAbstract || indexer.IsVirtual || indexer.IsOverride)
                         {
                             if (seenProperties.TryGetValue(key, out var existingIndex))
@@ -650,12 +577,6 @@ internal static class MemberDiscovery
             }
 
             current = current.BaseType;
-        }
-
-        void MarkFullMethodSeen(IMethodSymbol method, string key)
-        {
-            var hidden = seenMethods.TryGetValue(key, out var hiding) && hiding.Index >= 0;
-            seenFullMethods.TryAdd(GetFullMethodKey(method), hidden ? null : NonMockableEntry.Index);
         }
     }
 
@@ -816,10 +737,6 @@ internal static class MemberDiscovery
 
     private static MockMemberModel CreateMethodModel(IMethodSymbol method, ref int memberIdCounter, string? explicitInterfaceName, string? declaringInterfaceName = null, bool explicitInterfaceCanDelegate = false, IAssemblySymbol? compilationAssembly = null, Compilation compilation = null!, IReadOnlyCollection<string>? outerTypeParameterNames = null)
     {
-        var methodKey = GetMethodKey(method);
-        var fullMethodKey = GetFullMethodKey(method);
-        var constraintKey = GetConstraintKey(method);
-
         // Every type display below renders through the scope, so colliding method type
         // parameters come out renamed consistently in signatures, constraints and defaults.
         using var renames = MethodTypeParameterRenames.Enter(method, outerTypeParameterNames);
@@ -842,9 +759,6 @@ internal static class MemberDiscovery
         {
             Name = method.Name,
             MemberId = memberIdCounter++,
-            MethodKey = methodKey,
-            FullMethodKey = fullMethodKey,
-            ConstraintKey = constraintKey,
             ReturnType = returnType.GetFullyQualifiedNameWithNullability(),
             UnwrappedReturnType = unwrappedType,
             IsVoid = isVoid,
@@ -973,51 +887,23 @@ internal static class MemberDiscovery
             && existing.IsInitOnly != property.SetMethod!.IsInitOnly;
 
     /// <summary>
-    /// Class-primary mocks: whether a member already collected leaves this slot of an additional
-    /// interface unimplemented. An explicit impl satisfies no slot but its own, and an override can't add
-    /// accessors its base virtual lacks (CS0546).
+    /// Builds an explicit-interface model for a slot that cannot share the implicit member's
+    /// accessors. It keeps the shared member's ids, so both slots dispatch on one logical member
+    /// and a single setup or verification still covers whichever slot the caller goes through.
     /// </summary>
-    private static bool NeedsExplicitImplBesideClassMember(MockMemberModel existing, IPropertySymbol property)
-        => existing.ExplicitInterfaceName is not null
-            || (!existing.HasGetter && property.GetMethod is not null)
-            || (!existing.HasSetter && property.SetMethod is not null);
-
-    /// <summary>
-    /// Adds an explicit implementation of <paramref name="property"/>, unless the same interface was
-    /// already reached another way. It reuses the ids of a collected member with the same signature, so
-    /// both slots dispatch on one logical member and a single setup or verification covers whichever
-    /// slot the caller goes through.
-    /// </summary>
-    private static void AddExplicitProperty(IPropertySymbol property, string key, string interfaceFqn,
-        IAssemblySymbol? compilationAssembly, Compilation compilation, DiscoveryState state, int ownerTypeIndex)
+    private static MockMemberModel CreateExplicitSlotAlias(IPropertySymbol property, MockMemberModel shared,
+        string interfaceFqn, IAssemblySymbol? compilationAssembly, Compilation compilation)
     {
-        if (!state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}")) return;
-
         var unusedIds = 0;
         var model = property.IsIndexer
             ? CreateIndexerModel(property, ref unusedIds, interfaceFqn, interfaceFqn, compilationAssembly, compilation)
             : CreatePropertyModel(property, ref unusedIds, interfaceFqn, interfaceFqn, compilationAssembly, compilation);
 
-        state.Properties.Add(Tag(ShareIds(model, state), ownerTypeIndex));
-    }
-
-    /// <summary>
-    /// Gives the model the ids of the members with the same signature, or new ones where there are none.
-    /// The setter can come from another member than the getter, because slots declare different accessors.
-    /// </summary>
-    private static MockMemberModel ShareIds(MockMemberModel model, DiscoveryState state)
-    {
-        var sameSignature = state.Properties.Where(p => p.IsStaticAbstract == model.IsStaticAbstract
-            && p.PropertyKey == model.PropertyKey);
-        var shared = sameSignature.FirstOrDefault();
-
         return model with
         {
-            MemberId = shared?.MemberId ?? state.MemberIdCounter++,
-            SetterMemberId = model.HasSetter
-                ? sameSignature.FirstOrDefault(p => p.HasSetter)?.SetterMemberId ?? state.MemberIdCounter++
-                : 0,
-            IsSharedSlotAlias = shared is not null
+            MemberId = shared.MemberId,
+            SetterMemberId = shared.SetterMemberId,
+            IsSharedSlotAlias = true
         };
     }
 
@@ -1041,7 +927,6 @@ internal static class MemberDiscovery
         return new MockMemberModel
         {
             Name = property.Name,
-            PropertyKey = $"P:{property.Name}:{property.Type.GetFullyQualifiedNameWithNullability()}",
             MemberId = getterId,
             ReturnType = property.Type.GetFullyQualifiedNameWithNullability(),
             UnwrappedReturnType = property.Type.GetFullyQualifiedNameWithNullability(),
@@ -1166,8 +1051,6 @@ internal static class MemberDiscovery
         return new MockMemberModel
         {
             Name = "this",
-            PropertyKey = GetIndexerSignatureKey(indexer),
-            IndexerParamsKey = GetIndexerKey(indexer),
             MemberId = getterId,
             SetterMemberId = setterId,
             ReturnType = indexer.Type.GetFullyQualifiedNameWithNullability(),
@@ -1396,15 +1279,8 @@ internal static class MemberDiscovery
         return "default!";
     }
 
-    private static string GetIndexerKey(IPropertySymbol indexer)
-        => $"I:[{string.Join(',', indexer.Parameters.Select(p => p.Type.GetFullyQualifiedName()))}]";
-
-    private static string GetIndexerSignatureKey(IPropertySymbol indexer)
-        => $"{GetIndexerKey(indexer)}:{indexer.Type.GetFullyQualifiedName()}";
-
     private static string GetMethodKey(IMethodSymbol method)
     {
-        using var positionalNames = MethodTypeParameterRenames.EnterPositional(method);
         var paramTypes = string.Join(',', method.Parameters.Select(p =>
             p.Type.GetFullyQualifiedName() + (p.RefKind != RefKind.None ? "&" : "")));
         var typeParams = method.TypeParameters.Length > 0 ? $"`{method.TypeParameters.Length.ToString(CultureInfo.InvariantCulture)}" : "";
@@ -1412,42 +1288,13 @@ internal static class MemberDiscovery
     }
 
     /// <summary>
-    /// Full method key INCLUDING return type and constraints — used to distinguish interface methods
-    /// that share name+params but that one method cannot implement (e.g. IEnumerable&lt;T&gt;.GetEnumerator
-    /// vs IEnumerable.GetEnumerator). The second one needs explicit interface implementation.
-    /// A return type that names its type parameter differently (T Get&lt;T&gt;() vs U Get&lt;U&gt;())
-    /// also counts as different: such slots have their own setups.
+    /// Full method key INCLUDING return type — used to distinguish interface methods that share
+    /// name+params but differ in return type (e.g. IEnumerable&lt;T&gt;.GetEnumerator vs
+    /// IEnumerable.GetEnumerator). The second one needs explicit interface implementation.
     /// </summary>
     private static string GetFullMethodKey(IMethodSymbol method)
     {
-        return $"{GetMethodKey(method)}:{method.ReturnType.GetFullyQualifiedName()}{GetConstraintKey(method)}";
-    }
-
-    /// <summary>
-    /// The constraints C# compares to match an implementation to an interface method (CS0425): by type
-    /// parameter position, in any order, and without nullability, which only causes warnings.
-    /// </summary>
-    private static string GetConstraintKey(IMethodSymbol method)
-    {
-        using var positionalNames = MethodTypeParameterRenames.EnterPositional(method);
-        var key = new System.Text.StringBuilder();
-        foreach (var typeParameter in method.TypeParameters)
-        {
-            var constraints = typeParameter.ConstraintTypes
-                .Where(type => type.SpecialType != SpecialType.System_Object)
-                .Select(type => type.GetFullyQualifiedName())
-                .ToList();
-            if (typeParameter.HasReferenceTypeConstraint) constraints.Add("class");
-            if (typeParameter.HasUnmanagedTypeConstraint) constraints.Add("unmanaged");
-            else if (typeParameter.HasValueTypeConstraint) constraints.Add("struct");
-            if (typeParameter.HasConstructorConstraint) constraints.Add("new()");
-            if (typeParameter.AllowsRefStruct()) constraints.Add("allows ref struct");
-            if (constraints.Count == 0) continue;
-
-            constraints.Sort(System.StringComparer.Ordinal);
-            key.Append($" where {MethodTypeParameterRenames.GetName(typeParameter)}:{string.Join(",", constraints)}");
-        }
-        return key.ToString();
+        return $"{GetMethodKey(method)}:{method.ReturnType.GetFullyQualifiedName()}";
     }
 
     /// <summary>
@@ -1644,27 +1491,21 @@ internal static class MemberDiscovery
         var events = state.Events;
         var seenMethods = state.SeenMethods;
         var seenProperties = state.SeenProperties;
+        var seenEvents = state.SeenEvents;
         ref int memberIdCounter = ref state.MemberIdCounter;
 
         switch (member)
         {
             case IMethodSymbol method when method.MethodKind == MethodKind.Ordinary:
             {
-                var fullKey = GetFullMethodKey(method);
-                if (!state.SeenExplicitImpls.Add($"static|{interfaceFqn}|{fullKey}")) break;
+                var key = GetMethodKey(method);
+                if (seenMethods.ContainsKey(key)) break;
+                seenMethods[key] = (methods.Count, method.ReturnType);
 
-                var hasSurface = seenMethods.TryAdd(GetMethodKey(method), (methods.Count, method.ReturnType));
-                var shared = methods.FirstOrDefault(m => m.IsStaticAbstract && m.FullMethodKey == fullKey);
                 var model = CreateMethodModel(method, ref memberIdCounter, interfaceFqn, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames) with
                 {
-                    IsStaticAbstract = true,
-                    IsSharedSlotAlias = !hasSurface
+                    IsStaticAbstract = true
                 };
-                if (shared is not null)
-                {
-                    model = model with { MemberId = shared.MemberId };
-                    memberIdCounter--;
-                }
                 methods.Add(model);
                 break;
             }
@@ -1672,22 +1513,21 @@ internal static class MemberDiscovery
             case IPropertySymbol property when !property.IsIndexer:
             {
                 var key = $"P:{property.Name}";
-                if (!state.SeenExplicitImpls.Add($"static|{interfaceFqn}|{key}")) break;
+                if (seenProperties.ContainsKey(key)) break;
 
-                var hasSurface = seenProperties.TryAdd(key, properties.Count);
-                var unusedIds = 0;
-                var model = CreatePropertyModel(property, ref unusedIds, interfaceFqn, compilation: compilation) with
+                seenProperties[key] = properties.Count;
+                var model = CreatePropertyModel(property, ref memberIdCounter, interfaceFqn, compilation: compilation) with
                 {
                     IsStaticAbstract = true
                 };
-                properties.Add(ShareIds(model, state) with { IsSharedSlotAlias = !hasSurface });
+                properties.Add(model);
                 break;
             }
 
             case IEventSymbol evt:
             {
                 var key = $"E:{evt.Name}";
-                if (!state.SeenExplicitImpls.Add($"static|{interfaceFqn}|{key}")) break;
+                if (!seenEvents.Add(key)) break;
 
                 var model = CreateEventModel(evt, interfaceFqn, compilation: compilation) with
                 {
