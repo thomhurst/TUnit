@@ -478,6 +478,26 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("the qualifier of a base", "", "public class Box : Holder { }", "all")]
+    [Arguments("the qualifier of a base, with an import", "using Lib.Start;", "public class Box : Start { }", "all")]
+    [Arguments("another name", "", "public class New : Holder { }", "")]
+    [Arguments("another name, with an import", "using Lib.Start;", "public class New : Start { }", "")]
+    public async Task An_Added_Type_Can_Take_The_Name_That_Qualifies_A_Base(string scenario, string import, string added, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "public class Anchor { } public class Box { public abstract class Cfg : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<int> { public void Configure(int builder) { } } } " +
+                "namespace Lib.Start { public class Start { public class Cfg { } } } namespace Suite { public class Holder { public class Cfg { } } }",
+            ["Fixture.cs"] = "namespace Suite { public class Fixture : Box.Cfg { } }",
+            ["Code.cs"] = "namespace Suite { public class Existing { } }",
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Anchor).Assembly); [Test] public void Other() { } }"
+        };
+        var after = new Dictionary<string, string>(files) { ["Code.cs"] = "namespace Suite { " + import + " public class Existing { } " + added + " }" };
+        await Assert.That(Select(files, after)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
     public async Task An_Added_Type_Does_Not_Hide_A_Rebound_Base_Of_A_Type_With_That_Name_In_Another_Project()
     {
         const string existing = " public class Fixture : Hidden { } }";

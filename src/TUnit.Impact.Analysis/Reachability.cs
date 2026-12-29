@@ -1330,6 +1330,8 @@ internal sealed class Reachability
             foreach (var parent in (declaration as BaseTypeDeclarationSyntax)?.BaseList?.Types.Select(parent => parent.Type) ?? [])
             {
                 node.Parents.Add(TypeChanges.BaseName(parent));
+                // A new type can take the name of Outer in Outer.Base, which then names another base.
+                node.Parents.UnionWith(parent.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>().Select(name => name.Identifier.ValueText));
                 if (model.GetTypeInfo(parent, token).Type is { } bound)
                 {
                     node.Parents.Add(bound.MetadataName);

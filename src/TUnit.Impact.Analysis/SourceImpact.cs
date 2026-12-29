@@ -307,6 +307,8 @@ internal sealed class SourceImpact
     }
 
     private bool _changesBases;
+    // The files whose new types have a base from a changed using directive.
+    private readonly HashSet<FileChange> _newBases = [];
     private readonly HashSet<string> _addedTypes = new(StringComparer.Ordinal);
     private readonly HashSet<(string Type, string Base)> _addedBases = [];
     private HashSet<string>? _usersOfStaticState;
@@ -634,7 +636,7 @@ internal sealed class SourceImpact
         var (oldRoot, newRoot) = (CSharpSyntaxTree.ParseText(before ?? "").GetRoot(), CSharpSyntaxTree.ParseText(after ?? "").GetRoot());
         RecordInitialization(oldRoot, newRoot);
         RecordAdded(oldRoot, newRoot);
-        _changesBases |= TypeChanges.ChangesBases(oldRoot, newRoot);
+        RecordBases(TypeChanges.ChangesBases(oldRoot, newRoot));
 
         if (before == null && after == null)
         {
@@ -1248,6 +1250,24 @@ internal sealed class SourceImpact
         return true;
     }
 
+    /// <summary>
+    /// Records whether the edit, or the output that generators write for it, changes the bases of an existing type. The output of
+    /// a later project can still tell that after ResolveImports.
+    /// </summary>
+    internal void RecordBases(bool changed)
+    {
+        if (!changed || _changesBases)
+        {
+            return;
+        }
+
+        _changesBases = true;
+        foreach (var change in _newBases)
+        {
+            change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
+        }
+    }
+
     /// <summary>Marks the code that changed using directives bind differently. The file stays opaque when that is unknown.</summary>
     internal void ResolveImports(string file, SemanticModel model, CancellationToken token = default)
     {
@@ -1287,11 +1307,17 @@ internal sealed class SourceImpact
             // The arguments of a base call are in the base list too, but they only change what the constructor runs.
             // The base of a type that this file adds named nothing before. But when an existing type gains or loses a base, the types
             // nested in it or in a type derived from it can find other nested types, and nothing records that their bases changed.
-            if (node.FirstAncestorOrSelf<BaseTypeSyntax>()?.Type.Contains(node) == true &&
-                (_changesBases || !changes.AddedTypes.Contains(TypeChanges.Key(type))))
+            if (node.FirstAncestorOrSelf<BaseTypeSyntax>()?.Type.Contains(node) == true)
             {
-                // The base type reads the same, but nothing here tells what it named before.
-                change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
+                if (_changesBases || !changes.AddedTypes.Contains(TypeChanges.Key(type)))
+                {
+                    // The base type reads the same, but nothing here tells what it named before.
+                    change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
+                }
+                else
+                {
+                    _newBases.Add(change);
+                }
             }
 
             var key = TypeChanges.Key(type);

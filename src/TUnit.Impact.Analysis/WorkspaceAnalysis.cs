@@ -520,8 +520,9 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         // Run even without candidates: a generator can stop writing a file, which only the merge base then has.
         if (before?.GetProject(project.Id) is not { } old)
         {
-            // Nothing to compare with: an initializer of the output may have dropped a registration.
+            // Nothing to compare with: an initializer of the output may have dropped a registration, or a type a base.
             source.Touched.MayHaveDropped |= candidates.Count > 0;
+            source.RecordBases(candidates.Count > 0);
             return candidates;
         }
 
@@ -585,6 +586,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                     // New output can declare a constructor of a partial type that existed already.
                     source.RecordInitialization(earlierRoot, currentRoot);
+                    source.RecordBases(TypeChanges.ChangesBases(earlierRoot, currentRoot));
                     source.CompareGenerated(tree.FilePath, earlier, tree, token);
                 }
             }
@@ -599,7 +601,9 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
             foreach (var (_, tree) in removed)
             {
-                source.RecordInitialization(tree.GetRoot(token), CSharpSyntaxTree.ParseText("").GetRoot(token));
+                var gone = CSharpSyntaxTree.ParseText("").GetRoot(token);
+                source.RecordInitialization(tree.GetRoot(token), gone);
+                source.RecordBases(TypeChanges.ChangesBases(tree.GetRoot(token), gone));
             }
 
             if (removed.Length > 0 && await GetOldCompilationAsync() is { } compilation)
@@ -631,6 +635,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         {
             Console.Error.WriteLine($"Cannot run the source generators of {project.Name} on the merge base. Counting their output as changed. {error.Message}");
             source.Touched.MayHaveDropped |= candidates.Count > 0;
+            source.RecordBases(candidates.Count > 0);
             return candidates;
         }
     }
