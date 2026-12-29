@@ -172,9 +172,7 @@ public class AotConverterScanTests
             [InheritsTests] public class OpenTests<T> : Base<T>;
             public class NotInheritedTests : Base<NotInherited>;
             """;
-        var library = CSharpCompilation.Create("InheritedLibrary",
-            [CSharpSyntaxTree.ParseText(librarySource, new CSharpParseOptions(LanguageVersion.Preview))], ReferencesHelper.References,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        var library = CreateLibrary(librarySource);
         MetadataReference reference = library.ToMetadataReference();
         if (useMetadataReference)
         {
@@ -191,6 +189,68 @@ public class AotConverterScanTests
         await Assert.That(generated).DoesNotContain(" int.Parse(");
         await Assert.That(generated).DoesNotContain("NotInherited");
     }
+
+    [Test]
+    [Arguments("Outer<T>.Inner")]
+    [Arguments("Outer<T>.Middle.Deep")]
+    [Arguments("Outer<T>.Inner?")]
+    [Arguments("Outer<T>.Inner[][]")]
+    [Arguments("(Outer<T>.Inner, int)")]
+    [Arguments("Box<Outer<T>.Inner>")]
+    [Arguments("Outer<T>.WithOperators")]
+    public async Task DoesNotNameOpenTypeParametersOfInheritedTests(string parameterType)
+    {
+        const string library = """
+            using TUnit.Core;
+            public abstract class Base<TValue>
+            {
+                [Test, Arguments("42")]
+                public void Scalar(TValue value) { }
+            }
+            """;
+        var source = $$"""
+            using System;
+            using TUnit.Core;
+            public class Outer<T>
+            {
+                public readonly struct Inner : IParsable<Inner>
+                {
+                    public static Inner Parse(string s, IFormatProvider? provider) => default;
+                    public static bool TryParse(string? s, IFormatProvider? provider, out Inner result) { result = default; return true; }
+                }
+                public class Middle
+                {
+                    public readonly struct Deep : IParsable<Deep>
+                    {
+                        public static Deep Parse(string s, IFormatProvider? provider) => default;
+                        public static bool TryParse(string? s, IFormatProvider? provider, out Deep result) { result = default; return true; }
+                    }
+                }
+                public readonly struct WithOperators
+                {
+                    public static implicit operator WithOperators(string value) => default;
+                    public static explicit operator int(WithOperators value) => 0;
+                }
+            }
+            public readonly struct Box<T> : IParsable<Box<T>>
+            {
+                public static Box<T> Parse(string s, IFormatProvider? provider) => default;
+                public static bool TryParse(string? s, IFormatProvider? provider, out Box<T> result) { result = default; return true; }
+            }
+            [InheritsTests] public class Open<T> : Base<{{parameterType}}>;
+            [InheritsTests] public class Closed : Base<Outer<int>.Inner>;
+            """;
+
+        var generated = await GenerateTypeConverters(source, CreateLibrary(library).ToMetadataReference());
+
+        await Assert.That(generated).DoesNotContain("<T>");
+        await Assert.That(generated).Contains("global::Outer<int>.Inner converted = global::Outer<int>.Inner.Parse(");
+    }
+
+    private static CSharpCompilation CreateLibrary(string source)
+        => CSharpCompilation.Create("InheritedLibrary",
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview))], ReferencesHelper.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 #endif
 
     [Test]

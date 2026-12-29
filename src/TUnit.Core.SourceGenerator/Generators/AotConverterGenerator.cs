@@ -386,7 +386,7 @@ public class AotConverterGenerator : IIncrementalGenerator
             // DateTime is the exception: IConvertible parses it with the current culture, Parse here is invariant.
             // nint and nuint are not IConvertible, so they need Parse too.
             if (namedType.SpecialType is SpecialType.None or SpecialType.System_DateTime or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
-                && !TypeContainsGenericTypeParameters(namedType)
+                && !CodeGenerationHelpers.ContainsTypeParameter(namedType)
                 && namedType.IsParsableFromString() && IsAccessibleType(namedType, compilation)
                 && !((CSharpCompilation)compilation).ClassifyConversion(compilation.GetSpecialType(SpecialType.System_String), namedType).Exists
                 && FindPublicParse(namedType) is { } takesFormatProvider)
@@ -556,7 +556,7 @@ public class AotConverterGenerator : IIncrementalGenerator
             return null;
         }
 
-        if (TypeContainsGenericTypeParameters(sourceType) || TypeContainsGenericTypeParameters(targetType))
+        if (CodeGenerationHelpers.ContainsTypeParameter(sourceType) || CodeGenerationHelpers.ContainsTypeParameter(targetType))
         {
             return null;
         }
@@ -615,37 +615,6 @@ public class AotConverterGenerator : IIncrementalGenerator
 
             var args = attribute.ConstructorArguments;
             return args.Length >= 2 && args[1].Value is true;
-        }
-
-        return false;
-    }
-
-    private static bool TypeContainsGenericTypeParameters(ITypeSymbol type)
-    {
-        if (type.TypeKind == TypeKind.TypeParameter)
-        {
-            return true;
-        }
-
-        if (type is INamedTypeSymbol namedTypeSymbol)
-        {
-            foreach (var typeArgument in namedTypeSymbol.TypeArguments)
-            {
-                if (TypeContainsGenericTypeParameters(typeArgument))
-                {
-                    return true;
-                }
-            }
-        }
-
-        if (type is IArrayTypeSymbol arrayTypeSymbol)
-        {
-            return TypeContainsGenericTypeParameters(arrayTypeSymbol.ElementType);
-        }
-
-        if (type is IPointerTypeSymbol pointerTypeSymbol)
-        {
-            return TypeContainsGenericTypeParameters(pointerTypeSymbol.PointedAtType);
         }
 
         return false;

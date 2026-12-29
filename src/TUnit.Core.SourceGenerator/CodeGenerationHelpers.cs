@@ -61,6 +61,11 @@ internal static class CodeGenerationHelpers
             return ContainsTypeParameter(arrayType.ElementType);
         }
 
+        if (type is IPointerTypeSymbol pointerType)
+        {
+            return ContainsTypeParameter(pointerType.PointedAtType);
+        }
+
         if (type is INamedTypeSymbol { IsGenericType: true } namedType)
         {
             return namedType.TypeArguments.Any(ContainsTypeParameter)
