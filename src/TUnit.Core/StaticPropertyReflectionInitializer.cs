@@ -133,14 +133,14 @@ public static class StaticPropertyReflectionInitializer
     {
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
-            PropertyInfo[] properties;
+            IEnumerable<PropertyInfo> properties;
             try
             {
                 if (assembly.IsDynamic || !ShouldScanAssembly(assembly)) continue;
                 properties = assembly.GetExportedTypes()
                     .Where(t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false })
                     .SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
-                    .Where(p => p.CanWrite && GetFirstDataSourceAttribute(p) != null).ToArray();
+                    .Where(static p => p.CanWrite).ToArray();
             }
             catch (Exception ex)
             {
@@ -149,7 +149,22 @@ public static class StaticPropertyReflectionInitializer
                 continue;
             }
 
-            foreach (var property in properties) yield return property;
+            foreach (var property in properties)
+            {
+                bool hasDataSource;
+                try
+                {
+                    hasDataSource = GetFirstDataSourceAttribute(property) != null;
+                }
+                catch (Exception ex)
+                {
+                    // A throwing attribute constructor must not hide the other properties.
+                    onScanFailed(assembly, ex);
+                    continue;
+                }
+
+                if (hasDataSource) yield return property;
+            }
         }
     }
 

@@ -62,14 +62,14 @@ public class InjectedFixtureStaticPropertyTests
     public sealed class NestedFixture
     {
         private static string? _shared;
-        private static int _assignments;
-        public static int Assignments => _assignments;
+        private static readonly SessionCounter _assignments = new();
+        public static int Assignments => _assignments.Value;
 
         [DirectValueSource("fixture")]
         public static string? Shared
         {
             get => _shared;
-            set { _shared = value; Interlocked.Increment(ref _assignments); }
+            set { _shared = value; _assignments.Increment(); }
         }
     }
 
@@ -81,14 +81,14 @@ public class InjectedFixtureStaticPropertyTests
     public sealed class ArgumentFixture : IArgumentFixture
     {
         private static string? _shared;
-        private static int _assignments;
-        public static int Assignments => _assignments;
+        private static readonly SessionCounter _assignments = new();
+        public static int Assignments => _assignments.Value;
 
         [DirectValueSource("fixture")]
         public static string? Shared
         {
             get => _shared;
-            set { _shared = value; Interlocked.Increment(ref _assignments); }
+            set { _shared = value; _assignments.Increment(); }
         }
 
         public string? Value => Shared;
@@ -97,14 +97,14 @@ public class InjectedFixtureStaticPropertyTests
     public sealed class GenericFixture<T>
     {
         private static string? _shared;
-        private static int _assignments;
-        public static int Assignments => _assignments;
+        private static readonly SessionCounter _assignments = new();
+        public static int Assignments => _assignments.Value;
 
         [Arguments("generic")]
         public static string? Shared
         {
             get => _shared;
-            set { _shared = value; Interlocked.Increment(ref _assignments); }
+            set { _shared = value; _assignments.Increment(); }
         }
 
         public string? Value => Shared;

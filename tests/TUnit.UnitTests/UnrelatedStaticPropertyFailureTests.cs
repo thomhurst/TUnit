@@ -14,14 +14,14 @@ public class UnrelatedStaticPropertyFailureTests
 
     public sealed class ThrowingSourceAttribute : Attribute, IDataSourceAttribute
     {
-        private static int _calls;
-        public static int Calls => _calls;
+        private static readonly SessionCounter _calls = new();
+        public static int Calls => _calls.Value;
         public bool SkipIfEmpty { get; set; }
         public bool DeferEnumeration { get; set; }
 
         public IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata metadata)
         {
-            Interlocked.Increment(ref _calls);
+            _calls.Increment();
             throw new InvalidOperationException("This source always fails.");
         }
     }
@@ -34,4 +34,28 @@ public class UnusedFailingFixture
 
     [DirectValueSource("healthy")]
     public static string? Healthy { get; set; }
+}
+
+public class UnusedHelperStaticPropertyTests
+{
+    [Test]
+    public async Task A_Throwing_Attribute_Does_Not_Hide_The_Statics_Of_Other_Unused_Classes()
+        => await Assert.That(UnusedHelper.Value).IsEqualTo("ready");
+}
+
+public class UnusedHelper
+{
+    [Arguments("ready")]
+    public static string? Value { get; set; }
+}
+
+public class UnusedClassWithThrowingAttribute
+{
+    [ThrowsWhenCreated]
+    public static string? Value { get; set; }
+}
+
+public sealed class ThrowsWhenCreatedAttribute : Attribute
+{
+    public ThrowsWhenCreatedAttribute() => throw new NotSupportedException();
 }

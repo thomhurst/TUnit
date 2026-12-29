@@ -999,7 +999,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("#if NET8_0_OR_GREATER");
             sb.AppendLine($"                ref var typedInstance = ref global::System.Runtime.CompilerServices.Unsafe.Unbox<{classTypeName}>(instance);");
         }
-        else
+        else if (!prop.IsStatic)
         {
             sb.AppendLine($"                var typedInstance = ({classTypeName})instance;");
         }

@@ -617,13 +617,14 @@ internal sealed class PropertyInjector
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "PropertyType is properly preserved through source generation")]
     private async Task<object?> ResolvePropertyDataAsync(PropertyInitializationContext context, CancellationToken cancellationToken = default)
     {
-        var (value, isUnsharedInstance) = await ReadPropertyDataAsync(context, cancellationToken);
-        if (value == null)
+        // Keep the data source's enumerator open until the value is prepared, because it can own resources of the value.
+        await using var data = await ReadPropertyDataAsync(context, cancellationToken);
+        if (data.Value is not { } value)
         {
             return null;
         }
 
-        context.Events.StaticPropertyResolved?.Invoke(context.Instance, value, isUnsharedInstance);
+        context.Events.StaticPropertyResolved?.Invoke(context.Instance, value, data.IsUnsharedInstance);
         // EnsureInitializedAsync handles property injection and initialization.
         // ObjectInitializer is phase-aware: during Discovery phase, only IAsyncDiscoveryInitializer
         // objects are initialized; regular IAsyncInitializer objects are deferred to Execution phase.
@@ -635,12 +636,20 @@ internal sealed class PropertyInjector
             cancellationToken);
     }
 
+    /// <summary>The first value of a property's data source. Disposing it ends the enumeration of the source.</summary>
+    public readonly struct PropertyData(object? value, bool isUnsharedInstance, IAsyncDisposable? enumerator) : IAsyncDisposable
+    {
+        public object? Value => value;
+        public bool IsUnsharedInstance => isUnsharedInstance;
+        public ValueTask DisposeAsync() => enumerator?.DisposeAsync() ?? default;
+    }
+
     /// <summary>
     /// Prepares a property's data source and reads its first value, without preparing the value itself.
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Property data resolution handles both modes")]
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "PropertyType is properly preserved through source generation")]
-    public async Task<(object? Value, bool IsUnsharedInstance)> ReadPropertyDataAsync(PropertyInitializationContext context, CancellationToken cancellationToken)
+    public async Task<PropertyData> ReadPropertyDataAsync(PropertyInitializationContext context, CancellationToken cancellationToken)
     {
         var dataSource = await GetInitializedDataSourceAsync(context, cancellationToken);
         if (dataSource == null)
@@ -650,24 +659,32 @@ internal sealed class PropertyInjector
 
         var dataGeneratorMetadata = CreateDataGeneratorMetadata(context, dataSource);
 
-        var dataRows = dataSource.GetDataRowsAsync(dataGeneratorMetadata);
-
-        await foreach (var factory in dataRows)
+        var rows = dataSource.GetDataRowsAsync(dataGeneratorMetadata).GetAsyncEnumerator();
+        var keepOpen = false;
+        try
         {
-            var args = await factory();
-            var value = TupleValueResolver.ResolveTupleValue(context.PropertyType, args);
-
-            // Resolve any Func<T> wrappers
-            value = await PropertyValueProcessor.ResolveTestDataValueAsync(typeof(object), value);
-
-            if (value != null)
+            while (await rows.MoveNextAsync())
             {
+                var args = await rows.Current();
+                var value = TupleValueResolver.ResolveTupleValue(context.PropertyType, args);
+
+                // Resolve any Func<T> wrappers
+                value = await PropertyValueProcessor.ResolveTestDataValueAsync(typeof(object), value);
+
+                if (value != null)
+                {
 #if NET
-                TraceScopeRegistry.RegisterFromDataSource(dataSource, args);
+                    TraceScopeRegistry.RegisterFromDataSource(dataSource, args);
 #endif
-                return (value, args is [var created] && ReferenceEquals(created, value) &&
-                    dataSource is ITraceScopeProvider source && source.GetSharedTypes().FirstOrDefault() == SharedType.None);
+                    keepOpen = true;
+                    return new(value, args is [var created] && ReferenceEquals(created, value) &&
+                        dataSource is ITraceScopeProvider source && source.GetSharedTypes().FirstOrDefault() == SharedType.None, rows);
+                }
             }
+        }
+        finally
+        {
+            if (!keepOpen) await rows.DisposeAsync();
         }
 
         return default;

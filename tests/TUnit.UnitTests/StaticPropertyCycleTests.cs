@@ -25,10 +25,10 @@ public class StaticPropertyCycleTests
 
     public sealed class StaticFixture
     {
-        private static int _created;
-        public static int Created => _created;
+        private static readonly SessionCounter _created = new();
+        public static int Created => _created.Value;
 
-        public StaticFixture() => Interlocked.Increment(ref _created);
+        public StaticFixture() => _created.Increment();
 
         [ClassDataSource<Shared>(Shared = SharedType.PerTestSession)]
         public required Shared Back { get; init; }

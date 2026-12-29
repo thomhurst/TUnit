@@ -3,19 +3,19 @@ namespace TUnit.UnitTests;
 public abstract class InheritedStaticPropertyBase
 {
     private static string? _shared;
-    private static int _assignments;
+    private static readonly SessionCounter _assignments = new();
 
     [Arguments("base")]
     public static string? Shared
     {
         get => _shared;
-        set { _shared = value; Interlocked.Increment(ref _assignments); }
+        set { _shared = value; _assignments.Increment(); }
     }
 
     protected static async Task AssertInitialized()
     {
         await Assert.That(Shared).IsEqualTo("base");
-        await Assert.That(_assignments).IsEqualTo(1);
+        await Assert.That(_assignments.Value).IsEqualTo(1);
     }
 }
 
@@ -36,19 +36,19 @@ public class SiblingInheritedStaticPropertyTests : InheritedStaticPropertyBase
 public abstract class InheritedGenericStaticPropertyBase<T>
 {
     private static InheritedStaticFixture<T>? _shared;
-    private static int _assignments;
+    private static readonly SessionCounter _assignments = new();
 
     [ClassDataSource]
     public static InheritedStaticFixture<T>? Shared
     {
         get => _shared;
-        set { _shared = value; Interlocked.Increment(ref _assignments); }
+        set { _shared = value; _assignments.Increment(); }
     }
 
     protected static async Task AssertInitialized()
     {
         await Assert.That(Shared).IsNotNull();
-        await Assert.That(_assignments).IsEqualTo(1);
+        await Assert.That(_assignments.Value).IsEqualTo(1);
     }
 }
 

@@ -90,14 +90,14 @@ public class SessionStaticFixtureTests
     public sealed class DiscoveredFixture<T> : ISessionFixture, IAsyncDiscoveryInitializer
     {
         private static string? _dependency;
-        private static int _assignments;
-        public static int Assignments => _assignments;
+        private static readonly SessionCounter _assignments = new();
+        public static int Assignments => _assignments.Value;
 
         [Arguments("discovered")]
         public static string? Dependency
         {
             get => _dependency;
-            set { _dependency = value; Interlocked.Increment(ref _assignments); }
+            set { _dependency = value; _assignments.Increment(); }
         }
 
         public string? StaticSeenDuringInitialization { get; private set; }
@@ -130,13 +130,13 @@ public class DynamicTestStaticPropertyTests
     public class Added<T>
     {
         private static string? _shared;
-        private static int _assignments;
+        private static readonly SessionCounter _assignments = new();
 
         [Arguments("value")]
         public static string? Shared
         {
             get => _shared;
-            set { _shared = value; Interlocked.Increment(ref _assignments); }
+            set { _shared = value; _assignments.Increment(); }
         }
 
         [ClassDataSource<Resource>]
@@ -145,7 +145,7 @@ public class DynamicTestStaticPropertyTests
         public async Task Uses_Its_Statics()
         {
             await Assert.That(Shared).IsEqualTo("value");
-            await Assert.That(_assignments).IsEqualTo(1);
+            await Assert.That(_assignments.Value).IsEqualTo(1);
             await Assert.That(Fixture!.IsInitialized).IsTrue();
             await Assert.That(Fixture.IsDisposed).IsFalse();
         }
@@ -234,10 +234,10 @@ public class InstanceDataSourceStaticPropertyTests
 
     public sealed class Rows : IAsyncInitializer
     {
-        private static int _created;
-        public static int Created => _created;
+        private static readonly SessionCounter _created = new();
+        public static int Created => _created.Value;
 
-        public Rows() => Interlocked.Increment(ref _created);
+        public Rows() => _created.Increment();
 
         public string State { get; private set; } = "resolved";
 

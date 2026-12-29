@@ -32,6 +32,8 @@ internal sealed class StaticPropertyHandler
     // Finished requests of the current phase.
     private readonly ConcurrentDictionary<(Type DeclaringType, string Name), object?> _values = new();
     private readonly ConcurrentQueue<StaticPropertyMetadata> _borrowed = new();
+    // Failures at the start of execution that no test has seen yet.
+    private readonly ConcurrentDictionary<StaticPropertyMetadata, Exception> _unreported = new();
     private object[] _trackedValues = [];
     // Until tests execute, values are resolved but IAsyncInitializer is not called, as for other fixtures.
     private volatile bool _executing;
@@ -93,9 +95,11 @@ internal sealed class StaticPropertyHandler
                 TestSessionContext.StaticInitializationContext.Value = _context;
                 HashSet<object>? discoveryLeases = null;
                 ObjectGraphDiscoverer.StaticPropertyGraph? discoveryGraph = null;
+                // As for an instance property, the source's enumerator stays open until the value is prepared.
+                PropertyInjector.PropertyData data = default;
                 try
                 {
-                    var value = first ? await ResolveAsync(handler, property, cancellationToken).ConfigureAwait(false) : null;
+                    var value = first ? await ResolveAsync(handler, property, row => data = row, cancellationToken).ConfigureAwait(false) : null;
                     if (value is not null)
                     {
                         var graph = new ObjectGraphDiscoverer.StaticPropertyGraph { Boxes = new() };
@@ -366,6 +370,10 @@ internal sealed class StaticPropertyHandler
                         _uninitializedLevels = initializationLevels;
                     }
 
+                    var enumeration = data;
+                    data = default;
+                    await enumeration.DisposeAsync().ConfigureAwait(false);
+
                     if (handler._executing && _uninitializedLevels is { } levels)
                     {
                         _uninitializedLevels = null;
@@ -386,6 +394,9 @@ internal sealed class StaticPropertyHandler
                 }
                 finally
                 {
+                    // Only still open after a failure, which is already recorded.
+                    try { await data.DisposeAsync().ConfigureAwait(false); }
+                    catch { }
                     if (discoveryLeases is { Count: > 0 }) _trackedObjects.AddRange(discoveryLeases);
                     TestSessionContext.StaticInitializationContext.Value = previous;
                 }
@@ -396,14 +407,23 @@ internal sealed class StaticPropertyHandler
             }
         }
 
-        [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "The property type is preserved by the injection plan, and only structs are created, which need no constructor.")]
-        private async Task<object?> ResolveAsync(StaticPropertyHandler handler, StaticPropertyMetadata property, CancellationToken cancellationToken)
+        [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "The property type is preserved by the injection plan.")]
+        private async Task<object?> ResolveAsync(StaticPropertyHandler handler, StaticPropertyMetadata property,
+            Action<PropertyInjector.PropertyData> opened, CancellationToken cancellationToken)
         {
             // Generated initializers cover the properties that no injection plan contains.
             var context = PropertyInjector.CreateStaticContext(property.DeclaringType, property.PropertyName, handler._sessionObjectBag, _context!.Events);
-            var source = context == null
-                ? await property.InitializerAsync().ConfigureAwait(false)
-                : (await handler._propertyInjector.Value.ReadPropertyDataAsync(context, cancellationToken).ConfigureAwait(false)).Value;
+            object? source;
+            if (context == null)
+            {
+                source = await property.InitializerAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                var data = await handler._propertyInjector.Value.ReadPropertyDataAsync(context, cancellationToken).ConfigureAwait(false);
+                opened(data);
+                source = data.Value;
+            }
             // A row can hold a task for the value.
             if (source is Task task && context?.PropertyType.IsInstanceOfType(task) == false)
             {
@@ -417,8 +437,7 @@ internal sealed class StaticPropertyHandler
             var value = CastHelper.CastIfNeeded(context.PropertyType, source);
             if (value == null) return null;
             if (!ReferenceEquals(value, source)) Track(value);
-            // A generated setter unboxes the instance of a struct, even though a static property does not use it.
-            context.PropertySetter(property.DeclaringType.IsValueType ? Activator.CreateInstance(property.DeclaringType)! : null!, value);
+            context.PropertySetter(null!, value);
             Volatile.Write(ref _value, value);
             return value;
 
@@ -589,7 +608,7 @@ internal sealed class StaticPropertyHandler
         {
             // The tests that borrowed the value report the failure. Others must still run.
             try { await GetValueAsync(property, cancellationToken).ConfigureAwait(false); }
-            catch { }
+            catch (Exception ex) { _unreported.TryAdd(property, ex); }
         }
     }
 
@@ -632,6 +651,8 @@ internal sealed class StaticPropertyHandler
         // A dependency of another static property is initialized with that property.
         if (!_executing && TestSessionContext.StaticInitializationContext.Value == null) _borrowed.Enqueue(property);
         if (!_executing) return GetValueAsync(property, cancellationToken);
+        // The first test gets the original error. The entry wraps it for the others.
+        if (!_unreported.IsEmpty && _unreported.TryRemove(property, out var error)) return new(Task.FromException<object?>(error));
         // The token of a test ends only its own wait. It must not cancel the session's fixture.
         return new(GetValueAsync(property, _executionToken).AsTask().WaitAsync(cancellationToken));
     }

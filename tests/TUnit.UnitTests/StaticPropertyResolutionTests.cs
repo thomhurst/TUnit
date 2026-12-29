@@ -51,21 +51,21 @@ public class StaticPropertyResolutionTests : StaticPropertyResolutionBase
 
 public sealed class StaticScopeSourceAttribute : DependencyInjectionDataSourceAttribute<StaticPropertyResolutionTests.Scope>
 {
-    private static int _scopeCount;
-    private static int _serviceCount;
+    private static readonly SessionCounter _scopeCount = new();
+    private static readonly SessionCounter _serviceCount = new();
 
-    public static int ScopeCount => _scopeCount;
-    public static int ServiceCount => _serviceCount;
+    public static int ScopeCount => _scopeCount.Value;
+    public static int ServiceCount => _serviceCount.Value;
 
     public override StaticPropertyResolutionTests.Scope CreateScope(DataGeneratorMetadata metadata)
     {
-        Interlocked.Increment(ref _scopeCount);
+        _scopeCount.Increment();
         return new();
     }
 
     public override object Create(StaticPropertyResolutionTests.Scope scope, Type type)
     {
-        Interlocked.Increment(ref _serviceCount);
+        _serviceCount.Increment();
         return new StaticPropertyResolutionTests.Service(scope);
     }
 }

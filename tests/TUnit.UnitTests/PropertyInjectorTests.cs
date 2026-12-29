@@ -168,6 +168,30 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    public async Task Legacy_Static_Metadata_Skips_A_Hiding_Property_Of_Another_Type()
+    {
+        var metadata = new PropertyInjectionMetadata
+        {
+            ContainingType = typeof(HidesStatic), PropertyName = nameof(DeclaresStatic.Shared), PropertyType = typeof(Version),
+            CreateDataSource = () => throw new NotSupportedException(),
+            SetProperty = (_, _) => throw new NotSupportedException()
+        };
+
+        await Assert.That(metadata.StaticDeclaringType).IsEqualTo(typeof(DeclaresStatic));
+        await Assert.That(metadata.GetterDeclaringType).IsEqualTo(typeof(DeclaresStatic));
+    }
+
+    private class DeclaresStatic
+    {
+        public static Version? Shared { get; set; }
+    }
+
+    private sealed class HidesStatic : DeclaresStatic
+    {
+        public new string? Shared { get; set; }
+    }
+
+    [Test]
     public async Task Legacy_Setter_Override_Keeps_The_Inherited_Initializer()
     {
         var fixture = new SetterOverride();

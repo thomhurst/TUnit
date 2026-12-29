@@ -46,14 +46,14 @@ public class DirectStaticDataSourceTests
 
     public sealed class DirectSourceAttribute : Attribute, IDataSourceAttribute
     {
-        private static int _resolutionCount;
-        public static int ResolutionCount => _resolutionCount;
+        private static readonly SessionCounter _resolutionCount = new();
+        public static int ResolutionCount => _resolutionCount.Value;
         public bool SkipIfEmpty { get; set; }
         public bool DeferEnumeration { get; set; }
 
         public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata metadata)
         {
-            Interlocked.Increment(ref _resolutionCount);
+            _resolutionCount.Increment();
             yield return () => Task.FromResult<object?[]?>(["direct"]);
             await Task.CompletedTask;
         }

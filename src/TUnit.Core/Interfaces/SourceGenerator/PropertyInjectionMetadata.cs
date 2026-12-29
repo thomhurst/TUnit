@@ -55,14 +55,23 @@ public sealed class PropertyInjectionMetadata
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "ContainingType is annotated to preserve properties.")]
     private Type? FindStaticDeclaringType()
     {
-        // Legacy registrations can name a derived type instead of the annotated declaration.
+        return FindDeclaration() is { } property && (property.GetMethod ?? property.SetMethod)!.IsStatic ? property.DeclaringType : null;
+    }
+
+    // Legacy registrations can name a derived type instead of the annotated declaration. Match the property
+    // type first, because the derived type can hide the declaration with a property of another type.
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "ContainingType is annotated to preserve properties.")]
+    private PropertyInfo? FindDeclaration()
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
         for (var type = ContainingType; type != null; type = type.BaseType)
         {
-            if (type.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
-                    BindingFlags.Static | BindingFlags.DeclaredOnly) is { } property)
-            {
-                return (property.GetMethod ?? property.SetMethod)!.IsStatic ? type : null;
-            }
+            if (type.GetProperty(PropertyName, flags, null, PropertyType, Type.EmptyTypes, null) is { } property) return property;
+        }
+
+        for (var type = ContainingType; type != null; type = type.BaseType)
+        {
+            if (type.GetProperty(PropertyName, flags) is { } property) return property;
         }
 
         return null;
@@ -126,14 +135,7 @@ public sealed class PropertyInjectionMetadata
             return ReferenceEquals(cached, s_notReadableSentinel) ? null : cached;
         }
 
-        // Legacy registrations can name a derived type instead of the annotated declaration.
-        PropertyInfo? property = null;
-        for (var type = ContainingType; type != null && property == null; type = type.BaseType)
-        {
-            property = type.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
-                BindingFlags.Static | BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null);
-        }
-        property ??= ContainingType.GetProperty(PropertyName);
+        var property = FindDeclaration();
         // A setter-only override inherits the getter from its virtual slot. A new
         // write-only property has its own slot and must not read the hidden property.
         if (property is { CanRead: false, SetMethod.IsVirtual: true } &&

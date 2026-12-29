@@ -8,13 +8,15 @@ namespace TUnit.UnitTests;
 
 /// <summary>
 /// The session owns the value of a static property. Tests and fixtures only borrow it. Each test uses its own
-/// session and its own fixture types, whose properties have no generated initializer.
+/// session and its own fixture types, whose properties have no generated initializer. A test resets the static
+/// state of its types first, because a server-mode host can run it again in the same process.
 /// </summary>
 public class StaticPropertySessionOwnershipTests
 {
     [Test]
     public async Task Borrowers_Share_One_Scope_Until_The_Session_Ends()
     {
+        ScopeSourceAttribute.Reset();
         var session = new Session();
         for (var i = 0; i < 3; i++) await session.InjectAsync(new ScopedStatic<int>());
 
@@ -63,6 +65,7 @@ public class StaticPropertySessionOwnershipTests
     [Test]
     public async Task Cancelling_The_First_Borrower_Does_Not_Cancel_The_Session_Value()
     {
+        Slow.Reset();
         var session = new Session();
         await session.StartAsync();
         using var cancellation = new CancellationTokenSource();
@@ -108,6 +111,7 @@ public class StaticPropertySessionOwnershipTests
     [Test]
     public async Task Entries_That_Need_Each_Other_Do_Not_Deadlock_When_Requested_In_Opposite_Order()
     {
+        BothRunningSourceAttribute.Reset();
         var session = new Session();
         // Neither source returns before both are running, so each entry finds the other one busy.
         await Task.WhenAll(session.InjectAsync(new Left()), session.InjectAsync(new Right()));
@@ -115,6 +119,49 @@ public class StaticPropertySessionOwnershipTests
         await Assert.That(Left.Right).IsNotNull();
         await Assert.That(Right.Left).IsNotNull();
         await Assert.That(BothRunningSourceAttribute.Calls).IsEqualTo(2);
+        await session.EndAsync();
+    }
+
+    [Test]
+    public async Task The_First_Borrower_Gets_The_Original_Initialization_Error()
+    {
+        var session = new Session();
+        await session.InjectAsync(new FailsToInitialize());
+        await session.StartAsync();
+
+        var first = await Assert.That(() => session.InjectAsync(new FailsToInitialize())).Throws<InvalidOperationException>();
+        var second = await Assert.That(() => session.InjectAsync(new FailsToInitialize())).Throws<InvalidOperationException>();
+
+        // Property injection adds the outer exception.
+        await Assert.That(first!.InnerException).IsTypeOf<NotSupportedException>();
+        await Assert.That(second!.InnerException).IsTypeOf<InvalidOperationException>();
+        await Assert.That(second.InnerException!.InnerException).IsTypeOf<NotSupportedException>();
+        await session.EndAsync();
+    }
+
+    [Test]
+    public async Task A_Source_Stays_Open_Until_Its_Value_Is_Prepared()
+    {
+        var session = new Session();
+        var holder = new UsesSourceResource();
+        await session.InjectAsync(holder);
+
+        foreach (var value in new[] { holder.Instance!, UsesSourceResource.Shared! })
+        {
+            await Assert.That(value.WasOpenDuringDiscovery).IsTrue();
+            await Assert.That(value.Resource.IsOpen).IsFalse();
+        }
+
+        await session.EndAsync();
+    }
+
+    [Test]
+    public async Task A_Struct_Is_Not_Constructed_To_Set_Its_Static_Property()
+    {
+        var session = new Session();
+        await session.InjectAsync(new ThrowingStruct(1));
+
+        await Assert.That(ThrowingStruct.Shared).IsEqualTo("value");
         await session.EndAsync();
     }
 
@@ -166,6 +213,7 @@ public class StaticPropertySessionOwnershipTests
     {
         private static int _scopes;
         public int Scopes => _scopes;
+        public static void Reset() => _scopes = 0;
 
         public override Scope CreateScope(DataGeneratorMetadata metadata)
         {
@@ -210,8 +258,14 @@ public class StaticPropertySessionOwnershipTests
 
     internal sealed class Slow
     {
-        public static readonly TaskCompletionSource<bool> Created = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public static readonly TaskCompletionSource<bool> Finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public static TaskCompletionSource<bool> Created { get; private set; } = null!;
+        public static TaskCompletionSource<bool> Finish { get; private set; } = null!;
+
+        public static void Reset()
+        {
+            Created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
 
         [NewInstance<SlowFixture>]
         public static SlowFixture? Fixture { get; set; }
@@ -267,9 +321,16 @@ public class StaticPropertySessionOwnershipTests
 
     internal sealed class BothRunningSourceAttribute : Attribute, IDataSourceAttribute
     {
-        private static readonly TaskCompletionSource<bool> s_bothRunning = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private static TaskCompletionSource<bool> s_bothRunning = null!;
         private static int _calls;
         public static int Calls => _calls;
+
+        public static void Reset()
+        {
+            s_bothRunning = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _calls = 0;
+        }
+
         public bool SkipIfEmpty { get; set; }
         public bool DeferEnumeration { get; set; }
 
@@ -293,5 +354,73 @@ public class StaticPropertySessionOwnershipTests
             yield return () => Task.FromResult<object?[]?>([new T()]);
             await Task.CompletedTask;
         }
+    }
+
+    internal sealed class FailsToInitialize
+    {
+        [NewInstance<FailingFixture>]
+        public static FailingFixture? Fixture { get; set; }
+    }
+
+    internal sealed class FailingFixture : IAsyncInitializer
+    {
+        public Task InitializeAsync() => throw new NotSupportedException();
+    }
+
+    internal sealed class UsesSourceResource
+    {
+        [OpenResourceSource]
+        public static NeedsOpenResource? Shared { get; set; }
+
+        [OpenResourceSource]
+        public NeedsOpenResource? Instance { get; set; }
+    }
+
+    internal sealed class Resource
+    {
+        public bool IsOpen { get; set; } = true;
+    }
+
+    internal sealed class NeedsOpenResource(Resource resource) : IAsyncDiscoveryInitializer
+    {
+        public Resource Resource => resource;
+        public bool WasOpenDuringDiscovery { get; private set; }
+
+        public Task InitializeAsync()
+        {
+            WasOpenDuringDiscovery = resource.IsOpen;
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class OpenResourceSourceAttribute : Attribute, IDataSourceAttribute
+    {
+        public bool SkipIfEmpty { get; set; }
+        public bool DeferEnumeration { get; set; }
+
+        public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata metadata)
+        {
+            var resource = new Resource();
+            try
+            {
+                yield return () => Task.FromResult<object?[]?>([new NeedsOpenResource(resource)]);
+                await Task.CompletedTask;
+            }
+            finally
+            {
+                resource.IsOpen = false;
+            }
+        }
+    }
+
+    internal readonly struct ThrowingStruct
+    {
+        public ThrowingStruct() => throw new NotSupportedException();
+        public ThrowingStruct(int value) => Value = value;
+
+        public int Value { get; }
+
+        [Arguments("value")]
+        public static string? Shared { get; set; }
     }
 }
