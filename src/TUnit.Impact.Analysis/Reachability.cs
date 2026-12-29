@@ -126,9 +126,9 @@ internal sealed class Reachability
 
     /// <summary>Startup members run in every test host that loads the assembly: global hooks and module initializers.</summary>
     internal sealed record Part(Dictionary<string, Member> Members, Dictionary<string, Type> Types,
-        HashSet<string> Startup, HashSet<string> ModelConfigurations)
+        HashSet<string> Startup, HashSet<string> ModelConfigurations, HashSet<string> ModelConfigurationBases)
     {
-        internal Part() : this([], [], [], []) { }
+        internal Part() : this([], [], [], [], []) { }
 
         internal Member Member(string key)
         {
@@ -159,7 +159,7 @@ internal sealed class Reachability
 
     private readonly Part _all = new();
     private readonly Dictionary<string, HashSet<string>> _startup = new(StringComparer.OrdinalIgnoreCase);
-    // The model configurations of every indexed assembly, also of those without any.
+    // The model configurations of every indexed assembly and their base types, also of those without any.
     private readonly Dictionary<string, HashSet<string>> _modelConfigurations = new(StringComparer.OrdinalIgnoreCase);
     private Graph? _graph;
 
@@ -251,6 +251,7 @@ internal sealed class Reachability
         }
 
         configurations.UnionWith(part.ModelConfigurations);
+        configurations.UnionWith(part.ModelConfigurationBases);
         if (!_startup.TryGetValue(assembly, out var startup))
         {
             _startup.Add(assembly, startup = []);
@@ -432,7 +433,7 @@ internal sealed class Reachability
 
             // An assembly without an index can get its configurations from anywhere. A base type of a library has no index.
             IEnumerable<string> ModelConfigurations(Member member) =>
-                (member.ConfiguresModel || member.ConfiguresModelFrom?.All(modelConfigurations.ContainsKey) == false ? source.ModelConfigurations
+                (member.ConfiguresModel || member.ConfiguresModelFrom?.All(modelConfigurations.ContainsKey) == false ? modelConfigurations.Values.SelectMany(types => types)
                     : member.ConfiguresModelFrom?.SelectMany(assembly => modelConfigurations[assembly]) ?? []).Where(source.Types.ContainsKey);
 
             foreach (var (key, type) in source.Types)
@@ -1496,13 +1497,13 @@ internal sealed class Reachability
             {
                 part.ModelConfigurations.Add(key);
                 // Base types from a compiled reference have no other link, and Entity Framework runs their code too. A base class can
-                // supply Configure without the interface.
+                // supply Configure without the interface, so a type that derives from it is not always a configuration.
                 for (var current = type.BaseType; current != null; current = current.BaseType)
                 {
-                    part.ModelConfigurations.Add(TypeKey(current));
+                    part.ModelConfigurationBases.Add(TypeKey(current));
                 }
 
-                part.ModelConfigurations.UnionWith(type.AllInterfaces.Where(ConfiguresEntity).Select(TypeKey));
+                part.ModelConfigurationBases.UnionWith(type.AllInterfaces.Where(ConfiguresEntity).Select(TypeKey));
             }
 
             static bool ConfiguresEntity(INamedTypeSymbol type) =>

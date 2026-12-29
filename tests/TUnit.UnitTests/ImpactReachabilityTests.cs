@@ -2656,6 +2656,17 @@ public class ImpactReachabilityTests
         await Assert.That(await Selected(projects, "Shared", shared.Replace("_ = 1;", ""))).IsEqualTo("OrdersTests.Builds");
     }
 
+    [Test]
+    public async Task A_Base_Without_The_Interface_Is_No_Configuration()
+    {
+        // Orders has a configuration that inherits Root, but no other type that lists Root configures an entity.
+        const string helper = " public abstract class Root<T> { public void Configure(T builder) { } } public class Helper";
+        var orders = OrdersProject.Replace(": IEntityTypeConfiguration<Order> { public void Configure(Order builder) { _ = 1; } }",
+            ": Root<Order>, IEntityTypeConfiguration<Order> { }") + helper;
+        ModelProject[] projects = [new("Orders", orders + " { }"), new("Catalog", CatalogProject)];
+        await Assert.That(await Selected(projects, "Orders", orders + " : Root<Order> { }")).IsEqualTo("");
+    }
+
     private sealed record ModelProject(string Name, string Code, params string[] References)
     {
         internal string Assembly { get; init; } = Name;
