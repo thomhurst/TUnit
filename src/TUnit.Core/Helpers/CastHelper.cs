@@ -46,7 +46,7 @@ public static class CastHelper
     /// <c>MyEnum[]</c> parameter (issue #6678). Without it the whole array would be forced into a single
     /// element and fail to cast. The <typeparamref name="T"/> check runs first so a <c>params object[]</c>
     /// parameter still receives an <c>int[]</c> argument as one element, matching C#.
-    /// AOT-safe: allocates via <c>new T[]</c> and converts through <see cref="Cast{T}"/>.
+    /// AOT-safe: allocates via <c>new T[]</c> and converts each element without unwrapping nested collections.
     /// </remarks>
     public static T[] ToTrailingArray<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(object value)
     {
@@ -68,7 +68,7 @@ public static class CastHelper
             var result = new T[source.Length];
             for (var i = 0; i < result.Length; i++)
             {
-                result[i] = Cast<T>(source.GetValue(lowerBound + i))!;
+                result[i] = (T)CastArrayElement(typeof(T), source.GetValue(lowerBound + i))!;
             }
 
             return result;
@@ -144,6 +144,45 @@ public static class CastHelper
     /// </summary>
     [UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.")]
     public static object? Cast([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.Interfaces | DynamicallyAccessedMemberTypes.PublicMethods)] Type type, object? value)
+        => Cast(type, value, unwrapEnumerables: true);
+
+    /// <summary>
+    /// Converts one element of an array argument. Nested collections are not unwrapped:
+    /// a <c>List&lt;int&gt;</c> is not an <c>int</c>, so conversion fails instead of keeping the first item.
+    /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.")]
+    internal static object? CastArrayElement(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor
+            | DynamicallyAccessedMemberTypes.Interfaces
+            | DynamicallyAccessedMemberTypes.PublicMethods)] Type elementType,
+        object? value)
+    {
+        var converted = Cast(elementType, value, unwrapEnumerables: false);
+        if (IsConvertedArrayElement(converted, elementType))
+        {
+            return converted;
+        }
+
+        throw new InvalidCastException(
+            $"Cannot convert array element of type '{value?.GetType().FullName ?? "null"}' to '{elementType.FullName}'.");
+    }
+
+    private static bool IsConvertedArrayElement(object? converted, Type elementType)
+    {
+        if (converted is null)
+        {
+            return !elementType.IsValueType || Nullable.GetUnderlyingType(elementType) is not null;
+        }
+
+        var targetType = Nullable.GetUnderlyingType(elementType) ?? elementType;
+        return converted.GetType().IsAssignableTo(targetType) || converted.GetType().IsAssignableTo(elementType);
+    }
+
+    [UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.")]
+    private static object? Cast(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.Interfaces | DynamicallyAccessedMemberTypes.PublicMethods)] Type type,
+        object? value,
+        bool unwrapEnumerables)
     {
         if (value is TupleArgument retained)
         {
@@ -175,7 +214,7 @@ public static class CastHelper
         }
 
         // Layer 1: AOT-safe conversions (no reflection)
-        if (TryAotSafeConversion(targetType, sourceType, value, out var result))
+        if (TryAotSafeConversion(targetType, sourceType, value, unwrapEnumerables, out var result))
         {
             return result;
         }
@@ -211,7 +250,7 @@ public static class CastHelper
         return value;
     }
 
-    private static bool TryAotSafeConversion(Type targetType, Type sourceType, object value, out object? result)
+    private static bool TryAotSafeConversion(Type targetType, Type sourceType, object value, bool unwrapEnumerables, out object? result)
     {
         // Try AOT converter registry first
         if (AotConverterRegistry.TryConvert(sourceType, targetType, value, out result))
@@ -269,8 +308,10 @@ public static class CastHelper
             }
         }
 
-        // Unwrap single-element enumerables (but not strings or arrays)
-        if (value is not string && !sourceType.IsArray && value is IEnumerable enumerable && !typeof(IEnumerable).IsAssignableFrom(targetType))
+        // Unwrap the first item of a non-string, non-array enumerable when converting a whole
+        // argument to a non-enumerable target. Array elements skip this: a nested collection is
+        // not a scalar, and taking only the first item would drop the rest of the data (#8268).
+        if (unwrapEnumerables && value is not string && !sourceType.IsArray && value is IEnumerable enumerable && !typeof(IEnumerable).IsAssignableFrom(targetType))
         {
             object? firstElement = null;
             foreach (var item in enumerable)
@@ -281,7 +322,7 @@ public static class CastHelper
             if (firstElement != null)
             {
                 // Recursively try to cast the first element
-                return TryAotSafeConversion(targetType, firstElement.GetType(), firstElement, out result);
+                return TryAotSafeConversion(targetType, firstElement.GetType(), firstElement, unwrapEnumerables, out result);
             }
         }
 
@@ -548,23 +589,16 @@ public static class CastHelper
                 return true;
             }
 
-            // Convert each element through Cast, as ToTrailingArray and generated row binders do,
-            // so registered element converters apply in both discovery modes.
-            try
+            // Convert each element without unwrapping nested collections, as ToTrailingArray and
+            // generated row binders do, so registered element converters apply in both discovery modes.
+            var lowerBound = sourceArray.GetLowerBound(0);
+            var targetArray = Array.CreateInstance(targetElementType, sourceArray.Length);
+            for (var i = 0; i < sourceArray.Length; i++)
             {
-                var lowerBound = sourceArray.GetLowerBound(0);
-                var targetArray = Array.CreateInstance(targetElementType, sourceArray.Length);
-                for (var i = 0; i < sourceArray.Length; i++)
-                {
-                    targetArray.SetValue(Cast(targetElementType, sourceArray.GetValue(lowerBound + i)), i);
-                }
-                result = targetArray;
-                return true;
+                targetArray.SetValue(CastArrayElement(targetElementType, sourceArray.GetValue(lowerBound + i)), i);
             }
-            catch
-            {
-                // Array conversion failed
-            }
+            result = targetArray;
+            return true;
         }
 
         result = null;
