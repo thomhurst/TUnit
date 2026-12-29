@@ -457,14 +457,10 @@ internal static class TUnit_TestProject_Bugs__7782_CustomClassDataSourceRowSetti
             {DisplayName = "class row from a custom source",}, static a => (a.DisplayName, a.Skip, a.Categories)),
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7782.CustomClassDataSourceRowSettings>[]
         {
-            __builder.CreateTask(
-                methodName: "Run",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7782.CustomClassDataSourceRowSettings.Run",
-                lineNumber: 215,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Run", "TUnit.TestProject.Bugs._7782.CustomClassDataSourceRowSettings.Run", 215, 0, 0, Columns_Scrubbed),
         };
     }
 }

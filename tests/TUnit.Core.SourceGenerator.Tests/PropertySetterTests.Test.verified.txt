@@ -179,14 +179,10 @@ internal static class TUnit_TestProject_PropertySetterTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.PropertySetterTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Test",
-                fullyQualifiedName: "TUnit.TestProject.PropertySetterTests.Test",
-                lineNumber: 69,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Test", "TUnit.TestProject.PropertySetterTests.Test", 69, 0, 0, Columns_Scrubbed),
         };
     }
 }

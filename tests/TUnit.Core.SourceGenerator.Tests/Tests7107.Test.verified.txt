@@ -2296,14 +2296,10 @@ internal static class TUnit_TestProject_Bugs__7107_ConstraintViolationNeighbourT
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7107.ConstraintViolationNeighbourTests>[]
         {
-            __builder.CreateVoid(
-                methodName: "StillDiscovered",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7107.ConstraintViolationNeighbourTests.StillDiscovered",
-                lineNumber: 188,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("StillDiscovered", "TUnit.TestProject.Bugs._7107.ConstraintViolationNeighbourTests.StillDiscovered", 188, 0, 0, Columns_Scrubbed),
         };
     }
 }
