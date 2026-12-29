@@ -81,7 +81,8 @@ public class Issue8284Tests : SnapshotTestBase
         await Assert.That(impl).Contains("HandleCallWithReturn<string>(4, \"Name\"");
 
         // The other members keep out of the ids of the referenced setups and of each other.
-        var overload = Regex.Match(impl, """Get\(int id\)\s*\{[^}]*?HandleCallWithReturn<int>\((?<id>\d+)""").Groups["id"].Value;
+        var overload = Regex.Match(impl, """Get\(int id\)\s*\{[^}]*?HandleCallWithReturn<int, int>\((?<id>\d+)""").Groups["id"].Value;
+        await Assert.That(overload).IsNotEmpty().Because(impl);
         await Assert.That(new[] { "3", "4", ids[0], overload }.Distinct().Count()).IsEqualTo(4).Because(impl);
     }
 

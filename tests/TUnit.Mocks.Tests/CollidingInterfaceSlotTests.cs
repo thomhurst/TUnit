@@ -563,6 +563,24 @@ public class CollidingInterfaceSlotTests
     [Test]
     [Arguments(MockBehavior.Loose)]
     [Arguments(MockBehavior.Strict)]
+    public async Task Additional_Interface_With_Indexers_Of_Different_Types(MockBehavior behavior)
+    {
+        var assigned = 0;
+        var mock = Mock.Of<ISlotRoot, ISlotReadText>(behavior);
+        mock.Item(1).Returns("one");
+        mock.SetItem(1, 5).Callback(() => assigned++);
+
+        ((ISlotNumberWriter)mock.Object)[1] = 5;
+
+        await Assert.That(assigned).IsEqualTo(1);
+        await Assert.That(((ISlotTextReader)mock.Object)[1]).IsEqualTo("one");
+        mock.SetItem(1, 5).WasCalled(Times.Once);
+        mock.Item(1).WasCalled(Times.Once);
+    }
+
+    [Test]
+    [Arguments(MockBehavior.Loose)]
+    [Arguments(MockBehavior.Strict)]
     public async Task Accessor_Added_By_An_Additional_Interface(MockBehavior behavior)
     {
         var assigned = 0;

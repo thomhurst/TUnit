@@ -192,7 +192,8 @@ internal static class SecondarySurfaceFactory
         var properties = ImmutableArray.CreateBuilder<MockMemberModel>();
         foreach (var p in standalone.Properties)
         {
-            if (p.IsStaticAbstract || p.ExplicitInterfaceName is not null) continue;
+            // An explicit indexer with ids of its own has setups (see MockMembersBuilder.SurfaceProperties).
+            if (p.IsStaticAbstract || p.IsSharedSlotAlias || (p.ExplicitInterfaceName is not null && !p.IsIndexer)) continue;
             var surface = p.WithAccessorsOfAliases(standalone.Properties);
             // The primary's surface covers an identical member, unless this one adds an accessor.
             if (context.PrimaryProperties.TryGetValue(p.PropertyKey, out var covering)
