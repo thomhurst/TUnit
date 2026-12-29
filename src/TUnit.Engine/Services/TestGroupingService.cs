@@ -287,8 +287,8 @@ internal sealed class TestGroupingService : ITestGroupingService
     /// <see cref="NotInParallelConstraint.Order"/> any of them asked for.
     /// </summary>
     /// <remarks>
-    /// The usual case is zero or one constraint, which allocates nothing: the single
-    /// constraint's own key list is handed straight on.
+    /// The usual case is zero or one constraint whose keys are already distinct, which
+    /// allocates nothing: the single constraint's own key list is handed straight on.
     /// </remarks>
     private static NotInParallelRequirement MergeNotInParallel(IReadOnlyList<IParallelConstraint> constraints)
     {
@@ -319,7 +319,10 @@ internal sealed class TestGroupingService : ITestGroupingService
             if (first is not null)
             {
                 // A second constraint: stop sharing the first one's list and start a union.
-                merged = [.. first.NotInParallelConstraintKeys];
+                // The first one's keys go through the same gate as the rest, because a
+                // constraint may name the same key twice.
+                merged = new List<string>(first.NotInParallelConstraintKeys.Count + keys.Count);
+                AddDistinctKeys(merged, first.NotInParallelConstraintKeys);
                 first = null;
             }
 
@@ -329,14 +332,7 @@ internal sealed class TestGroupingService : ITestGroupingService
                 continue;
             }
 
-            var union = merged!;
-            for (var k = 0; k < keys.Count; k++)
-            {
-                if (!union.Contains(keys[k], StringComparer.Ordinal))
-                {
-                    union.Add(keys[k]);
-                }
-            }
+            AddDistinctKeys(merged!, keys);
         }
 
         if (first is null && merged is null)
@@ -348,9 +344,54 @@ internal sealed class TestGroupingService : ITestGroupingService
         {
             Declared = true,
             Exclusive = exclusive,
-            Keys = first is not null ? first.NotInParallelConstraintKeys : merged!,
+            Keys = first is not null ? DistinctKeys(first.NotInParallelConstraintKeys) : merged!,
             Order = order
         };
+    }
+
+    /// <summary>
+    /// Appends the keys of <paramref name="keys"/> that <paramref name="union"/> does not
+    /// already hold, keeping the order they were first seen in.
+    /// </summary>
+    private static void AddDistinctKeys(List<string> union, IReadOnlyList<string> keys)
+    {
+        for (var i = 0; i < keys.Count; i++)
+        {
+            if (!union.Contains(keys[i], StringComparer.Ordinal))
+            {
+                union.Add(keys[i]);
+            }
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="keys"/> without repeats. Nothing upstream removes a key a test named
+    /// twice — <see cref="NotInParallelConstraint"/> copies the keys and rejects nulls, but
+    /// keeps a repeat — and the scheduler must be given each key once: it reports the key a
+    /// test waits for and indexes the waiter by key.
+    /// </summary>
+    /// <remarks>
+    /// The list itself is returned when it holds no repeat, which is the usual case, so a
+    /// single constraint still allocates nothing.
+    /// </remarks>
+    private static IReadOnlyList<string> DistinctKeys(IReadOnlyList<string> keys)
+    {
+        for (var i = 1; i < keys.Count; i++)
+        {
+            for (var j = 0; j < i; j++)
+            {
+                if (!string.Equals(keys[i], keys[j], StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var distinct = new List<string>(keys.Count - 1);
+                AddDistinctKeys(distinct, keys);
+                return distinct;
+            }
+        }
+
+        return keys;
     }
 
     private static void ProcessNotInParallelConstraint(
@@ -440,7 +481,7 @@ internal sealed class TestGroupingService : ITestGroupingService
         // the test asked for as well are kept beside it — the gate is session-wide, so
         // they still exclude keyed tests outside this group.
         var keys = new List<string>(notInParallel.Keys.Count + 1) { ConstraintReport.ParallelGroupKey(parallelGroup.Group) };
-        keys.AddRange(notInParallel.Keys);
+        AddDistinctKeys(keys, notInParallel.Keys);
         group.Keyed.Add((test, className, keys, testPriority));
     }
 }

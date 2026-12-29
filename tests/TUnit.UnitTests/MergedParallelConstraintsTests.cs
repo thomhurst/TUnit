@@ -60,6 +60,130 @@ public class MergedParallelConstraintsTests
         await Assert.That(grouped.KeyedNotInParallel[0].ConstraintKeys).IsEquivalentTo(["A", "B", "C"]);
     }
 
+    // Nothing on the way here drops a key a user named twice: NotInParallelConstraint copies
+    // the keys and null-checks them, and [NotInParallel] hands its array straight on. The
+    // scheduler must still be given each key once — it reports the key the test waits for,
+    // and indexes the waiter by key.
+    [Test]
+    public async Task ASingleConstraintNamingAKeyTwice_TakesTheKeyOnce()
+    {
+        var test = CreateTest("repeated", NotInParallel("A", "A"));
+
+        var grouped = await Group(test);
+
+        var keys = grouped.KeyedNotInParallel[0].ConstraintKeys;
+        await Assert.That(keys.Count).IsEqualTo(1);
+        await Assert.That(keys).IsEquivalentTo(["A"]);
+    }
+
+    [Test]
+    public async Task ARepeatedKeyInTheFirstConstraint_IsNotCarriedIntoTheUnion()
+    {
+        var test = CreateTest("repeated-then-merged", NotInParallel("A", "A"), NotInParallel("B"));
+
+        var grouped = await Group(test);
+
+        var keys = grouped.KeyedNotInParallel[0].ConstraintKeys;
+        await Assert.That(keys.Count).IsEqualTo(2);
+        await Assert.That(keys).IsEquivalentTo(["A", "B"]);
+    }
+
+    [Test]
+    public async Task OverlappingConstraints_TakeEachSharedKeyOnce()
+    {
+        var test = CreateTest("overlapping", NotInParallel("A", "B"), NotInParallel("B", "A", "C"));
+
+        var grouped = await Group(test);
+
+        var keys = grouped.KeyedNotInParallel[0].ConstraintKeys;
+        await Assert.That(keys.Count).IsEqualTo(3);
+        await Assert.That(keys).IsEquivalentTo(["A", "B", "C"]);
+    }
+
+    // Outside a [ParallelGroup] a keyless constraint drops the keys altogether: the test runs
+    // alone. The repeat must not reach the keyed list by that route either.
+    [Test]
+    public async Task ARepeatedKeyBesideAKeylessConstraint_StillRunsTheTestAlone()
+    {
+        var test = CreateTest("repeated-and-keyless", NotInParallel("A", "A"), NotInParallel());
+
+        var grouped = await Group(test);
+
+        await Assert.That(grouped.NotInParallel).IsEquivalentTo([test]);
+        await Assert.That(grouped.KeyedNotInParallel).IsEmpty();
+    }
+
+    // Inside one the keys are kept beside the group's synthetic key, so this is where a
+    // repeat reaches the gate.
+    [Test]
+    public async Task InAParallelGroup_ARepeatedKeyBesideAKeylessConstraint_IsTakenOnce()
+    {
+        var test = CreateTest("grouped-repeated", new ParallelGroupConstraint("G", 0), NotInParallel("A", "A"), NotInParallel());
+
+        var grouped = await Group(test);
+
+        var keys = grouped.ConstrainedParallelGroups["G"].KeyedTests[0].ConstraintKeys;
+        await Assert.That(keys.Count).IsEqualTo(2);
+        await Assert.That(keys).IsEquivalentTo([ConstraintReport.ParallelGroupKey("G"), "A"]);
+    }
+
+    [Test]
+    public async Task InAParallelGroup_ARepeatedKeyWithAKeyedConstraint_IsTakenOnce()
+    {
+        var test = CreateTest("grouped-repeated-keyed", new ParallelGroupConstraint("G", 0), NotInParallel("A", "A"), NotInParallel("B"));
+
+        var grouped = await Group(test);
+
+        var keys = grouped.ConstrainedParallelGroups["G"].KeyedTests[0].ConstraintKeys;
+        await Assert.That(keys.Count).IsEqualTo(2);
+        await Assert.That(keys).IsEquivalentTo(["A", "B"]);
+    }
+
+    // The parallelism limiter reads the constraints again to rank a test waiting for
+    // admission. It has to reach the same Order the grouped rank was built from, or a test
+    // queues for a slot in one order and for its keys in another.
+    [Test]
+    public async Task ForAdmission_TakesTheEarliestOrderOfEveryConstraint()
+    {
+        var test = CreateTest("admission", NotInParallel("A", order: 20), NotInParallel("B", order: 3));
+
+        await Assert.That(TestPriority.ForAdmission(test).Order).IsEqualTo(3);
+    }
+
+    // An Order above the default is still the test's own Order, so the default must not be
+    // folded in as if it were another constraint's.
+    [Test]
+    public async Task ForAdmission_KeepsAnOrderAboveTheDefault()
+    {
+        var test = CreateTest("late-admission", NotInParallel("A", order: int.MaxValue));
+
+        await Assert.That(TestPriority.ForAdmission(test).Order).IsEqualTo(int.MaxValue);
+    }
+
+    [Test]
+    public async Task ForAdmission_WithoutAConstraint_IsTheDefaultOrder()
+    {
+        var test = CreateTest("unconstrained-admission");
+
+        await Assert.That(TestPriority.ForAdmission(test).Order).IsEqualTo(NotInParallelConstraint.DefaultOrder);
+    }
+
+    // Admission has to rank a merged test the same way round as grouping does, so pin both
+    // orderings against each other rather than only the grouped rank.
+    [Test]
+    public async Task ForAdmission_RanksAMergedTestTheWayGroupingDoes()
+    {
+        var late = CreateTest("late-order", NotInParallel("K", order: 20));
+        var early = CreateTest("early-order", NotInParallel("K", order: 20), NotInParallel("K", order: 1));
+
+        var admission = TestPriority.ForAdmission(early).CompareTo(TestPriority.ForAdmission(late));
+        await Assert.That(admission).IsLessThan(0);
+
+        var grouped = await Group(late, early);
+        var ranks = grouped.KeyedNotInParallel.ToDictionary(t => t.Test.TestId, t => t.Priority);
+        await Assert.That(ranks["early-order"]).IsLessThan(ranks["late-order"]);
+    }
+
     // A keyless [NotInParallel] means "not in parallel with anything", which is not a key at
     // all. It must win whichever side of a keyed constraint it was added on: the test runs
     // alone under the global exclusion lock, which also keeps out holders of its keys.
