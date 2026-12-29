@@ -70,7 +70,7 @@ internal static class PropertyInjectionPlanBuilder
     [RequiresUnreferencedCode("Reflection mode requires runtime property discovery")]
     public static PropertyInjectionPlan BuildReflectionPlan(Type type)
     {
-        var propertyDataSourcePairs = new List<(PropertyInfo property, IDataSourceAttribute dataSource)>();
+        var propertyDataSourcePairs = new List<ReflectedInjection>();
         var processedProperties = new HashSet<string>();
 
         // Walk up the inheritance chain to find all properties with data source attributes
@@ -82,18 +82,20 @@ internal static class PropertyInjectionPlanBuilder
 
             foreach (var property in properties)
             {
-                // Skip if we've already processed a property with this name (overridden in derived class)
-                if (!processedProperties.Add(property.Name))
+                // Skip if a derived class already supplies a data source for this name
+                if (processedProperties.Contains(property.Name))
                 {
                     continue;
                 }
 
-                // Check for data source attributes, including inherited attributes
+                // Reflection does not return a base property's attributes for its override. As in source-generated
+                // mode, an override or hiding property without its own data source leaves the annotated one in place.
                 foreach (var attr in property.GetCustomAttributes(inherit: true))
                 {
                     if (attr is IDataSourceAttribute dataSourceAttr)
                     {
-                        propertyDataSourcePairs.Add((property, dataSourceAttr));
+                        processedProperties.Add(property.Name);
+                        propertyDataSourcePairs.Add(new(property, PropertyInjectionMetadata.FindReadableDeclaration(property), CreateFactory(property, dataSourceAttr)));
                         break; // Only one data source per property
                     }
                 }
@@ -107,6 +109,11 @@ internal static class PropertyInjectionPlanBuilder
             ReflectionProperties = propertyDataSourcePairs.ToArray(),
             HasProperties = propertyDataSourcePairs.Count > 0
         };
+
+        // Use the attribute constructed during planning once. A source may keep a
+        // disposable client even in a private field, so never reuse it across resolutions.
+        static Func<IDataSourceAttribute> CreateFactory(PropertyInfo property, IDataSourceAttribute? first)
+            => () => Interlocked.Exchange(ref first, null) ?? (IDataSourceAttribute)property.GetCustomAttributes(typeof(IDataSourceAttribute), inherit: true)[0];
     }
 
     /// <summary>
@@ -141,6 +148,13 @@ internal static class PropertyInjectionPlanBuilder
     }
 }
 
+// The annotated declaration owns the data source, setter and cache key. Only reads
+// can use a different declaration when an override provides just the setter.
+internal readonly record struct ReflectedInjection(PropertyInfo Property, PropertyInfo? Readable, Func<IDataSourceAttribute> CreateDataSource)
+{
+    internal Func<object, object?>? Getter { get; init; } = Readable == null ? null : PropertyInjectionMetadata.CreateReflectedGetter(Readable);
+}
+
 /// <summary>
 /// Represents a plan for injecting properties into an object.
 /// Provides iterator methods to abstract source-gen vs reflection branching (DRY).
@@ -149,7 +163,7 @@ internal sealed class PropertyInjectionPlan
 {
     public required Type Type { get; init; }
     public required PropertyInjectionMetadata[] SourceGeneratedProperties { get; init; }
-    public required (PropertyInfo Property, IDataSourceAttribute DataSource)[] ReflectionProperties { get; init; }
+    public required ReflectedInjection[] ReflectionProperties { get; init; }
     public required bool HasProperties { get; init; }
 
     /// <summary>
@@ -160,7 +174,7 @@ internal sealed class PropertyInjectionPlan
     /// <param name="onReflection">Action to invoke for each reflection property.</param>
     public void ForEachProperty(
         Action<PropertyInjectionMetadata> onSourceGenerated,
-        Action<(PropertyInfo Property, IDataSourceAttribute DataSource)> onReflection)
+        Action<ReflectedInjection> onReflection)
     {
         if (SourceGeneratedProperties.Length > 0)
         {
@@ -183,7 +197,7 @@ internal sealed class PropertyInjectionPlan
     /// </summary>
     public async Task ForEachPropertyAsync(
         Func<PropertyInjectionMetadata, Task> onSourceGenerated,
-        Func<(PropertyInfo Property, IDataSourceAttribute DataSource), Task> onReflection)
+        Func<ReflectedInjection, Task> onReflection)
     {
         if (SourceGeneratedProperties.Length > 0)
         {
@@ -206,7 +220,7 @@ internal sealed class PropertyInjectionPlan
     /// </summary>
     public Task ForEachPropertyParallelAsync(
         Func<PropertyInjectionMetadata, Task> onSourceGenerated,
-        Func<(PropertyInfo Property, IDataSourceAttribute DataSource), Task> onReflection)
+        Func<ReflectedInjection, Task> onReflection)
     {
         if (SourceGeneratedProperties.Length > 0)
         {
@@ -243,12 +257,9 @@ internal sealed class PropertyInjectionPlan
         }
         else if (ReflectionProperties.Length > 0)
         {
-            foreach (var (property, _) in ReflectionProperties)
+            foreach (var property in ReflectionProperties)
             {
-                if (property.CanRead)
-                {
-                    yield return property.GetValue(instance);
-                }
+                if (property.Getter != null) yield return property.Getter(instance);
             }
         }
     }

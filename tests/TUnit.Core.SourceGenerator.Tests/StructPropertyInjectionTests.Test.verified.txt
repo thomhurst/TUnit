@@ -30,7 +30,9 @@ internal sealed class PropertyInjectionSource_0d709104 : IPropertySource
                 var dataSource = new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>();
                 return dataSource;
             },
-            GetProperty = static instance => ((global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Fixture)instance).InternalDependency,
+#if NET8_0_OR_GREATER
+            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Fixture>(instance).InternalDependency,
+#endif
             SetProperty = (instance, value) =>
             {
 #if NET8_0_OR_GREATER
@@ -55,7 +57,9 @@ internal sealed class PropertyInjectionSource_0d709104 : IPropertySource
                 var dataSource = new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>();
                 return dataSource;
             },
-            GetProperty = static instance => ((global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Fixture)instance).Dependency,
+#if NET8_0_OR_GREATER
+            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Fixture>(instance).Dependency,
+#endif
             SetProperty = (instance, value) =>
             {
 #if NET8_0_OR_GREATER
@@ -99,8 +103,8 @@ internal sealed class PropertyInjectionSource_2e9d2fba : IPropertySource
     public bool ShouldInitialize => true;
 
 #if NET8_0_OR_GREATER
-    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<InitDependency>k__BackingField")]
-    private static extern ref global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency GetInitDependencyBackingField(ref global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.InitFixture instance);
+    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_InitDependency")]
+    private static extern void SetInitDependency(ref global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.InitFixture instance, global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency value);
 #endif
 
     public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata()
@@ -118,17 +122,17 @@ internal sealed class PropertyInjectionSource_2e9d2fba : IPropertySource
                 var dataSource = new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>();
                 return dataSource;
             },
-            GetProperty = static instance => ((global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.InitFixture)instance).InitDependency,
+#if NET8_0_OR_GREATER
+            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.InitFixture>(instance).InitDependency,
+#endif
             SetProperty = (instance, value) =>
             {
 #if NET8_0_OR_GREATER
                 ref var typedInstance = ref global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.InitFixture>(instance);
 #if NET8_0_OR_GREATER
-                GetInitDependencyBackingField(ref typedInstance) = (global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency)value;
+                SetInitDependency(ref typedInstance, (global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency)value);
 #else
-                var backingField = typeof(global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.InitFixture).GetField("<InitDependency>k__BackingField",
-                    global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.NonPublic);
-                backingField.SetValue(instance, value);
+                typeof(global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.InitFixture).GetProperty("InitDependency", global::System.Reflection.BindingFlags.DeclaredOnly | global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic, null, null, global::System.Type.EmptyTypes, null).SetValue(instance, value);
 #endif
 #else
                 property_InitDependency.SetValue(instance, value);
@@ -182,7 +186,9 @@ internal sealed class PropertyInjectionSource_Generic_c9aaf94e : IPropertySource
                 var dataSource = new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>();
                 return dataSource;
             },
-            GetProperty = static instance => ((global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>)instance).Dependency,
+#if NET8_0_OR_GREATER
+            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>>(instance).Dependency,
+#endif
             SetProperty = (instance, value) =>
             {
 #if NET8_0_OR_GREATER
@@ -207,17 +213,17 @@ internal sealed class PropertyInjectionSource_Generic_c9aaf94e : IPropertySource
                 var dataSource = new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>();
                 return dataSource;
             },
-            GetProperty = static instance => ((global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>)instance).InitDependency,
+#if NET8_0_OR_GREATER
+            GetProperty = static instance => global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>>(instance).InitDependency,
+#endif
             SetProperty = (instance, value) =>
             {
 #if NET8_0_OR_GREATER
                 ref var typedInstance = ref global::System.Runtime.CompilerServices.Unsafe.Unbox<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>>(instance);
 #if NET9_0_OR_GREATER
-                TUnit_TestProject_Bugs__7609_StructPropertyInjectionTests_GenericFixture_TUnit_TestProject_Bugs__7609_StructPropertyInjectionTests_Dependency__InitDependency_GenericAccessor<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>.GetBackingField(ref typedInstance) = (global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency)value;
+                TUnit_TestProject_Bugs__7609_StructPropertyInjectionTests_GenericFixture_TUnit_TestProject_Bugs__7609_StructPropertyInjectionTests_Dependency__InitDependency_GenericAccessor<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>.Set(ref typedInstance, (global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency)value);
 #else
-                var backingField = typeof(global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>).GetField("<InitDependency>k__BackingField",
-                    global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.NonPublic);
-                backingField.SetValue(instance, value);
+                typeof(global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency>).GetProperty("InitDependency", global::System.Reflection.BindingFlags.DeclaredOnly | global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic, null, null, global::System.Type.EmptyTypes, null).SetValue(instance, value);
 #endif
 #else
                 property_InitDependency.SetValue(instance, value);
@@ -231,8 +237,8 @@ internal sealed class PropertyInjectionSource_Generic_c9aaf94e : IPropertySource
 #if NET9_0_OR_GREATER
 internal static class TUnit_TestProject_Bugs__7609_StructPropertyInjectionTests_GenericFixture_TUnit_TestProject_Bugs__7609_StructPropertyInjectionTests_Dependency__InitDependency_GenericAccessor<T> where T : class, new()
 {
-    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<InitDependency>k__BackingField")]
-    public static extern ref global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency GetBackingField(ref global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<T> instance);
+    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_InitDependency")]
+    public static extern void Set(ref global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.GenericFixture<T> instance, global::TUnit.TestProject.Bugs._7609.StructPropertyInjectionTests.Dependency value);
 }
 #endif
 }

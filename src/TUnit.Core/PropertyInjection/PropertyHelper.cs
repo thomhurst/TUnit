@@ -18,11 +18,12 @@ internal static class PropertyHelper
         Type containingType,
         string propertyName)
     {
-        // Use binding flags to find both public and non-public properties
-        // This is necessary to support internal properties on internal classes
-        var property = containingType.GetProperty(
-            propertyName,
-            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+
+        // Prefer the type's own declaration. Native AOT finds a setter-only override and its base property
+        // ambiguous, as does every runtime when a property hides one of a different type.
+        var property = containingType.GetProperty(propertyName, flags | BindingFlags.DeclaredOnly)
+            ?? containingType.GetProperty(propertyName, flags);
 
         if (property == null)
         {

@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-20T00:33:29.509Z",
+  "timestamp": "2026-12-27T00:27:43.184Z",
   "category": "BuildTime",
   "environment": {
     "benchmarkDotNetVersion": "BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 24.04.5 LTS (Noble Numbat)",
@@ -9,35 +9,35 @@
   "results": [
     {
       "Method": "Build_TUnit",
-      "Version": "1.95.8",
-      "Mean": "2.296 s",
-      "Error": "0.0538 s",
-      "StdDev": "0.1569 s",
-      "Median": "2.301 s"
+      "Version": "1.95.10",
+      "Mean": "2.388 s",
+      "Error": "0.0476 s",
+      "StdDev": "0.1230 s",
+      "Median": "2.366 s"
     },
     {
       "Method": "Build_NUnit",
       "Version": "5.0.0",
-      "Mean": "1.892 s",
-      "Error": "0.0449 s",
-      "StdDev": "0.1325 s",
-      "Median": "1.879 s"
+      "Mean": "2.072 s",
+      "Error": "0.0404 s",
+      "StdDev": "0.0888 s",
+      "Median": "2.057 s"
     },
     {
       "Method": "Build_MSTest",
       "Version": "4.5.3",
-      "Mean": "2.036 s",
-      "Error": "0.0441 s",
-      "StdDev": "0.1278 s",
-      "Median": "2.023 s"
+      "Mean": "2.487 s",
+      "Error": "0.0500 s",
+      "StdDev": "0.1473 s",
+      "Median": "2.483 s"
     },
     {
       "Method": "Build_xUnit3",
       "Version": "4.0.4",
-      "Mean": "1.964 s",
-      "Error": "0.0455 s",
-      "StdDev": "0.1334 s",
-      "Median": "1.957 s"
+      "Mean": "2.203 s",
+      "Error": "0.0440 s",
+      "StdDev": "0.1220 s",
+      "Median": "2.184 s"
     }
   ]
 }

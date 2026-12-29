@@ -1282,9 +1282,10 @@ internal sealed class SourceImpact
                 return;
             }
 
-            if (node.FirstAncestorOrSelf<BaseListSyntax>() != null)
+            // The arguments of a base call are in the base list too, but they only change what the constructor runs.
+            if (node.FirstAncestorOrSelf<BaseTypeSyntax>()?.Type.Contains(node) == true)
             {
-                // The base list reads the same, but nothing here tells what it named before.
+                // The base type reads the same, but nothing here tells what it named before.
                 change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
             }
 
@@ -2186,7 +2187,9 @@ internal sealed class SourceImpact
         static Dictionary<string, string> Initialization(SyntaxNode root) => root.DescendantNodes().OfType<TypeDeclarationSyntax>()
             .GroupBy(TypeChanges.Key, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => string.Join("\n", group.SelectMany(type =>
-                type.Members.Where(member => member is ConstructorDeclarationSyntax or BaseFieldDeclarationSyntax or PropertyDeclarationSyntax { Initializer: not null })
+                // A constant runs no code, such as the bucket count of the factory that MessagePack generates (#8214).
+                type.Members.Where(member => !member.Modifiers.Any(SyntaxKind.ConstKeyword) &&
+                    member is ConstructorDeclarationSyntax or BaseFieldDeclarationSyntax or PropertyDeclarationSyntax { Initializer: not null })
                     .Cast<SyntaxNode>().Prepend(type.ParameterList).Prepend(type.BaseList).OfType<SyntaxNode>())
                 .Select(node => string.Concat(node.DescendantTokens().Select(token => token.Text)))), StringComparer.Ordinal);
     }
