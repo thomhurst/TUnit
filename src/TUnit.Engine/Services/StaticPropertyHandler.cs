@@ -55,6 +55,8 @@ internal sealed class StaticPropertyHandler
         private List<object> _trackedObjects = new();
         private Dictionary<object, Func<ValueTask>?>? _discoveryReleases;
         private Task? _initialization;
+        // A task in a row that had not finished when the wait for it ended. Its result still needs to be released.
+        private Task? _pendingSource;
         private bool _waitCancelled;
         private Exception? _error;
         private ObjectTracker? _tracker;
@@ -427,8 +429,10 @@ internal sealed class StaticPropertyHandler
             // A row can hold a task for the value.
             if (source is Task task && context?.PropertyType.IsInstanceOfType(task) == false)
             {
-                // As when a row is awaited, do not abandon the task: its result may need to be released.
-                await task.ConfigureAwait(false);
+                // Cancellation ends only the wait. The release then waits for the task and its result.
+                _pendingSource = task;
+                await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                _pendingSource = null;
                 source = MethodDataSourceAttribute.GetTaskResult(task);
             }
             if (source == null) return null;
@@ -461,6 +465,7 @@ internal sealed class StaticPropertyHandler
         private async ValueTask ReleaseAsync(StaticPropertyHandler handler)
         {
             Task? initialization;
+            Task? pendingSource;
             Exception? error;
             TestBuilderContext context;
             ObjectTracker tracker;
@@ -473,6 +478,7 @@ internal sealed class StaticPropertyHandler
                 _owners.Remove(handler);
                 if (_owners.Count != 0) return;
                 initialization = _initialization;
+                pendingSource = _pendingSource;
                 error = _error;
                 context = _context!;
                 tracker = _tracker!;
@@ -484,12 +490,13 @@ internal sealed class StaticPropertyHandler
                 _value = null;
                 _uninitializedLevels = null;
                 _initialization = null;
+                _pendingSource = null;
                 _discoveryReleases = null;
                 _context = null;
                 _error = null;
                 _tracker = null;
-                // The initializer can finish between cancellation of the wait and this callback.
-                var defer = initialization != null && (_waitCancelled || !initialization.IsCompleted);
+                // The task can finish between cancellation of the wait and this callback.
+                var defer = (initialization ?? pendingSource) is { } unfinished && (_waitCancelled || !unfinished.IsCompleted);
                 _waitCancelled = false;
                 if (!defer)
                 {
@@ -519,6 +526,22 @@ internal sealed class StaticPropertyHandler
                 if (initialization != null)
                 {
                     try { await initialization.ConfigureAwait(false); }
+                    catch (Exception ex)
+                    {
+                        if (!ReferenceEquals(ex, error) && ex is not OperationCanceledException) errors.Add(ex);
+                    }
+                }
+                if (pendingSource != null)
+                {
+                    try
+                    {
+                        await pendingSource.ConfigureAwait(false);
+                        if (MethodDataSourceAttribute.GetTaskResult(pendingSource) is { } result)
+                        {
+                            tracker.TrackStaticLeaseObject(result);
+                            trackedObjects.Add(result);
+                        }
+                    }
                     catch (Exception ex)
                     {
                         if (!ReferenceEquals(ex, error) && ex is not OperationCanceledException) errors.Add(ex);

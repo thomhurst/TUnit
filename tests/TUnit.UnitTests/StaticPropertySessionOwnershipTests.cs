@@ -124,6 +124,27 @@ public class StaticPropertySessionOwnershipTests
     }
 
     [Test]
+    public async Task A_Cancelled_Session_Ends_Without_Its_Pending_Source_And_Releases_The_Result_Later()
+    {
+        PendingSourceAttribute.Reset();
+        using var cancellation = new CancellationTokenSource();
+        var session = new Session();
+        await session.StartAsync(cancellation.Token);
+        var injection = session.InjectAsync(new UsesPendingSource());
+        await PendingSourceAttribute.Requested.Task;
+        cancellation.Cancel();
+
+        // Both must finish while the source is still pending.
+        await Assert.That(() => injection).Throws<InvalidOperationException>();
+        await session.EndAsync();
+
+        var result = new PendingResult();
+        PendingSourceAttribute.Result.SetResult(result);
+        await result.Disposed.Task;
+        await Assert.That(UsesPendingSource.Fixture).IsNull();
+    }
+
+    [Test]
     public async Task The_First_Borrower_Gets_The_Original_Initialization_Error()
     {
         var session = new Session();
@@ -367,6 +388,43 @@ public class StaticPropertySessionOwnershipTests
         public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata metadata)
         {
             yield return () => Task.FromResult<object?[]?>([new T()]);
+            await Task.CompletedTask;
+        }
+    }
+
+    internal sealed class UsesPendingSource
+    {
+        [PendingSource]
+        public static PendingResult? Fixture { get; set; }
+    }
+
+    internal sealed class PendingResult : IDisposable
+    {
+        public TaskCompletionSource<bool> Disposed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Dispose() => Disposed.SetResult(true);
+    }
+
+    internal sealed class PendingSourceAttribute : Attribute, IDataSourceAttribute
+    {
+        public static TaskCompletionSource<bool> Requested { get; private set; } = null!;
+        public static TaskCompletionSource<PendingResult> Result { get; private set; } = null!;
+
+        public bool SkipIfEmpty { get; set; }
+        public bool DeferEnumeration { get; set; }
+
+        public static void Reset()
+        {
+            Requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata metadata)
+        {
+            yield return () =>
+            {
+                Requested.SetResult(true);
+                return Task.FromResult<object?[]?>([Result.Task]);
+            };
             await Task.CompletedTask;
         }
     }
