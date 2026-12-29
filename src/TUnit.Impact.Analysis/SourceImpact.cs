@@ -1092,6 +1092,8 @@ internal sealed class SourceImpact
             // whose type is unknown can call any.
             var adds = Hierarchy(type).SelectMany(current => current.GetMembers("Add")).OfType<IMethodSymbol>()
                 .Concat(type.AllInterfaces.SelectMany(face => face.GetMembers("Add")).OfType<IMethodSymbol>())
+                .Concat((collection.SemanticModel?.LookupSymbols(collection.Syntax.SpanStart, type, "Add", includeReducedExtensionMethods: true) ?? [])
+                    .OfType<IMethodSymbol>())
                 .Where(add => add.Parameters.Length > 0 && add.Parameters.Skip(1).All(parameter => parameter.IsOptional || parameter.IsParams)).ToArray();
             return collection.Elements.Any(element => Element(element) is not { } added
                 ? adds.Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)))
@@ -2456,6 +2458,13 @@ internal sealed class SourceImpact
     private static IEnumerable<string> NullableDirectives(SyntaxNode node) => node.DescendantTrivia()
         .Where(trivia => trivia.IsKind(SyntaxKind.NullableDirectiveTrivia)).Select(trivia => trivia.ToString().Trim());
 
+    // Roslyn ignores the closing quotes of an interpolated raw string, but their indentation is cut from every line of its text.
+    private static bool AreEquivalent(SyntaxNode old, SyntaxNode current) => SyntaxFactory.AreEquivalent(old, current) &&
+        RawStringEnds(old).SequenceEqual(RawStringEnds(current));
+
+    private static IEnumerable<string> RawStringEnds(SyntaxNode node) => node.DescendantTokens()
+        .Where(token => token.IsKind(SyntaxKind.InterpolatedRawStringEndToken)).Select(token => token.Text.TrimStart('\r', '\n'));
+
     /// <summary>
     /// Records edited, added and removed methods between two versions of a file. A missing version
     /// is an added or deleted file. Returns false when the difference reaches outside those members.
@@ -2471,7 +2480,7 @@ internal sealed class SourceImpact
 
         // Only comments and whitespace changed. Code that #if leaves out is trivia too, so this comes after the directives.
         // #nullable changes the nullability that metadata and reflection report.
-        if (before != null && after != null && SyntaxFactory.AreEquivalent(oldRoot, root) && NullableDirectives(oldRoot).SequenceEqual(NullableDirectives(root)))
+        if (before != null && after != null && AreEquivalent(oldRoot, root) && NullableDirectives(oldRoot).SequenceEqual(NullableDirectives(root)))
         {
             _file.OnlyTrivia = true;
             return true;
@@ -2527,14 +2536,14 @@ internal sealed class SourceImpact
         var oldShape = Strip(oldRoot, removedTypes, removed, matched.Select(m => oldMethods[m.Key]));
         var shape = Strip(root, addedTypes, added, matched.Select(m => m.Value));
         // An added or deleted file holds nothing but the types already cut.
-        if (before != null && after != null && !SyntaxFactory.AreEquivalent(oldShape, shape))
+        if (before != null && after != null && !AreEquivalent(oldShape, shape))
         {
             return false;
         }
 
         foreach (var (identity, method) in matched)
         {
-            if (!SyntaxFactory.AreEquivalent(oldMethods[identity], method))
+            if (!AreEquivalent(oldMethods[identity], method))
             {
                 Record(method);
                 RecordRemoved(oldMethods[identity], [method]);
@@ -3231,6 +3240,12 @@ internal sealed class SourceImpact
         if (!indexed)
         {
             return true;
+        }
+
+        // Even a call that cannot be followed has nothing to reach. An added or removed type leaves Changed empty but still counts.
+        if (Changed.Count == 0 && _analyzerFiles.Count == 0 && _files.All(pair => pair.Key.Length == 0 || pair.Value.OnlyTrivia))
+        {
+            return false;
         }
 
         if (projects != null && !confined)
