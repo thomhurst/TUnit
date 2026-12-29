@@ -78,6 +78,14 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// A type with a comparer is a leaf: the comparer decides, and the walk does not descend into
     /// its members.
     /// </summary>
+    /// <remarks>
+    /// The declared type is the property or field type for a member, the collection's declared
+    /// element type for an item, and the asserted type at the root. A nullable value type and its
+    /// underlying type name the same comparer, so <c>Using&lt;DateTime?&gt;</c> and
+    /// <c>Using&lt;DateTime&gt;</c> are interchangeable. A leaf whose two sides are not both of
+    /// <typeparamref name="T"/> — the expected value at the root, or a member typed differently on
+    /// each side — is compared as it would be with no comparer registered.
+    /// </remarks>
     public StructuralEquivalencyAssertion<TValue> Using<T>(IEqualityComparer<T> comparer)
     {
         if (comparer == null)
@@ -96,6 +104,14 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// A type with a comparer is a leaf: the predicate decides, and the walk does not descend into
     /// its members.
     /// </summary>
+    /// <remarks>
+    /// The declared type is the property or field type for a member, the collection's declared
+    /// element type for an item, and the asserted type at the root. A nullable value type and its
+    /// underlying type name the same comparer, so <c>Using&lt;DateTime?&gt;</c> and
+    /// <c>Using&lt;DateTime&gt;</c> are interchangeable. A leaf whose two sides are not both of
+    /// <typeparamref name="T"/> — the expected value at the root, or a member typed differently on
+    /// each side — is compared as it would be with no comparer registered.
+    /// </remarks>
     public StructuralEquivalencyAssertion<TValue> Using<T>(Func<T?, T?, bool> equalityPredicate)
     {
         if (equalityPredicate == null)
@@ -114,6 +130,11 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// affect <see cref="DateTimeOffset"/>, <see cref="TimeSpan"/> or floating point members, which
     /// each need their own comparer.
     /// </summary>
+    /// <remarks>
+    /// It reaches a <see cref="DateTime"/> and a <c>DateTime?</c> alike, and the items of a
+    /// collection whose declared element type is either of those. A leaf whose two sides are not
+    /// both <see cref="DateTime"/> is compared as it would be with no tolerance given.
+    /// </remarks>
     public StructuralEquivalencyAssertion<TValue> WithTolerance(TimeSpan tolerance)
     {
         if (tolerance < TimeSpan.Zero)
