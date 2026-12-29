@@ -17,21 +17,9 @@ internal static class TUnit_TestProject_RepeatTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.One();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    instance.Two();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 2:
-                {
-                    instance.Three();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.One(); return default;
+                case 1: instance.Two(); return default;
+                case 2: instance.Three(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

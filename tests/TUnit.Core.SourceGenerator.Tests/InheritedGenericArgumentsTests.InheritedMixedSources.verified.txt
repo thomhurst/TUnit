@@ -39,7 +39,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
         try
         {
             instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -92,7 +92,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
         try
         {
             instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -187,7 +187,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
         try
         {
             instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -240,7 +240,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
         try
         {
             instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {

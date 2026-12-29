@@ -17,24 +17,8 @@ internal static class TUnit_TestProject_ArgumentWithImplicitConverterTests__Test
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Explicit(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.ExplicitInteger>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Implicit(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.ImplicitInteger>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Explicit(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.ExplicitInteger>(args[0])); return default;
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Implicit(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.ImplicitInteger>(args[0])); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

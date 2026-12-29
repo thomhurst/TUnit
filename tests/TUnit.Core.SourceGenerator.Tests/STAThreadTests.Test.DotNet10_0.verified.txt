@@ -17,66 +17,21 @@ internal static class TUnit_TestProject_STAThreadTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.With_STA());
-                }
-                case 1:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Without_STA());
-                }
-                case 2:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithSimpleAwait());
-                }
-                case 3:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithTaskYield());
-                }
-                case 4:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithConfigureAwaitTrue());
-                }
-                case 5:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithNestedAsyncCalls());
-                }
-                case 6:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithTaskFromResult());
-                }
-                case 7:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithCompletedTask());
-                }
-                case 8:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithTaskRun());
-                }
-                case 9:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithMultipleAwaits());
-                }
-                case 10:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithAsyncEnumerable());
-                }
-                case 11:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithTaskWhenAll());
-                }
-                case 12:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithExceptionHandling());
-                }
-                case 13:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithThrowsNothingAssertion());
-                }
-                case 14:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.STA_WithFuncAssertion());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.With_STA());
+                case 1: return new global::System.Threading.Tasks.ValueTask(instance.Without_STA());
+                case 2: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithSimpleAwait());
+                case 3: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithTaskYield());
+                case 4: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithConfigureAwaitTrue());
+                case 5: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithNestedAsyncCalls());
+                case 6: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithTaskFromResult());
+                case 7: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithCompletedTask());
+                case 8: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithTaskRun());
+                case 9: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithMultipleAwaits());
+                case 10: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithAsyncEnumerable());
+                case 11: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithTaskWhenAll());
+                case 12: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithExceptionHandling());
+                case 13: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithThrowsNothingAssertion());
+                case 14: return new global::System.Threading.Tasks.ValueTask(instance.STA_WithFuncAssertion());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

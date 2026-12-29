@@ -17,11 +17,7 @@ internal static class TUnit_TestProject_CustomAttributeInheritanceTests__TestSou
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.Test();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.Test(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

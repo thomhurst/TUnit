@@ -1484,14 +1484,7 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstructorArgumentTes
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1598,14 +1591,7 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstantConstructorArg
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1711,14 +1697,7 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalStringConstantConstruc
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1817,10 +1796,7 @@ internal static class TUnit_TestProject_Bugs__7440_OptionalOnlyArrayConstructorA
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Run());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1907,10 +1883,7 @@ internal static class TUnit_TestProject_Bugs__7440_ConvertedArrayConstructorArgu
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Run());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -2001,10 +1974,7 @@ internal static class TUnit_TestProject_Bugs__7440_GenericAttributeDecimalConstr
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Run());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -2098,10 +2068,7 @@ internal static class TUnit_TestProject_Bugs__7440_KeywordRequiredFieldTests__Te
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Run());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

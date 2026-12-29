@@ -105,10 +105,7 @@ internal static class TUnit_TestProject_Bugs__7367_NonGenericSingleTuple__TestSo
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Test());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Test());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -202,10 +199,7 @@ internal static class TUnit_TestProject_Bugs__7367_WrappedReferenceTuple__TestSo
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Test());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Test());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -299,10 +293,7 @@ internal static class TUnit_TestProject_Bugs__7367_SpreadTuple__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Test());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Test());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

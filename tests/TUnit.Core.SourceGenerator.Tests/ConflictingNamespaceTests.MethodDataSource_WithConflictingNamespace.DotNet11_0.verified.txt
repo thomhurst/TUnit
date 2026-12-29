@@ -17,60 +17,12 @@ internal static class TUnit_TestProject_MethodDataSourceDrivenTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.DataSource_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.DataSource_Method2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 2:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.DataSource_Method_WithAction(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Action>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 3:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.DataSource_Method3(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 4:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.DataSource_Method4(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 5:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.DataSource_WithBaseReturn(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.MethodDataSourceDrivenTests.BaseValue>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.DataSource_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.DataSource_Method2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 2: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.DataSource_Method_WithAction(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Action>(args[0])); return default;
+                case 3: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.DataSource_Method3(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 4: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.DataSource_Method4(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 5: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.DataSource_WithBaseReturn(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.MethodDataSourceDrivenTests.BaseValue>(args[0])); return default;
                 case 6:
                 {
                     switch (args.Length)

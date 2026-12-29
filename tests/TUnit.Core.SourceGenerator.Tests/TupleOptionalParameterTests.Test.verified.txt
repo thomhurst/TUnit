@@ -1244,14 +1244,7 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
                         throw new global::System.ArgumentException($"Expected 2 unwrapped elements or 1 wrapped tuple, but got {args.Length} arguments");
                     }
                 }
-                case 11:
-                {
-                    if (args.Length != 2)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(2, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Spread_Mutable_Tuple_Object_Target(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                }
+                case 11: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 2); return new global::System.Threading.Tasks.ValueTask(instance.Spread_Mutable_Tuple_Object_Target(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
                 case 12:
                 {
                     switch (args.Length)

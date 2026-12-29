@@ -17,60 +17,12 @@ internal static class TUnit_TestProject_NumberArgumentTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Int(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Double(global::TUnit.Core.Helpers.CastHelper.Cast<double>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 2:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Float(global::TUnit.Core.Helpers.CastHelper.Cast<float>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 3:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Long(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 4:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.ULong(global::TUnit.Core.Helpers.CastHelper.Cast<ulong>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 5:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.UInt(global::TUnit.Core.Helpers.CastHelper.Cast<uint>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Int(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Double(global::TUnit.Core.Helpers.CastHelper.Cast<double>(args[0])); return default;
+                case 2: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Float(global::TUnit.Core.Helpers.CastHelper.Cast<float>(args[0])); return default;
+                case 3: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Long(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0])); return default;
+                case 4: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.ULong(global::TUnit.Core.Helpers.CastHelper.Cast<ulong>(args[0])); return default;
+                case 5: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.UInt(global::TUnit.Core.Helpers.CastHelper.Cast<uint>(args[0])); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

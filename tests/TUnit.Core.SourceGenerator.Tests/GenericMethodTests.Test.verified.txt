@@ -41,7 +41,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "expected", n
                 try
                 {
                     instance.AggregateBy_HasExpectedOutput<int, int, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<int>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Func<int, int>>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Func<int, int>>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Func<int, int, int>>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEqualityComparer<int>>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<int, int>>>(args[5]));
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {
@@ -53,7 +53,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "expected", n
                 try
                 {
                     instance.AggregateBy_HasExpectedOutput<string, string, string>(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<string>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Func<string, string>>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Func<string, string>>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Func<string, string, string>>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEqualityComparer<string>>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<string, string>>>(args[5]));
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {

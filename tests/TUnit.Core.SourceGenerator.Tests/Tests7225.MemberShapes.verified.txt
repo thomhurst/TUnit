@@ -17,22 +17,8 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Object_Property(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Object_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Object_Property(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Object_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
                 case 2:
                 {
                     // Special handling for single tuple parameter
@@ -60,10 +46,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
                     }
                     else
                     {
-                        if (args.Length != 1)
-                        {
-                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                        }
+                        global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                         return new global::System.Threading.Tasks.ValueTask(instance.Reference_Tuple_Single_Parameter((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, int>)new global::System.Tuple<int, int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, int>>(__tupleFallback0) })));
                     }
                 }
@@ -76,10 +59,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
                     }
                     else
                     {
-                        if (args.Length != 1)
-                        {
-                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                        }
+                        global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                         return new global::System.Threading.Tasks.ValueTask(instance.Static_Reference_Tuple_Single_Parameter((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, int>)new global::System.Tuple<int, int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, int>>(__tupleFallback0) })));
                     }
                 }
@@ -97,10 +77,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
                     }
                     else
                     {
-                        if (args.Length != 1)
-                        {
-                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                        }
+                        global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                         return new global::System.Threading.Tasks.ValueTask(instance.One_Element_Reference_Tuple_Single_Parameter((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<int>)new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(__tupleFallback0) })));
                     }
                 }
@@ -118,10 +95,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
                     }
                     else
                     {
-                        if (args.Length != 1)
-                        {
-                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                        }
+                        global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                         return new global::System.Threading.Tasks.ValueTask(instance.One_Element_Reference_Tuple_Holding_Null_Stays_A_Tuple((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<string>)new global::System.Tuple<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<string>>(__tupleFallback0) })));
                     }
                 }
@@ -139,10 +113,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
                     }
                     else
                     {
-                        if (args.Length != 1)
-                        {
-                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                        }
+                        global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                         return new global::System.Threading.Tasks.ValueTask(instance.Static_One_Element_Reference_Tuple_Holding_Null_Stays_A_Tuple((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<string>)new global::System.Tuple<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<string>>(__tupleFallback0) })));
                     }
                 }
@@ -160,10 +131,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
                     }
                     else
                     {
-                        if (args.Length != 1)
-                        {
-                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                        }
+                        global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                         return new global::System.Threading.Tasks.ValueTask(instance.One_Element_Reference_Tuple_Null_Argument_Stays_Null((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<string>)new global::System.Tuple<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<string>>(__tupleFallback0) })));
                     }
                 }
@@ -191,81 +159,15 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
                         }
                     }
                 }
-                case 10:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Private_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
-                case 11:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Private_Method_With_Generic_Overload(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
-                case 12:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Null_Source_With_SkipIfEmpty_Is_Skipped(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 13:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Null_Async_Source_With_SkipIfEmpty_Is_Skipped(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 14:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Null_Task_Source_With_SkipIfEmpty_Is_Skipped(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 15:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Non_Generic_Task(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0])));
-                }
-                case 16:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Non_Generic_ValueTask(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Threading.Tasks.ValueTask>(args[0])));
-                }
-                case 17:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Static_Non_Generic_Task(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0])));
-                }
-                case 18:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Static_Non_Generic_ValueTask(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Threading.Tasks.ValueTask>(args[0])));
-                }
+                case 10: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Private_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
+                case 11: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Private_Method_With_Generic_Overload(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
+                case 12: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Null_Source_With_SkipIfEmpty_Is_Skipped(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 13: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Null_Async_Source_With_SkipIfEmpty_Is_Skipped(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 14: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Null_Task_Source_With_SkipIfEmpty_Is_Skipped(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 15: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Non_Generic_Task(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0])));
+                case 16: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Non_Generic_ValueTask(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Threading.Tasks.ValueTask>(args[0])));
+                case 17: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Static_Non_Generic_Task(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0])));
+                case 18: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Static_Non_Generic_ValueTask(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Threading.Tasks.ValueTask>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

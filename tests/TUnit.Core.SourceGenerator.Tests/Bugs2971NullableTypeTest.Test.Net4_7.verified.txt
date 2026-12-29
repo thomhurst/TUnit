@@ -17,11 +17,7 @@ internal static class TUnit_TestProject_Bugs__2971_Tests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.SimpleTest();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.SimpleTest(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

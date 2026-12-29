@@ -17,58 +17,15 @@ internal static class TUnit_TestProject_CustomDisplayNameTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Test());
-                }
-                case 1:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Test2());
-                }
-                case 2:
-                {
-                    if (args.Length != 3)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(3, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Test3(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[2])));
-                }
-                case 3:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.MethodDataSourceTest(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0])));
-                }
-                case 4:
-                {
-                    if (args.Length != 2)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(2, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.TestParameterNamePrefixBug(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
-                }
-                case 5:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.PasswordTest(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0])));
-                }
-                case 6:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.SameClassConstantTest());
-                }
-                case 7:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.DifferentClassConstantTest());
-                }
-                case 8:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.NestedClassConstantTest());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Test());
+                case 1: return new global::System.Threading.Tasks.ValueTask(instance.Test2());
+                case 2: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 3); return new global::System.Threading.Tasks.ValueTask(instance.Test3(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[2])));
+                case 3: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.MethodDataSourceTest(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0])));
+                case 4: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 2); return new global::System.Threading.Tasks.ValueTask(instance.TestParameterNamePrefixBug(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
+                case 5: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.PasswordTest(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0])));
+                case 6: return new global::System.Threading.Tasks.ValueTask(instance.SameClassConstantTest());
+                case 7: return new global::System.Threading.Tasks.ValueTask(instance.DifferentClassConstantTest());
+                case 8: return new global::System.Threading.Tasks.ValueTask(instance.NestedClassConstantTest());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

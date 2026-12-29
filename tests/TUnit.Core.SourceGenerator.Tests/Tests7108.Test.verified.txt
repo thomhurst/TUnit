@@ -3278,22 +3278,8 @@ internal static class TUnit_TestProject_Bugs__7108_GenericMethodNonTupleMethodDa
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Private_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Private_Object_Property_Holding_An_Array_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Private_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Private_Object_Property_Holding_An_Array_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
                 case 2:
                 {
                     // Special handling for single tuple parameter

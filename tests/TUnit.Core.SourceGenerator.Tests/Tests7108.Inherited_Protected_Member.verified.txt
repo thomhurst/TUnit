@@ -179,14 +179,7 @@ internal static class TUnit_TestProject_Bugs__7108_InheritedProtectedMemberDataS
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Inherited_Protected_Object_Field_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Inherited_Protected_Object_Field_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

@@ -17,10 +17,7 @@ internal static class TUnit_TestProject_TestDiscoveryHookTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.CustomNamedDiscoveryHooksWereRegisteredAndRan());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.CustomNamedDiscoveryHooksWereRegisteredAndRan());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

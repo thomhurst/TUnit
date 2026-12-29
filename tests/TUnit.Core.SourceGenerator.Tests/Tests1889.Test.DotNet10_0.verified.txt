@@ -29,7 +29,7 @@ internal static class TUnit_TestProject_Bugs__1889_DerivedTest_Test1_TestSource
         try
         {
             instance.Test1();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -102,12 +102,9 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "condition", ne
     {
         try
         {
-            if (args.Length != 1)
-            {
-                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-            }
+            global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
             instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -186,12 +183,9 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "condition", ne
     {
         try
         {
-            if (args.Length != 1)
-            {
-                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-            }
+            global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
             instance.Test3(global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {

@@ -17,15 +17,7 @@ internal static class TUnit_TestProject_Bugs__2083_Tests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.MyTest(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.MyTest(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0])); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

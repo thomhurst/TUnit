@@ -17,16 +17,8 @@ internal static class TUnit_TestProject_AssemblyRepeatTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.TestWithAssemblyRepeat();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    instance.TestWithMethodRepeatOverride();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.TestWithAssemblyRepeat(); return default;
+                case 1: instance.TestWithMethodRepeatOverride(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

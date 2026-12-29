@@ -39,7 +39,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.Valid<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -222,7 +222,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.Valid<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -308,7 +308,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.BothSources<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -402,7 +402,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.InstanceFirst<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -500,7 +500,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.StaticFirst<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -591,7 +591,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.InstanceFirst<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -678,7 +678,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.StaticFirst<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -765,7 +765,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.Explicit<long>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -847,7 +847,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.BothSources<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int?>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -942,7 +942,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.BothSources<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int?>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1035,7 +1035,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "label", new 
         try
         {
             instance.StaticFirst<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1123,7 +1123,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "label", new 
         try
         {
             instance.InstanceFirst<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1295,7 +1295,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         try
         {
             instance.NullableElement<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int?>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1429,7 +1429,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         try
         {
             instance.NullableElement<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int?>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {

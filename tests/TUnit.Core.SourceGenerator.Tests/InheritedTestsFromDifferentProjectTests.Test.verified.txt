@@ -17,33 +17,10 @@ internal static class TUnit_TestProject_InheritedTestsFromDifferentProjectTests_
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.Test();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.GenericMethodDataSource(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 2:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.NonGenericMethodDataSource(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 3:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.VerifyInheritedCategoriesAreAvailable());
-                }
+                case 0: instance.Test(); return default;
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.GenericMethodDataSource(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0])); return default;
+                case 2: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.NonGenericMethodDataSource(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0])); return default;
+                case 3: return new global::System.Threading.Tasks.ValueTask(instance.VerifyInheritedCategoriesAreAvailable());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -171,7 +148,7 @@ internal static class TUnit_TestProject_InheritedTestsFromDifferentProjectTests_
         try
         {
             instance.BaseTest();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -245,7 +222,7 @@ internal static class TUnit_TestProject_InheritedTestsFromDifferentProjectTests_
         try
         {
             instance.BaseTestWithMultipleCategories();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {

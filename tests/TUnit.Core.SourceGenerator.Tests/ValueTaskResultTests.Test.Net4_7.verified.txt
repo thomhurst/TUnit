@@ -86,10 +86,7 @@ internal static class TUnit_TestProject_ValueTaskResultTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.GenericValueTaskResult().AsTask());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.GenericValueTaskResult().AsTask());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

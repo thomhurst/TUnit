@@ -17,14 +17,7 @@ internal static class TUnit_TestProject_AutoDataTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 4)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(4, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Test1(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<double>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[3])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 4); return new global::System.Threading.Tasks.ValueTask(instance.Test1(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<double>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[3])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

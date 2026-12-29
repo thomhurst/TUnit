@@ -397,10 +397,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 return new global::System.Threading.Tasks.ValueTask(instance.ReferenceMultipleElements<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) })));
             }
         }
@@ -493,10 +490,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 return new global::System.Threading.Tasks.ValueTask(instance.ReferenceMultipleElementConversions<object>(context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None, (args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<object, object> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<object, object>)new global::System.Tuple<object, object>(global::TUnit.Core.Helpers.CastHelper.Cast<object>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<object>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<object, object>>(__tupleFallback0) })));
             }
         }
@@ -592,10 +586,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 return new global::System.Threading.Tasks.ValueTask(instance.ReferenceElementConversion<object>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<object> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<object>)new global::System.Tuple<object>(global::TUnit.Core.Helpers.CastHelper.Cast<object>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<object>>(__tupleFallback0) })));
             }
         }
@@ -691,10 +682,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 return new global::System.Threading.Tasks.ValueTask(instance.ValueTupleToReferenceTuple<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<int>)new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(__tupleFallback0) })));
             }
         }
@@ -792,10 +780,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 return new global::System.Threading.Tasks.ValueTask(instance.ValueTupleToReferenceTupleConversion<object>(context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None, (args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<object> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<object>)new global::System.Tuple<object>(global::TUnit.Core.Helpers.CastHelper.Cast<object>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<object>>(__tupleFallback0) })));
             }
         }
@@ -893,10 +878,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 return new global::System.Threading.Tasks.ValueTask(instance.NullValueTupleToReferenceTuple<object>(context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None, (args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<object> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<object>)new global::System.Tuple<object>(global::TUnit.Core.Helpers.CastHelper.Cast<object>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<object>>(__tupleFallback0) })));
             }
         }
@@ -992,10 +974,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 return new global::System.Threading.Tasks.ValueTask(instance.NullReferenceTupleConversion<object>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<object> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<object>)new global::System.Tuple<object>(global::TUnit.Core.Helpers.CastHelper.Cast<object>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<object>>(__tupleFallback0) })));
             }
         }

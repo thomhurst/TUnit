@@ -21,16 +21,8 @@ internal static class TUnit_TestProject_ClassDataSourceDrivenTests2__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.Base_Derived1();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    instance.Base_Derived2();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.Base_Derived1(); return default;
+                case 1: instance.Base_Derived2(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

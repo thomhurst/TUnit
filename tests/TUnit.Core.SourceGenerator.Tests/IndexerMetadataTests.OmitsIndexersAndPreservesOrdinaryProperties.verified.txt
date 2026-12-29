@@ -111,10 +111,7 @@ internal static class TUnit_TestProject_Bugs__7531_IndexerMetadataTests__TestSou
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Runs());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Runs());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -206,10 +203,7 @@ internal static class TUnit_TestProject_Bugs__7531_OverloadedIndexerMetadataTest
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Runs());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Runs());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

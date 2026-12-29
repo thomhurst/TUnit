@@ -17,19 +17,9 @@ internal static class TUnit_TestProject_BasicTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.SynchronousTest();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.AsynchronousTest());
-                }
-                case 2:
-                {
-                    return instance.ValueTaskAsynchronousTest();
-                }
+                case 0: instance.SynchronousTest(); return default;
+                case 1: return new global::System.Threading.Tasks.ValueTask(instance.AsynchronousTest());
+                case 2: return instance.ValueTaskAsynchronousTest();
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

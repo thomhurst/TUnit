@@ -21,43 +21,25 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.DefaultTest(cancellationToken));
-                }
-                case 1:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.BasicTest(cancellationToken));
-                }
-                case 2:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.InheritedTimeoutAttribute(cancellationToken));
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.DefaultTest(cancellationToken));
+                case 1: return new global::System.Threading.Tasks.ValueTask(instance.BasicTest(cancellationToken));
+                case 2: return new global::System.Threading.Tasks.ValueTask(instance.InheritedTimeoutAttribute(cancellationToken));
                 case 3:
                 {
                     var context = global::TUnit.Core.TestContext.Current;
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
+                    global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                     return new global::System.Threading.Tasks.ValueTask(instance.DataTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
                 }
                 case 4:
                 {
                     var context = global::TUnit.Core.TestContext.Current;
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
+                    global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                     return new global::System.Threading.Tasks.ValueTask(instance.DataSourceTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
                 }
                 case 5:
                 {
                     var context = global::TUnit.Core.TestContext.Current;
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
+                    global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                     return new global::System.Threading.Tasks.ValueTask(instance.MatrixTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
                 }
                 default:
@@ -281,10 +263,7 @@ internal static class TUnit_TestProject_TimeoutDoesNotFireTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.QuickTestDoesNotTimeout(cancellationToken));
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.QuickTestDoesNotTimeout(cancellationToken));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -389,10 +368,7 @@ internal static class TUnit_TestProject_CancellationTokenTriggeredTests__TestSou
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.CancellationTokenIsTriggered(cancellationToken));
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.CancellationTokenIsTriggered(cancellationToken));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

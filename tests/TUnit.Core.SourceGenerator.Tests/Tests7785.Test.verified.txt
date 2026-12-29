@@ -17,10 +17,7 @@ internal static class TUnit_TestProject_Bugs__7785_Derived__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Run());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -112,10 +109,7 @@ internal static class TUnit_TestProject_Bugs__7785_DerivedWithoutOwnAttributes__
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Run());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

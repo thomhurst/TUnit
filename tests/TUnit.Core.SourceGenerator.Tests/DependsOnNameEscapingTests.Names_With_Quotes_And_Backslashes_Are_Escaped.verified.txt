@@ -17,11 +17,7 @@ internal static class TUnit_TestProject_DependsOnEscapingTarget__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.Target();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.Target(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -99,11 +95,7 @@ internal static class TUnit_TestProject_DependsOnEscapingTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.Dependent();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.Dependent(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

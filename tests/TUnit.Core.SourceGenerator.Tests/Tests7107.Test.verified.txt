@@ -2247,11 +2247,7 @@ internal static class TUnit_TestProject_Bugs__7107_ConstraintViolationNeighbourT
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.StillDiscovered();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.StillDiscovered(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

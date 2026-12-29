@@ -42,7 +42,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         try
         {
             instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {

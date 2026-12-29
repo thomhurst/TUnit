@@ -29,7 +29,7 @@ internal static class TUnit_TestProject_Bugs__7662_InheritedAndDeclared_T_Declar
         try
         {
             instance.DeclaredTest();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -99,7 +99,7 @@ internal static class TUnit_TestProject_Bugs__7662_WithoutInheritance_T_Declared
         try
         {
             instance.DeclaredTest();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -168,7 +168,7 @@ internal static class TUnit_TestProject_Bugs__7662_HidesInheritedTest_T_Example_
         try
         {
             instance.Example();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -238,7 +238,7 @@ internal static class TUnit_TestProject_Bugs__7662_HidesInheritedTest_T_Overload
         try
         {
             instance.Overload();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -380,7 +380,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new 
         try
         {
             instance.Example(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -456,7 +456,7 @@ internal static class TUnit_TestProject_Bugs__7662_RetainsInheritedOverloads_T_D
         try
         {
             instance.DifferentArity();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -604,7 +604,7 @@ internal static class TUnit_TestProject_Bugs__7662_RetainsLiteralArityNames_T_Fo
         try
         {
             instance.Foo<int>();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -675,7 +675,7 @@ internal static class TUnit_TestProject_Bugs__7662_RetainsLiteralArityNames_T_Fo
         try
         {
             instance.Foo_Generic1();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -744,7 +744,7 @@ internal static class TUnit_TestProject_Bugs__7662_OverridesWithoutTestAttribute
         try
         {
             instance.DeclaredTest();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -814,7 +814,7 @@ internal static class TUnit_TestProject_Bugs__7662_InheritsIntermediateOverride_
         try
         {
             instance.DeclaredTest();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -953,7 +953,7 @@ internal static class TUnit_TestProject_Bugs__7662_TransitiveUndecoratedOverride
         try
         {
             instance.DeclaredTest();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1023,7 +1023,7 @@ internal static class TUnit_TestProject_Bugs__7662_OverridesHiddenIntermediateTe
         try
         {
             instance.Example();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1096,7 +1096,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         try
         {
             instance.Example(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1175,7 +1175,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         try
         {
             instance.Example(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1239,16 +1239,8 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericHidesInheritedTest_
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.Example();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    instance.Overload();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.Example(); return default;
+                case 1: instance.Overload(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1328,11 +1320,7 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericOverridesWithoutTes
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.DeclaredTest();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.DeclaredTest(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1411,11 +1399,7 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericInheritsIntermediat
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.DeclaredTest();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.DeclaredTest(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1494,11 +1478,7 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericOverridesHiddenInte
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.Example();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.Example(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1589,7 +1569,7 @@ internal static class TUnit_TestProject_Bugs__7662_InheritedOnly_T_InheritedTest
         try
         {
             instance.InheritedTest();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1733,7 +1713,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
         try
         {
             instance.Overload(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1813,7 +1793,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         try
         {
             instance.Example(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1890,7 +1870,7 @@ internal static class TUnit_TestProject_Bugs__7662_RetainsInheritedOverloads_T_D
         try
         {
             instance.DifferentArity<int>();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -2044,12 +2024,9 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
     {
         try
         {
-            if (args.Length != 1)
-            {
-                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-            }
+            global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
             instance.Overload(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {

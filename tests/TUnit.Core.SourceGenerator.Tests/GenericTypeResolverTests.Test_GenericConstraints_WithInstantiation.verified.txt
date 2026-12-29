@@ -29,7 +29,7 @@ internal static class TUnit_TestProject_ConstrainedGenericTestClass_T_TestMethod
         try
         {
             instance.TestMethod();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {

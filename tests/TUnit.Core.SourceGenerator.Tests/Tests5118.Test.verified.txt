@@ -21,10 +21,7 @@ internal static class TUnit_TestProject_Bugs__5118_AsyncClassMethodDataSourceTes
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.TestWithAsyncComplexData(cancellationToken));
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.TestWithAsyncComplexData(cancellationToken));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
