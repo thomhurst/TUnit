@@ -50,7 +50,8 @@ public class AssertionExtensionAttribute : Attribute
     /// under this name, and the assertion inverts its own result when the flag is set. The parameter
     /// is supplied by the generated methods and never appears on them. A constructor that does not
     /// take it is reported as TUNITGEN009, because the generated method would otherwise construct
-    /// the positive assertion under the negated name and pass whether the condition holds or not.
+    /// the positive assertion under the negated name and so silently assert the positive
+    /// condition: calling the negated method would pass exactly when the positive one does.
     /// </summary>
     /// <example>
     /// <code>

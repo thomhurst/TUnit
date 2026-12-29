@@ -240,7 +240,8 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         if (wantsNegation && constructorData.Count > 0 && !everyConstructorAcceptsNegation)
         {
             // Emitting the negated method anyway would construct the positive assertion under the
-            // negated name, so the test using it would pass whether the condition holds or not.
+            // negated name, so it would silently assert the positive condition: a test calling the
+            // negated method would pass exactly when the positive one does.
             // Report instead, and emit only the positive surface.
             diagnostic = DiagnosticInfo.Create(
                 NegationParameterMissingRule,
