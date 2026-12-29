@@ -404,6 +404,12 @@ internal sealed class StaticPropertyHandler
             var source = context == null
                 ? await property.InitializerAsync().ConfigureAwait(false)
                 : (await handler._propertyInjector.Value.ReadPropertyDataAsync(context, cancellationToken).ConfigureAwait(false)).Value;
+            // A row can hold a task for the value.
+            if (source is Task task && context?.PropertyType.IsInstanceOfType(task) == false)
+            {
+                await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                source = MethodDataSourceAttribute.GetTaskResult(task);
+            }
             if (source == null) return null;
             Track(source);
             if (context == null) return _value = source;

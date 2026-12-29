@@ -1007,7 +1007,7 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Dynamic code usage is documented. AOT-safe path available via Factory property")]
-    private static object? GetTaskResult(Task task)
+    internal static object? GetTaskResult(Task task)
     {
         var taskType = task.GetType();
 
