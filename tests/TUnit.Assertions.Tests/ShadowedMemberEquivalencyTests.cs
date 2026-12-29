@@ -229,4 +229,85 @@ public class ShadowedMemberEquivalencyTests
     {
         public int Extra { get; set; }
     }
+
+    public class BaseWithStringProperty
+    {
+        public string Name { get; set; } = "";
+    }
+
+    public class DerivedWithFieldOverProperty : BaseWithStringProperty
+    {
+        public new int Name;
+    }
+
+    public class BaseWithReadableSpanName
+    {
+        public string Name { get; set; } = "";
+        public int Id { get; set; }
+    }
+
+    public class DerivedWithSpanOverProperty : BaseWithReadableSpanName
+    {
+        public new ReadOnlySpan<char> Name => "derived".AsSpan();
+    }
+
+    /// <summary>
+    /// A field hiding a base property: the candidate list collects properties before fields, so
+    /// here the later field candidate has to replace the earlier property candidate, the reverse
+    /// of the property-over-field case above.
+    /// </summary>
+    [Test]
+    public async Task FieldHidingAProperty_ComparesTheField_AndIgnoresTheHiddenProperty()
+    {
+        var actual = new DerivedWithFieldOverProperty { Name = 1 };
+        var expected = new DerivedWithFieldOverProperty { Name = 1 };
+        ((BaseWithStringProperty)actual).Name = "only actual";
+        ((BaseWithStringProperty)expected).Name = "only expected";
+
+        await Assert.That(actual).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task FieldHidingAProperty_WithDifferentFieldValues_FailsWithTheFieldValues()
+    {
+        var actual = new DerivedWithFieldOverProperty { Name = 1 };
+        var expected = new DerivedWithFieldOverProperty { Name = 2 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("Property Name did not match");
+        await Assert.That(exception.Message).Contains("Expected: 2");
+        await Assert.That(exception.Message).Contains("Received: 1");
+    }
+
+    /// <summary>
+    /// Name resolution runs before the member filters. A derived ReadOnlySpan property wins the
+    /// name and is then dropped, because a ref struct cannot be boxed into the comparison - and
+    /// dropping it must not bring the hidden base declaration back. The name is not compared at
+    /// all, so two instances that differ only in the hidden base property are equivalent, and the
+    /// other members are still compared.
+    /// </summary>
+    [Test]
+    public async Task SpanPropertyHidingAReadableProperty_SkipsTheNameEntirely()
+    {
+        var actual = new DerivedWithSpanOverProperty { Id = 1 };
+        var expected = new DerivedWithSpanOverProperty { Id = 1 };
+        ((BaseWithReadableSpanName)actual).Name = "only actual";
+        ((BaseWithReadableSpanName)expected).Name = "only expected";
+
+        await Assert.That(actual).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task SpanPropertyHidingAReadableProperty_StillComparesTheOtherMembers()
+    {
+        var actual = new DerivedWithSpanOverProperty { Id = 1 };
+        var expected = new DerivedWithSpanOverProperty { Id = 2 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("Property Id did not match");
+    }
 }
