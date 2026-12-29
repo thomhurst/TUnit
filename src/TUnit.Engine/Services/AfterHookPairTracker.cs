@@ -74,7 +74,7 @@ internal sealed class AfterHookPairTracker
     // First registration wins; subsequent calls short-circuit.
     //
     // Safety of single registration: The CancellationToken passed in is always the session-scoped
-    // token (or a derivative from Parallel.ForEachAsync which is itself linked to the session CT).
+    // token.
     // Per-test timeout tokens are applied inside TestExecutor via a linked source scoped to the test
     // body only — they never reach this method. Therefore when the session cancels,
     // the first test's registered CT still fires regardless of whether that test has completed.
