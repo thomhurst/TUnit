@@ -359,6 +359,26 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig1() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<int, int>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<int, int>)), false)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig2() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<string>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<string>)), true)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig3() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new global::TUnit.Core.ConcreteType(typeof(object)), true)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig4() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.Tasks.ValueTask), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.Tasks.ValueTask)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests>[] Entries;
     static TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMemberShapeTests__TestSource()
     {
@@ -497,10 +517,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests)instance).ObjectProperty ?? global::System.Array.Empty<object>()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Object_Property", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Object_Property", false, __Sig0()),
             methodIndex: 0,
             attributeGroupIndex: 0);
         entries[1] = __builder.Create(
@@ -514,10 +531,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests)instance).ObjectMethod() ?? global::System.Array.Empty<object>()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Object_Method", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Object_Method", false, __Sig0()),
             methodIndex: 1,
             attributeGroupIndex: 0);
         entries[2] = __builder.Create(
@@ -548,10 +562,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests)instance).ReferenceTupleRows ?? global::System.Array.Empty<object>()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Reference_Tuple_Single_Parameter", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<int, int>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<int, int>)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Reference_Tuple_Single_Parameter", false, __Sig1()),
             methodIndex: 3,
             attributeGroupIndex: 0);
         entries[4] = __builder.Create(
@@ -565,10 +576,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests.StaticReferenceTupleRows()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Static_Reference_Tuple_Single_Parameter", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<int, int>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<int, int>)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Static_Reference_Tuple_Single_Parameter", false, __Sig1()),
             methodIndex: 4,
             attributeGroupIndex: 0);
         entries[5] = __builder.Create(
@@ -599,10 +607,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests)instance).OneElementReferenceTupleOfNullRows ?? global::System.Array.Empty<object>()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "One_Element_Reference_Tuple_Holding_Null_Stays_A_Tuple", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<string>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<string>)), true)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "One_Element_Reference_Tuple_Holding_Null_Stays_A_Tuple", false, __Sig2()),
             methodIndex: 6,
             attributeGroupIndex: 0);
         entries[7] = __builder.Create(
@@ -616,10 +621,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => (object?)global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests.StaticOneElementReferenceTupleOfNullRows() ?? global::System.Array.Empty<object>()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Static_One_Element_Reference_Tuple_Holding_Null_Stays_A_Tuple", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<string>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<string>)), true)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Static_One_Element_Reference_Tuple_Holding_Null_Stays_A_Tuple", false, __Sig2()),
             methodIndex: 7,
             attributeGroupIndex: 0);
         entries[8] = __builder.Create(
@@ -630,10 +632,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
 {
     new global::TUnit.Core.ArgumentsAttribute(null),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "One_Element_Reference_Tuple_Null_Argument_Stays_Null", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<string>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<string>)), true)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "One_Element_Reference_Tuple_Null_Argument_Stays_Null", false, __Sig2()),
             methodIndex: 8,
             attributeGroupIndex: 0);
         entries[9] = __builder.Create(
@@ -664,10 +663,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests).GetMethod("PrivateRows", global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.DeclaredOnly, null, global::System.Type.EmptyTypes, null)!.Invoke(instance, null) ?? global::System.Array.Empty<object>()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Private_Method", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Private_Method", false, __Sig0()),
             methodIndex: 10,
             attributeGroupIndex: 0);
         entries[11] = __builder.Create(
@@ -681,10 +677,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => global::System.Array.Find(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests).GetMethods(global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.DeclaredOnly), static m => m.Name == "OverloadedRows" && !m.IsGenericMethodDefinition && m.GetParameters().Length == 0)!.Invoke(instance, null) ?? global::System.Array.Empty<object>()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Private_Method_With_Generic_Overload", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Private_Method_With_Generic_Overload", false, __Sig0()),
             methodIndex: 11,
             attributeGroupIndex: 0);
         entries[12] = __builder.Create(
@@ -700,10 +693,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
     },
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Null_Source_With_SkipIfEmpty_Is_Skipped", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Null_Source_With_SkipIfEmpty_Is_Skipped", false, __Sig0()),
             methodIndex: 12,
             attributeGroupIndex: 0);
         entries[13] = __builder.Create(
@@ -719,10 +709,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
     },
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Null_Async_Source_With_SkipIfEmpty_Is_Skipped", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Null_Async_Source_With_SkipIfEmpty_Is_Skipped", false, __Sig0()),
             methodIndex: 13,
             attributeGroupIndex: 0);
         entries[14] = __builder.Create(
@@ -738,10 +725,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
     },
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Null_Task_Source_With_SkipIfEmpty_Is_Skipped", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Null_Task_Source_With_SkipIfEmpty_Is_Skipped", false, __Sig0()),
             methodIndex: 14,
             attributeGroupIndex: 0);
         entries[15] = __builder.Create(
@@ -755,10 +739,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests)instance).NonGenericTaskRows() ?? global::System.Array.Empty<object>()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Non_Generic_Task", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new global::TUnit.Core.ConcreteType(typeof(object)), true)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Non_Generic_Task", false, __Sig3()),
             methodIndex: 15,
             attributeGroupIndex: 0);
         entries[16] = __builder.Create(
@@ -772,10 +753,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests)instance).NonGenericValueTaskRows ?? global::System.Array.Empty<object>()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Non_Generic_ValueTask", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.Tasks.ValueTask), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.Tasks.ValueTask)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Non_Generic_ValueTask", false, __Sig4()),
             methodIndex: 16,
             attributeGroupIndex: 0);
         entries[17] = __builder.Create(
@@ -789,10 +767,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue(dataGeneratorMetadata, static () => (object?)global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests.StaticNonGenericTaskRows ?? global::System.Array.Empty<object>()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Static_Non_Generic_Task", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new global::TUnit.Core.ConcreteType(typeof(object)), true)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Static_Non_Generic_Task", false, __Sig3()),
             methodIndex: 17,
             attributeGroupIndex: 0);
         entries[18] = __builder.Create(
@@ -806,10 +781,7 @@ internal static class TUnit_TestProject_Bugs__7225_InstanceMethodDataSourceMembe
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue(dataGeneratorMetadata, static () => (object?)global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests.StaticNonGenericValueTaskRows() ?? global::System.Array.Empty<object>()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Static_Non_Generic_ValueTask", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.Tasks.ValueTask), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.Tasks.ValueTask)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7225.InstanceMethodDataSourceMemberShapeTests), "Static_Non_Generic_ValueTask", false, __Sig4()),
             methodIndex: 18,
             attributeGroupIndex: 0);
     }
