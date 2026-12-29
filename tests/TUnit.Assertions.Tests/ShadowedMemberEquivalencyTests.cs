@@ -1,0 +1,232 @@
+namespace TUnit.Assertions.Tests;
+
+/// <summary>
+/// Structural equivalency over types where a derived declaration hides a base one, either with
+/// `new` or through a covariant override. Reflection reports both declarations for such a name,
+/// which used to make member lookup ambiguous and throw out of the assertion. The comparison
+/// uses the most derived declaration — the one C# binds for a reference of the runtime type —
+/// and ignores the hidden base declaration.
+/// </summary>
+public class ShadowedMemberEquivalencyTests
+{
+    public class BaseWithStringName
+    {
+        public string Name { get; set; } = "";
+        public int Id { get; set; }
+    }
+
+    public class DerivedWithIntName : BaseWithStringName
+    {
+        public new int Name { get; set; }
+    }
+
+    public class BaseWithStringField
+    {
+        public string Name = "";
+    }
+
+    public class DerivedWithIntField : BaseWithStringField
+    {
+        public new int Name;
+    }
+
+    public class DerivedWithPropertyOverField : BaseWithStringField
+    {
+        public new int Name { get; set; }
+    }
+
+    public class BaseWithVirtualObject
+    {
+        public virtual object Value => "base";
+    }
+
+    public class DerivedWithCovariantOverride : BaseWithVirtualObject
+    {
+        public override string Value => "derived";
+    }
+
+    private static DerivedWithIntName Derived(int name, string baseName, int id = 1)
+    {
+        var instance = new DerivedWithIntName { Name = name, Id = id };
+        ((BaseWithStringName)instance).Name = baseName;
+        return instance;
+    }
+
+    [Test]
+    public async Task ShadowedProperty_WithEqualValues_Passes()
+    {
+        var actual = new DerivedWithIntName { Name = 1 };
+        var expected = new DerivedWithIntName { Name = 1 };
+
+        await Assert.That(actual).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task ShadowedProperty_WithDifferentValues_FailsWithTheDerivedValues()
+    {
+        var actual = new DerivedWithIntName { Name = 1 };
+        var expected = new DerivedWithIntName { Name = 2 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("Property Name did not match");
+        await Assert.That(exception.Message).Contains("Expected: 2");
+        await Assert.That(exception.Message).Contains("Received: 1");
+    }
+
+    /// <summary>
+    /// The hidden base declaration is not compared at all: it is unreachable from a reference of
+    /// the derived type, and reporting the same name twice with different values in one failure
+    /// message would be unreadable.
+    /// </summary>
+    [Test]
+    public async Task ShadowedProperty_HiddenBaseValues_AreNotCompared()
+    {
+        var actual = Derived(name: 1, baseName: "left");
+        var expected = Derived(name: 1, baseName: "right");
+
+        await Assert.That(actual).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task ShadowedProperty_ReportsTheMemberOnlyOnce_WhenAnotherMemberDiffers()
+    {
+        var actual = Derived(name: 1, baseName: "left", id: 10);
+        var expected = Derived(name: 1, baseName: "right", id: 20);
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("Property Id did not match");
+        await Assert.That(exception.Message).DoesNotContain("left");
+        await Assert.That(exception.Message).DoesNotContain("right");
+    }
+
+    /// <summary>
+    /// The two sides are joined by member name, so each side resolves its own most derived
+    /// declaration. When only one side hides the name, the values of the two winning members are
+    /// compared and a plain value mismatch is reported — including when hiding changed the
+    /// member's type, as it does here from string to int.
+    /// </summary>
+    [Test]
+    public async Task ShadowingChangesMemberType_ComparedAgainstNonShadowingSide_FailsWithValueMismatch()
+    {
+        var actual = Derived(name: 1, baseName: "shadowed");
+        var expected = new BaseWithStringName { Name = "expected", Id = 1 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("Property Name did not match");
+        await Assert.That(exception.Message).Contains("Expected: \"expected\"");
+        await Assert.That(exception.Message).Contains("Received: 1");
+    }
+
+    [Test]
+    public async Task ShadowingChangesMemberType_WithPartialEquivalency_ComparesTheDerivedMember()
+    {
+        var actual = Derived(name: 1, baseName: "shadowed");
+        var expected = new BaseWithStringName { Name = "expected", Id = 1 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency());
+
+        await Assert.That(exception!.Message).Contains("Property Name did not match");
+        await Assert.That(exception.Message).Contains("Received: 1");
+    }
+
+    [Test]
+    public async Task ShadowedField_WithEqualValues_Passes()
+    {
+        var actual = new DerivedWithIntField { Name = 1 };
+        var expected = new DerivedWithIntField { Name = 1 };
+
+        await Assert.That(actual).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task ShadowedField_WithDifferentValues_FailsWithTheDerivedValues()
+    {
+        var actual = new DerivedWithIntField { Name = 1 };
+        var expected = new DerivedWithIntField { Name = 2 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("Property Name did not match");
+        await Assert.That(exception.Message).Contains("Expected: 2");
+        await Assert.That(exception.Message).Contains("Received: 1");
+    }
+
+    [Test]
+    public async Task PropertyShadowingAField_WithDifferentValues_FailsWithTheDerivedValues()
+    {
+        var actual = new DerivedWithPropertyOverField { Name = 1 };
+        var expected = new DerivedWithPropertyOverField { Name = 2 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("Property Name did not match");
+        await Assert.That(exception.Message).Contains("Expected: 2");
+        await Assert.That(exception.Message).Contains("Received: 1");
+    }
+
+    [Test]
+    public async Task CovariantOverride_WithEqualValues_Passes()
+    {
+        await Assert.That(new DerivedWithCovariantOverride())
+            .IsEquivalentTo(new DerivedWithCovariantOverride());
+    }
+
+    [Test]
+    public async Task ShadowedProperty_InACollection_ComparesOnlyTheDerivedDeclaration()
+    {
+        var actual = new List<DerivedWithIntName> { Derived(name: 1, baseName: "left") };
+        var expected = new List<DerivedWithIntName> { Derived(name: 1, baseName: "right") };
+
+        await Assert.That(actual).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task ShadowedProperty_InACollection_WithDifferentDerivedValues_Fails()
+    {
+        var actual = new List<DerivedWithIntName> { Derived(name: 1, baseName: "same") };
+        var expected = new List<DerivedWithIntName> { Derived(name: 2, baseName: "same") };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("differs at member Name");
+        await Assert.That(exception.Message).Contains("expected 2 but found 1");
+    }
+
+    /// <summary>
+    /// Nothing changes for a type that hides no member: the same members are compared, in the
+    /// same order, with the same message.
+    /// </summary>
+    [Test]
+    public async Task NonShadowingDerivedType_IsUnaffected()
+    {
+        var actual = new PlainDerived { Name = "a", Extra = 1 };
+        var expected = new PlainDerived { Name = "b", Extra = 1 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("Property Name did not match");
+        await Assert.That(exception.Message).Contains("Expected: \"b\"");
+        await Assert.That(exception.Message).Contains("Received: \"a\"");
+    }
+
+    public class PlainBase
+    {
+        public string Name { get; set; } = "";
+    }
+
+    public class PlainDerived : PlainBase
+    {
+        public int Extra { get; set; }
+    }
+}
