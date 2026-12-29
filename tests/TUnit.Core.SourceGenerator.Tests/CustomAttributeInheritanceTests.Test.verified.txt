@@ -67,14 +67,10 @@ internal static class TUnit_TestProject_CustomAttributeInheritanceTests__TestSou
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.CustomAttributeInheritanceTests>[]
         {
-            __builder.CreateVoid(
-                methodName: "Test",
-                fullyQualifiedName: "TUnit.TestProject.CustomAttributeInheritanceTests.Test",
-                lineNumber: 9,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("Test", "TUnit.TestProject.CustomAttributeInheritanceTests.Test", 9, 0, 0, Columns_Scrubbed),
         };
     }
 }

@@ -185,6 +185,7 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
                 new global::TUnit.Core.ArgumentsAttribute("ctor"),
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>[]
         {
             __builder.Create(
@@ -235,12 +236,7 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
                 }),
                 methodIndex: 2,
                 attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Dynamic_Constructor_Parameter_And_Property_Are_Set",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Constructor_Parameter_And_Property_Are_Set",
-                lineNumber: 48,
-                methodIndex: 3,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Dynamic_Constructor_Parameter_And_Property_Are_Set", "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Constructor_Parameter_And_Property_Are_Set", 48, 3, 0, Columns_Scrubbed),
         };
     }
 }

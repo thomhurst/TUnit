@@ -724,74 +724,20 @@ internal static class TUnit_TestProject_EntryChunking_ElevenPlainEntryTests__Tes
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ElevenPlainEntryTests>[]
         {
-            __builder.CreateVoid(
-                methodName: "Plain00",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain00",
-                lineNumber: 149,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain01",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain01",
-                lineNumber: 154,
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain02",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain02",
-                lineNumber: 159,
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain03",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain03",
-                lineNumber: 164,
-                methodIndex: 3,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain04",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain04",
-                lineNumber: 169,
-                methodIndex: 4,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain05",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain05",
-                lineNumber: 174,
-                methodIndex: 5,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain06",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain06",
-                lineNumber: 179,
-                methodIndex: 6,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain07",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain07",
-                lineNumber: 184,
-                methodIndex: 7,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain08",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain08",
-                lineNumber: 189,
-                methodIndex: 8,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain09",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain09",
-                lineNumber: 194,
-                methodIndex: 9,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain10",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain10",
-                lineNumber: 199,
-                methodIndex: 10,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("Plain00", "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain00", 149, 0, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain01", "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain01", 154, 1, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain02", "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain02", 159, 2, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain03", "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain03", 164, 3, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain04", "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain04", 169, 4, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain05", "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain05", 174, 5, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain06", "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain06", 179, 6, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain07", "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain07", 184, 7, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain08", "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain08", 189, 8, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain09", "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain09", 194, 9, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain10", "TUnit.TestProject.EntryChunking.ElevenPlainEntryTests.Plain10", 199, 10, 0, Columns_Scrubbed),
         };
     }
 }
@@ -995,80 +941,21 @@ internal static class TUnit_TestProject_EntryChunking_ManyPlainOneDataDrivenEntr
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests>[]
         {
-            __builder.CreateVoid(
-                methodName: "Plain00",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain00",
-                lineNumber: 209,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain01",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain01",
-                lineNumber: 214,
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain02",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain02",
-                lineNumber: 219,
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain03",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain03",
-                lineNumber: 224,
-                methodIndex: 3,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain04",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain04",
-                lineNumber: 229,
-                methodIndex: 4,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain05",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain05",
-                lineNumber: 234,
-                methodIndex: 5,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain06",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain06",
-                lineNumber: 239,
-                methodIndex: 6,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain07",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain07",
-                lineNumber: 244,
-                methodIndex: 7,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain08",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain08",
-                lineNumber: 249,
-                methodIndex: 8,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain09",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain09",
-                lineNumber: 254,
-                methodIndex: 9,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain10",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain10",
-                lineNumber: 259,
-                methodIndex: 10,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain11",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain11",
-                lineNumber: 264,
-                methodIndex: 11,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("Plain00", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain00", 209, 0, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain01", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain01", 214, 1, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain02", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain02", 219, 2, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain03", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain03", 224, 3, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain04", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain04", 229, 4, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain05", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain05", 234, 5, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain06", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain06", 239, 6, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain07", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain07", 244, 7, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain08", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain08", 249, 8, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain09", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain09", 254, 9, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain10", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain10", 259, 10, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain11", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain11", 264, 11, 0, Columns_Scrubbed),
             __builder.Create(
                 methodName: "Data12",
                 fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Data12",
@@ -1084,78 +971,18 @@ internal static class TUnit_TestProject_EntryChunking_ManyPlainOneDataDrivenEntr
                 }),
                 methodIndex: 12,
                 attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain13",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain13",
-                lineNumber: 275,
-                methodIndex: 13,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain14",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain14",
-                lineNumber: 280,
-                methodIndex: 14,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain15",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain15",
-                lineNumber: 285,
-                methodIndex: 15,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain16",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain16",
-                lineNumber: 290,
-                methodIndex: 16,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain17",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain17",
-                lineNumber: 295,
-                methodIndex: 17,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain18",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain18",
-                lineNumber: 300,
-                methodIndex: 18,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain19",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain19",
-                lineNumber: 305,
-                methodIndex: 19,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain20",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain20",
-                lineNumber: 310,
-                methodIndex: 20,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain21",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain21",
-                lineNumber: 315,
-                methodIndex: 21,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain22",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain22",
-                lineNumber: 320,
-                methodIndex: 22,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain23",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain23",
-                lineNumber: 325,
-                methodIndex: 23,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Plain24",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain24",
-                lineNumber: 330,
-                methodIndex: 24,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("Plain13", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain13", 275, 13, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain14", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain14", 280, 14, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain15", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain15", 285, 15, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain16", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain16", 290, 16, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain17", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain17", 295, 17, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain18", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain18", 300, 18, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain19", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain19", 305, 19, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain20", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain20", 310, 20, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain21", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain21", 315, 21, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain22", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain22", 320, 22, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain23", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain23", 325, 23, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Plain24", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain24", 330, 24, 0, Columns_Scrubbed),
         };
     }
 }
@@ -1382,6 +1209,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests>[20];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -1389,18 +1217,8 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     }
     private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests>[] entries)
     {
-        entries[0] = __builder.CreateVoid(
-            methodName: "Plain00",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain00",
-            lineNumber: 340,
-            methodIndex: 0,
-            attributeGroupIndex: 0);
-        entries[1] = __builder.CreateVoid(
-            methodName: "Plain01",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain01",
-            lineNumber: 345,
-            methodIndex: 1,
-            attributeGroupIndex: 0);
+        entries[0] = __builder.CreateVoid("Plain00", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain00", 340, 0, 0, Columns_Scrubbed);
+        entries[1] = __builder.CreateVoid("Plain01", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain01", 345, 1, 0, Columns_Scrubbed);
         entries[2] = __builder.Create(
             methodName: "Data02",
             fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data02",
@@ -1437,12 +1255,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data04", false, __Sig0()),
             methodIndex: 4,
             attributeGroupIndex: 0);
-        entries[5] = __builder.CreateVoid(
-            methodName: "Plain05",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain05",
-            lineNumber: 368,
-            methodIndex: 5,
-            attributeGroupIndex: 0);
+        entries[5] = __builder.CreateVoid("Plain05", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain05", 368, 5, 0, Columns_Scrubbed);
         entries[6] = __builder.Create(
             methodName: "Data06",
             fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data06",
@@ -1491,18 +1304,8 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data09", false, __Sig0()),
             methodIndex: 9,
             attributeGroupIndex: 0);
-        entries[10] = __builder.CreateVoid(
-            methodName: "Plain10",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain10",
-            lineNumber: 397,
-            methodIndex: 10,
-            attributeGroupIndex: 0);
-        entries[11] = __builder.CreateVoid(
-            methodName: "Plain11",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain11",
-            lineNumber: 402,
-            methodIndex: 11,
-            attributeGroupIndex: 0);
+        entries[10] = __builder.CreateVoid("Plain10", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain10", 397, 10, 0, Columns_Scrubbed);
+        entries[11] = __builder.CreateVoid("Plain11", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain11", 402, 11, 0, Columns_Scrubbed);
         entries[12] = __builder.Create(
             methodName: "Data12",
             fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data12",
@@ -1539,12 +1342,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data14", false, __Sig0()),
             methodIndex: 14,
             attributeGroupIndex: 0);
-        entries[15] = __builder.CreateVoid(
-            methodName: "Plain15",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain15",
-            lineNumber: 425,
-            methodIndex: 15,
-            attributeGroupIndex: 0);
+        entries[15] = __builder.CreateVoid("Plain15", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain15", 425, 15, 0, Columns_Scrubbed);
     }
     private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests>[] entries)
     {
@@ -1572,18 +1370,8 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data17", false, __Sig0()),
             methodIndex: 17,
             attributeGroupIndex: 0);
-        entries[18] = __builder.CreateVoid(
-            methodName: "Plain18",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain18",
-            lineNumber: 442,
-            methodIndex: 18,
-            attributeGroupIndex: 0);
-        entries[19] = __builder.CreateVoid(
-            methodName: "Plain19",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain19",
-            lineNumber: 447,
-            methodIndex: 19,
-            attributeGroupIndex: 0);
+        entries[18] = __builder.CreateVoid("Plain18", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain18", 442, 18, 0, Columns_Scrubbed);
+        entries[19] = __builder.CreateVoid("Plain19", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain19", 447, 19, 0, Columns_Scrubbed);
     }
 }
 internal static partial class TUnit_TestRegistration
@@ -2260,6 +2048,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests>[111];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -2327,609 +2116,109 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data004", false, __Sig0()),
             methodIndex: 4,
             attributeGroupIndex: 0);
-        entries[5] = __builder.CreateVoid(
-            methodName: "Plain005",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain005",
-            lineNumber: 488,
-            methodIndex: 5,
-            attributeGroupIndex: 0);
-        entries[6] = __builder.CreateVoid(
-            methodName: "Plain006",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain006",
-            lineNumber: 493,
-            methodIndex: 6,
-            attributeGroupIndex: 0);
-        entries[7] = __builder.CreateVoid(
-            methodName: "Plain007",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain007",
-            lineNumber: 498,
-            methodIndex: 7,
-            attributeGroupIndex: 0);
-        entries[8] = __builder.CreateVoid(
-            methodName: "Plain008",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain008",
-            lineNumber: 503,
-            methodIndex: 8,
-            attributeGroupIndex: 0);
-        entries[9] = __builder.CreateVoid(
-            methodName: "Plain009",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain009",
-            lineNumber: 508,
-            methodIndex: 9,
-            attributeGroupIndex: 0);
-        entries[10] = __builder.CreateVoid(
-            methodName: "Plain010",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain010",
-            lineNumber: 513,
-            methodIndex: 10,
-            attributeGroupIndex: 0);
-        entries[11] = __builder.CreateVoid(
-            methodName: "Plain011",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain011",
-            lineNumber: 518,
-            methodIndex: 11,
-            attributeGroupIndex: 0);
-        entries[12] = __builder.CreateVoid(
-            methodName: "Plain012",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain012",
-            lineNumber: 523,
-            methodIndex: 12,
-            attributeGroupIndex: 0);
-        entries[13] = __builder.CreateVoid(
-            methodName: "Plain013",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain013",
-            lineNumber: 528,
-            methodIndex: 13,
-            attributeGroupIndex: 0);
-        entries[14] = __builder.CreateVoid(
-            methodName: "Plain014",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain014",
-            lineNumber: 533,
-            methodIndex: 14,
-            attributeGroupIndex: 0);
-        entries[15] = __builder.CreateVoid(
-            methodName: "Plain015",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain015",
-            lineNumber: 538,
-            methodIndex: 15,
-            attributeGroupIndex: 0);
-        entries[16] = __builder.CreateVoid(
-            methodName: "Plain016",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain016",
-            lineNumber: 543,
-            methodIndex: 16,
-            attributeGroupIndex: 0);
-        entries[17] = __builder.CreateVoid(
-            methodName: "Plain017",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain017",
-            lineNumber: 548,
-            methodIndex: 17,
-            attributeGroupIndex: 0);
-        entries[18] = __builder.CreateVoid(
-            methodName: "Plain018",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain018",
-            lineNumber: 553,
-            methodIndex: 18,
-            attributeGroupIndex: 0);
-        entries[19] = __builder.CreateVoid(
-            methodName: "Plain019",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain019",
-            lineNumber: 558,
-            methodIndex: 19,
-            attributeGroupIndex: 0);
-        entries[20] = __builder.CreateVoid(
-            methodName: "Plain020",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain020",
-            lineNumber: 563,
-            methodIndex: 20,
-            attributeGroupIndex: 0);
-        entries[21] = __builder.CreateVoid(
-            methodName: "Plain021",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain021",
-            lineNumber: 568,
-            methodIndex: 21,
-            attributeGroupIndex: 0);
-        entries[22] = __builder.CreateVoid(
-            methodName: "Plain022",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain022",
-            lineNumber: 573,
-            methodIndex: 22,
-            attributeGroupIndex: 0);
-        entries[23] = __builder.CreateVoid(
-            methodName: "Plain023",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain023",
-            lineNumber: 578,
-            methodIndex: 23,
-            attributeGroupIndex: 0);
-        entries[24] = __builder.CreateVoid(
-            methodName: "Plain024",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain024",
-            lineNumber: 583,
-            methodIndex: 24,
-            attributeGroupIndex: 0);
-        entries[25] = __builder.CreateVoid(
-            methodName: "Plain025",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain025",
-            lineNumber: 588,
-            methodIndex: 25,
-            attributeGroupIndex: 0);
-        entries[26] = __builder.CreateVoid(
-            methodName: "Plain026",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain026",
-            lineNumber: 593,
-            methodIndex: 26,
-            attributeGroupIndex: 0);
-        entries[27] = __builder.CreateVoid(
-            methodName: "Plain027",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain027",
-            lineNumber: 598,
-            methodIndex: 27,
-            attributeGroupIndex: 0);
-        entries[28] = __builder.CreateVoid(
-            methodName: "Plain028",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain028",
-            lineNumber: 603,
-            methodIndex: 28,
-            attributeGroupIndex: 0);
-        entries[29] = __builder.CreateVoid(
-            methodName: "Plain029",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain029",
-            lineNumber: 608,
-            methodIndex: 29,
-            attributeGroupIndex: 0);
-        entries[30] = __builder.CreateVoid(
-            methodName: "Plain030",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain030",
-            lineNumber: 613,
-            methodIndex: 30,
-            attributeGroupIndex: 0);
-        entries[31] = __builder.CreateVoid(
-            methodName: "Plain031",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain031",
-            lineNumber: 618,
-            methodIndex: 31,
-            attributeGroupIndex: 0);
-        entries[32] = __builder.CreateVoid(
-            methodName: "Plain032",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain032",
-            lineNumber: 623,
-            methodIndex: 32,
-            attributeGroupIndex: 0);
-        entries[33] = __builder.CreateVoid(
-            methodName: "Plain033",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain033",
-            lineNumber: 628,
-            methodIndex: 33,
-            attributeGroupIndex: 0);
-        entries[34] = __builder.CreateVoid(
-            methodName: "Plain034",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain034",
-            lineNumber: 633,
-            methodIndex: 34,
-            attributeGroupIndex: 0);
-        entries[35] = __builder.CreateVoid(
-            methodName: "Plain035",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain035",
-            lineNumber: 638,
-            methodIndex: 35,
-            attributeGroupIndex: 0);
-        entries[36] = __builder.CreateVoid(
-            methodName: "Plain036",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain036",
-            lineNumber: 643,
-            methodIndex: 36,
-            attributeGroupIndex: 0);
-        entries[37] = __builder.CreateVoid(
-            methodName: "Plain037",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain037",
-            lineNumber: 648,
-            methodIndex: 37,
-            attributeGroupIndex: 0);
-        entries[38] = __builder.CreateVoid(
-            methodName: "Plain038",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain038",
-            lineNumber: 653,
-            methodIndex: 38,
-            attributeGroupIndex: 0);
-        entries[39] = __builder.CreateVoid(
-            methodName: "Plain039",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain039",
-            lineNumber: 658,
-            methodIndex: 39,
-            attributeGroupIndex: 0);
-        entries[40] = __builder.CreateVoid(
-            methodName: "Plain040",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain040",
-            lineNumber: 663,
-            methodIndex: 40,
-            attributeGroupIndex: 0);
-        entries[41] = __builder.CreateVoid(
-            methodName: "Plain041",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain041",
-            lineNumber: 668,
-            methodIndex: 41,
-            attributeGroupIndex: 0);
-        entries[42] = __builder.CreateVoid(
-            methodName: "Plain042",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain042",
-            lineNumber: 673,
-            methodIndex: 42,
-            attributeGroupIndex: 0);
-        entries[43] = __builder.CreateVoid(
-            methodName: "Plain043",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain043",
-            lineNumber: 678,
-            methodIndex: 43,
-            attributeGroupIndex: 0);
-        entries[44] = __builder.CreateVoid(
-            methodName: "Plain044",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain044",
-            lineNumber: 683,
-            methodIndex: 44,
-            attributeGroupIndex: 0);
-        entries[45] = __builder.CreateVoid(
-            methodName: "Plain045",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain045",
-            lineNumber: 688,
-            methodIndex: 45,
-            attributeGroupIndex: 0);
-        entries[46] = __builder.CreateVoid(
-            methodName: "Plain046",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain046",
-            lineNumber: 693,
-            methodIndex: 46,
-            attributeGroupIndex: 0);
-        entries[47] = __builder.CreateVoid(
-            methodName: "Plain047",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain047",
-            lineNumber: 698,
-            methodIndex: 47,
-            attributeGroupIndex: 0);
-        entries[48] = __builder.CreateVoid(
-            methodName: "Plain048",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain048",
-            lineNumber: 703,
-            methodIndex: 48,
-            attributeGroupIndex: 0);
-        entries[49] = __builder.CreateVoid(
-            methodName: "Plain049",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain049",
-            lineNumber: 708,
-            methodIndex: 49,
-            attributeGroupIndex: 0);
-        entries[50] = __builder.CreateVoid(
-            methodName: "Plain050",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain050",
-            lineNumber: 713,
-            methodIndex: 50,
-            attributeGroupIndex: 0);
-        entries[51] = __builder.CreateVoid(
-            methodName: "Plain051",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain051",
-            lineNumber: 718,
-            methodIndex: 51,
-            attributeGroupIndex: 0);
-        entries[52] = __builder.CreateVoid(
-            methodName: "Plain052",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain052",
-            lineNumber: 723,
-            methodIndex: 52,
-            attributeGroupIndex: 0);
-        entries[53] = __builder.CreateVoid(
-            methodName: "Plain053",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain053",
-            lineNumber: 728,
-            methodIndex: 53,
-            attributeGroupIndex: 0);
-        entries[54] = __builder.CreateVoid(
-            methodName: "Plain054",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain054",
-            lineNumber: 733,
-            methodIndex: 54,
-            attributeGroupIndex: 0);
-        entries[55] = __builder.CreateVoid(
-            methodName: "Plain055",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain055",
-            lineNumber: 738,
-            methodIndex: 55,
-            attributeGroupIndex: 0);
-        entries[56] = __builder.CreateVoid(
-            methodName: "Plain056",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain056",
-            lineNumber: 743,
-            methodIndex: 56,
-            attributeGroupIndex: 0);
-        entries[57] = __builder.CreateVoid(
-            methodName: "Plain057",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain057",
-            lineNumber: 748,
-            methodIndex: 57,
-            attributeGroupIndex: 0);
-        entries[58] = __builder.CreateVoid(
-            methodName: "Plain058",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain058",
-            lineNumber: 753,
-            methodIndex: 58,
-            attributeGroupIndex: 0);
-        entries[59] = __builder.CreateVoid(
-            methodName: "Plain059",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain059",
-            lineNumber: 758,
-            methodIndex: 59,
-            attributeGroupIndex: 0);
-        entries[60] = __builder.CreateVoid(
-            methodName: "Plain060",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain060",
-            lineNumber: 763,
-            methodIndex: 60,
-            attributeGroupIndex: 0);
-        entries[61] = __builder.CreateVoid(
-            methodName: "Plain061",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain061",
-            lineNumber: 768,
-            methodIndex: 61,
-            attributeGroupIndex: 0);
-        entries[62] = __builder.CreateVoid(
-            methodName: "Plain062",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain062",
-            lineNumber: 773,
-            methodIndex: 62,
-            attributeGroupIndex: 0);
-        entries[63] = __builder.CreateVoid(
-            methodName: "Plain063",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain063",
-            lineNumber: 778,
-            methodIndex: 63,
-            attributeGroupIndex: 0);
-        entries[64] = __builder.CreateVoid(
-            methodName: "Plain064",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain064",
-            lineNumber: 783,
-            methodIndex: 64,
-            attributeGroupIndex: 0);
-        entries[65] = __builder.CreateVoid(
-            methodName: "Plain065",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain065",
-            lineNumber: 788,
-            methodIndex: 65,
-            attributeGroupIndex: 0);
-        entries[66] = __builder.CreateVoid(
-            methodName: "Plain066",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain066",
-            lineNumber: 793,
-            methodIndex: 66,
-            attributeGroupIndex: 0);
-        entries[67] = __builder.CreateVoid(
-            methodName: "Plain067",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain067",
-            lineNumber: 798,
-            methodIndex: 67,
-            attributeGroupIndex: 0);
-        entries[68] = __builder.CreateVoid(
-            methodName: "Plain068",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain068",
-            lineNumber: 803,
-            methodIndex: 68,
-            attributeGroupIndex: 0);
-        entries[69] = __builder.CreateVoid(
-            methodName: "Plain069",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain069",
-            lineNumber: 808,
-            methodIndex: 69,
-            attributeGroupIndex: 0);
-        entries[70] = __builder.CreateVoid(
-            methodName: "Plain070",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain070",
-            lineNumber: 813,
-            methodIndex: 70,
-            attributeGroupIndex: 0);
-        entries[71] = __builder.CreateVoid(
-            methodName: "Plain071",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain071",
-            lineNumber: 818,
-            methodIndex: 71,
-            attributeGroupIndex: 0);
-        entries[72] = __builder.CreateVoid(
-            methodName: "Plain072",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain072",
-            lineNumber: 823,
-            methodIndex: 72,
-            attributeGroupIndex: 0);
-        entries[73] = __builder.CreateVoid(
-            methodName: "Plain073",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain073",
-            lineNumber: 828,
-            methodIndex: 73,
-            attributeGroupIndex: 0);
-        entries[74] = __builder.CreateVoid(
-            methodName: "Plain074",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain074",
-            lineNumber: 833,
-            methodIndex: 74,
-            attributeGroupIndex: 0);
-        entries[75] = __builder.CreateVoid(
-            methodName: "Plain075",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain075",
-            lineNumber: 838,
-            methodIndex: 75,
-            attributeGroupIndex: 0);
-        entries[76] = __builder.CreateVoid(
-            methodName: "Plain076",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain076",
-            lineNumber: 843,
-            methodIndex: 76,
-            attributeGroupIndex: 0);
-        entries[77] = __builder.CreateVoid(
-            methodName: "Plain077",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain077",
-            lineNumber: 848,
-            methodIndex: 77,
-            attributeGroupIndex: 0);
-        entries[78] = __builder.CreateVoid(
-            methodName: "Plain078",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain078",
-            lineNumber: 853,
-            methodIndex: 78,
-            attributeGroupIndex: 0);
-        entries[79] = __builder.CreateVoid(
-            methodName: "Plain079",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain079",
-            lineNumber: 858,
-            methodIndex: 79,
-            attributeGroupIndex: 0);
-        entries[80] = __builder.CreateVoid(
-            methodName: "Plain080",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain080",
-            lineNumber: 863,
-            methodIndex: 80,
-            attributeGroupIndex: 0);
-        entries[81] = __builder.CreateVoid(
-            methodName: "Plain081",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain081",
-            lineNumber: 868,
-            methodIndex: 81,
-            attributeGroupIndex: 0);
-        entries[82] = __builder.CreateVoid(
-            methodName: "Plain082",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain082",
-            lineNumber: 873,
-            methodIndex: 82,
-            attributeGroupIndex: 0);
-        entries[83] = __builder.CreateVoid(
-            methodName: "Plain083",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain083",
-            lineNumber: 878,
-            methodIndex: 83,
-            attributeGroupIndex: 0);
-        entries[84] = __builder.CreateVoid(
-            methodName: "Plain084",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain084",
-            lineNumber: 883,
-            methodIndex: 84,
-            attributeGroupIndex: 0);
-        entries[85] = __builder.CreateVoid(
-            methodName: "Plain085",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain085",
-            lineNumber: 888,
-            methodIndex: 85,
-            attributeGroupIndex: 0);
-        entries[86] = __builder.CreateVoid(
-            methodName: "Plain086",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain086",
-            lineNumber: 893,
-            methodIndex: 86,
-            attributeGroupIndex: 0);
-        entries[87] = __builder.CreateVoid(
-            methodName: "Plain087",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain087",
-            lineNumber: 898,
-            methodIndex: 87,
-            attributeGroupIndex: 0);
-        entries[88] = __builder.CreateVoid(
-            methodName: "Plain088",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain088",
-            lineNumber: 903,
-            methodIndex: 88,
-            attributeGroupIndex: 0);
-        entries[89] = __builder.CreateVoid(
-            methodName: "Plain089",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain089",
-            lineNumber: 908,
-            methodIndex: 89,
-            attributeGroupIndex: 0);
-        entries[90] = __builder.CreateVoid(
-            methodName: "Plain090",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain090",
-            lineNumber: 913,
-            methodIndex: 90,
-            attributeGroupIndex: 0);
-        entries[91] = __builder.CreateVoid(
-            methodName: "Plain091",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain091",
-            lineNumber: 918,
-            methodIndex: 91,
-            attributeGroupIndex: 0);
-        entries[92] = __builder.CreateVoid(
-            methodName: "Plain092",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain092",
-            lineNumber: 923,
-            methodIndex: 92,
-            attributeGroupIndex: 0);
-        entries[93] = __builder.CreateVoid(
-            methodName: "Plain093",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain093",
-            lineNumber: 928,
-            methodIndex: 93,
-            attributeGroupIndex: 0);
-        entries[94] = __builder.CreateVoid(
-            methodName: "Plain094",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain094",
-            lineNumber: 933,
-            methodIndex: 94,
-            attributeGroupIndex: 0);
-        entries[95] = __builder.CreateVoid(
-            methodName: "Plain095",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain095",
-            lineNumber: 938,
-            methodIndex: 95,
-            attributeGroupIndex: 0);
-        entries[96] = __builder.CreateVoid(
-            methodName: "Plain096",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain096",
-            lineNumber: 943,
-            methodIndex: 96,
-            attributeGroupIndex: 0);
-        entries[97] = __builder.CreateVoid(
-            methodName: "Plain097",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain097",
-            lineNumber: 948,
-            methodIndex: 97,
-            attributeGroupIndex: 0);
-        entries[98] = __builder.CreateVoid(
-            methodName: "Plain098",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain098",
-            lineNumber: 953,
-            methodIndex: 98,
-            attributeGroupIndex: 0);
-        entries[99] = __builder.CreateVoid(
-            methodName: "Plain099",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain099",
-            lineNumber: 958,
-            methodIndex: 99,
-            attributeGroupIndex: 0);
+        entries[5] = __builder.CreateVoid("Plain005", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain005", 488, 5, 0, Columns_Scrubbed);
+        entries[6] = __builder.CreateVoid("Plain006", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain006", 493, 6, 0, Columns_Scrubbed);
+        entries[7] = __builder.CreateVoid("Plain007", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain007", 498, 7, 0, Columns_Scrubbed);
+        entries[8] = __builder.CreateVoid("Plain008", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain008", 503, 8, 0, Columns_Scrubbed);
+        entries[9] = __builder.CreateVoid("Plain009", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain009", 508, 9, 0, Columns_Scrubbed);
+        entries[10] = __builder.CreateVoid("Plain010", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain010", 513, 10, 0, Columns_Scrubbed);
+        entries[11] = __builder.CreateVoid("Plain011", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain011", 518, 11, 0, Columns_Scrubbed);
+        entries[12] = __builder.CreateVoid("Plain012", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain012", 523, 12, 0, Columns_Scrubbed);
+        entries[13] = __builder.CreateVoid("Plain013", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain013", 528, 13, 0, Columns_Scrubbed);
+        entries[14] = __builder.CreateVoid("Plain014", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain014", 533, 14, 0, Columns_Scrubbed);
+        entries[15] = __builder.CreateVoid("Plain015", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain015", 538, 15, 0, Columns_Scrubbed);
+        entries[16] = __builder.CreateVoid("Plain016", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain016", 543, 16, 0, Columns_Scrubbed);
+        entries[17] = __builder.CreateVoid("Plain017", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain017", 548, 17, 0, Columns_Scrubbed);
+        entries[18] = __builder.CreateVoid("Plain018", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain018", 553, 18, 0, Columns_Scrubbed);
+        entries[19] = __builder.CreateVoid("Plain019", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain019", 558, 19, 0, Columns_Scrubbed);
+        entries[20] = __builder.CreateVoid("Plain020", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain020", 563, 20, 0, Columns_Scrubbed);
+        entries[21] = __builder.CreateVoid("Plain021", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain021", 568, 21, 0, Columns_Scrubbed);
+        entries[22] = __builder.CreateVoid("Plain022", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain022", 573, 22, 0, Columns_Scrubbed);
+        entries[23] = __builder.CreateVoid("Plain023", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain023", 578, 23, 0, Columns_Scrubbed);
+        entries[24] = __builder.CreateVoid("Plain024", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain024", 583, 24, 0, Columns_Scrubbed);
+        entries[25] = __builder.CreateVoid("Plain025", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain025", 588, 25, 0, Columns_Scrubbed);
+        entries[26] = __builder.CreateVoid("Plain026", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain026", 593, 26, 0, Columns_Scrubbed);
+        entries[27] = __builder.CreateVoid("Plain027", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain027", 598, 27, 0, Columns_Scrubbed);
+        entries[28] = __builder.CreateVoid("Plain028", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain028", 603, 28, 0, Columns_Scrubbed);
+        entries[29] = __builder.CreateVoid("Plain029", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain029", 608, 29, 0, Columns_Scrubbed);
+        entries[30] = __builder.CreateVoid("Plain030", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain030", 613, 30, 0, Columns_Scrubbed);
+        entries[31] = __builder.CreateVoid("Plain031", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain031", 618, 31, 0, Columns_Scrubbed);
+        entries[32] = __builder.CreateVoid("Plain032", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain032", 623, 32, 0, Columns_Scrubbed);
+        entries[33] = __builder.CreateVoid("Plain033", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain033", 628, 33, 0, Columns_Scrubbed);
+        entries[34] = __builder.CreateVoid("Plain034", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain034", 633, 34, 0, Columns_Scrubbed);
+        entries[35] = __builder.CreateVoid("Plain035", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain035", 638, 35, 0, Columns_Scrubbed);
+        entries[36] = __builder.CreateVoid("Plain036", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain036", 643, 36, 0, Columns_Scrubbed);
+        entries[37] = __builder.CreateVoid("Plain037", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain037", 648, 37, 0, Columns_Scrubbed);
+        entries[38] = __builder.CreateVoid("Plain038", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain038", 653, 38, 0, Columns_Scrubbed);
+        entries[39] = __builder.CreateVoid("Plain039", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain039", 658, 39, 0, Columns_Scrubbed);
+        entries[40] = __builder.CreateVoid("Plain040", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain040", 663, 40, 0, Columns_Scrubbed);
+        entries[41] = __builder.CreateVoid("Plain041", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain041", 668, 41, 0, Columns_Scrubbed);
+        entries[42] = __builder.CreateVoid("Plain042", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain042", 673, 42, 0, Columns_Scrubbed);
+        entries[43] = __builder.CreateVoid("Plain043", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain043", 678, 43, 0, Columns_Scrubbed);
+        entries[44] = __builder.CreateVoid("Plain044", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain044", 683, 44, 0, Columns_Scrubbed);
+        entries[45] = __builder.CreateVoid("Plain045", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain045", 688, 45, 0, Columns_Scrubbed);
+        entries[46] = __builder.CreateVoid("Plain046", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain046", 693, 46, 0, Columns_Scrubbed);
+        entries[47] = __builder.CreateVoid("Plain047", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain047", 698, 47, 0, Columns_Scrubbed);
+        entries[48] = __builder.CreateVoid("Plain048", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain048", 703, 48, 0, Columns_Scrubbed);
+        entries[49] = __builder.CreateVoid("Plain049", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain049", 708, 49, 0, Columns_Scrubbed);
+        entries[50] = __builder.CreateVoid("Plain050", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain050", 713, 50, 0, Columns_Scrubbed);
+        entries[51] = __builder.CreateVoid("Plain051", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain051", 718, 51, 0, Columns_Scrubbed);
+        entries[52] = __builder.CreateVoid("Plain052", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain052", 723, 52, 0, Columns_Scrubbed);
+        entries[53] = __builder.CreateVoid("Plain053", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain053", 728, 53, 0, Columns_Scrubbed);
+        entries[54] = __builder.CreateVoid("Plain054", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain054", 733, 54, 0, Columns_Scrubbed);
+        entries[55] = __builder.CreateVoid("Plain055", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain055", 738, 55, 0, Columns_Scrubbed);
+        entries[56] = __builder.CreateVoid("Plain056", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain056", 743, 56, 0, Columns_Scrubbed);
+        entries[57] = __builder.CreateVoid("Plain057", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain057", 748, 57, 0, Columns_Scrubbed);
+        entries[58] = __builder.CreateVoid("Plain058", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain058", 753, 58, 0, Columns_Scrubbed);
+        entries[59] = __builder.CreateVoid("Plain059", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain059", 758, 59, 0, Columns_Scrubbed);
+        entries[60] = __builder.CreateVoid("Plain060", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain060", 763, 60, 0, Columns_Scrubbed);
+        entries[61] = __builder.CreateVoid("Plain061", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain061", 768, 61, 0, Columns_Scrubbed);
+        entries[62] = __builder.CreateVoid("Plain062", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain062", 773, 62, 0, Columns_Scrubbed);
+        entries[63] = __builder.CreateVoid("Plain063", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain063", 778, 63, 0, Columns_Scrubbed);
+        entries[64] = __builder.CreateVoid("Plain064", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain064", 783, 64, 0, Columns_Scrubbed);
+        entries[65] = __builder.CreateVoid("Plain065", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain065", 788, 65, 0, Columns_Scrubbed);
+        entries[66] = __builder.CreateVoid("Plain066", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain066", 793, 66, 0, Columns_Scrubbed);
+        entries[67] = __builder.CreateVoid("Plain067", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain067", 798, 67, 0, Columns_Scrubbed);
+        entries[68] = __builder.CreateVoid("Plain068", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain068", 803, 68, 0, Columns_Scrubbed);
+        entries[69] = __builder.CreateVoid("Plain069", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain069", 808, 69, 0, Columns_Scrubbed);
+        entries[70] = __builder.CreateVoid("Plain070", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain070", 813, 70, 0, Columns_Scrubbed);
+        entries[71] = __builder.CreateVoid("Plain071", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain071", 818, 71, 0, Columns_Scrubbed);
+        entries[72] = __builder.CreateVoid("Plain072", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain072", 823, 72, 0, Columns_Scrubbed);
+        entries[73] = __builder.CreateVoid("Plain073", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain073", 828, 73, 0, Columns_Scrubbed);
+        entries[74] = __builder.CreateVoid("Plain074", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain074", 833, 74, 0, Columns_Scrubbed);
+        entries[75] = __builder.CreateVoid("Plain075", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain075", 838, 75, 0, Columns_Scrubbed);
+        entries[76] = __builder.CreateVoid("Plain076", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain076", 843, 76, 0, Columns_Scrubbed);
+        entries[77] = __builder.CreateVoid("Plain077", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain077", 848, 77, 0, Columns_Scrubbed);
+        entries[78] = __builder.CreateVoid("Plain078", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain078", 853, 78, 0, Columns_Scrubbed);
+        entries[79] = __builder.CreateVoid("Plain079", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain079", 858, 79, 0, Columns_Scrubbed);
+        entries[80] = __builder.CreateVoid("Plain080", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain080", 863, 80, 0, Columns_Scrubbed);
+        entries[81] = __builder.CreateVoid("Plain081", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain081", 868, 81, 0, Columns_Scrubbed);
+        entries[82] = __builder.CreateVoid("Plain082", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain082", 873, 82, 0, Columns_Scrubbed);
+        entries[83] = __builder.CreateVoid("Plain083", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain083", 878, 83, 0, Columns_Scrubbed);
+        entries[84] = __builder.CreateVoid("Plain084", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain084", 883, 84, 0, Columns_Scrubbed);
+        entries[85] = __builder.CreateVoid("Plain085", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain085", 888, 85, 0, Columns_Scrubbed);
+        entries[86] = __builder.CreateVoid("Plain086", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain086", 893, 86, 0, Columns_Scrubbed);
+        entries[87] = __builder.CreateVoid("Plain087", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain087", 898, 87, 0, Columns_Scrubbed);
+        entries[88] = __builder.CreateVoid("Plain088", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain088", 903, 88, 0, Columns_Scrubbed);
+        entries[89] = __builder.CreateVoid("Plain089", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain089", 908, 89, 0, Columns_Scrubbed);
+        entries[90] = __builder.CreateVoid("Plain090", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain090", 913, 90, 0, Columns_Scrubbed);
+        entries[91] = __builder.CreateVoid("Plain091", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain091", 918, 91, 0, Columns_Scrubbed);
+        entries[92] = __builder.CreateVoid("Plain092", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain092", 923, 92, 0, Columns_Scrubbed);
+        entries[93] = __builder.CreateVoid("Plain093", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain093", 928, 93, 0, Columns_Scrubbed);
+        entries[94] = __builder.CreateVoid("Plain094", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain094", 933, 94, 0, Columns_Scrubbed);
+        entries[95] = __builder.CreateVoid("Plain095", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain095", 938, 95, 0, Columns_Scrubbed);
+        entries[96] = __builder.CreateVoid("Plain096", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain096", 943, 96, 0, Columns_Scrubbed);
+        entries[97] = __builder.CreateVoid("Plain097", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain097", 948, 97, 0, Columns_Scrubbed);
+        entries[98] = __builder.CreateVoid("Plain098", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain098", 953, 98, 0, Columns_Scrubbed);
+        entries[99] = __builder.CreateVoid("Plain099", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain099", 958, 99, 0, Columns_Scrubbed);
     }
     private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests>[] entries)
     {
-        entries[100] = __builder.CreateVoid(
-            methodName: "Plain100",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain100",
-            lineNumber: 963,
-            methodIndex: 100,
-            attributeGroupIndex: 0);
-        entries[101] = __builder.CreateVoid(
-            methodName: "Plain101",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain101",
-            lineNumber: 968,
-            methodIndex: 101,
-            attributeGroupIndex: 0);
-        entries[102] = __builder.CreateVoid(
-            methodName: "Plain102",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain102",
-            lineNumber: 973,
-            methodIndex: 102,
-            attributeGroupIndex: 0);
-        entries[103] = __builder.CreateVoid(
-            methodName: "Plain103",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain103",
-            lineNumber: 978,
-            methodIndex: 103,
-            attributeGroupIndex: 0);
-        entries[104] = __builder.CreateVoid(
-            methodName: "Plain104",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain104",
-            lineNumber: 983,
-            methodIndex: 104,
-            attributeGroupIndex: 0);
+        entries[100] = __builder.CreateVoid("Plain100", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain100", 963, 100, 0, Columns_Scrubbed);
+        entries[101] = __builder.CreateVoid("Plain101", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain101", 968, 101, 0, Columns_Scrubbed);
+        entries[102] = __builder.CreateVoid("Plain102", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain102", 973, 102, 0, Columns_Scrubbed);
+        entries[103] = __builder.CreateVoid("Plain103", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain103", 978, 103, 0, Columns_Scrubbed);
+        entries[104] = __builder.CreateVoid("Plain104", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain104", 983, 104, 0, Columns_Scrubbed);
         entries[105] = __builder.Create(
             methodName: "Data105",
             fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data105",
@@ -3119,74 +2408,20 @@ internal static class TUnit_TestProject_EntryChunking_ElevenAsyncTaskEntryTests_
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Plain00",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain00",
-                lineNumber: 1028,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Plain01",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain01",
-                lineNumber: 1031,
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Plain02",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain02",
-                lineNumber: 1034,
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Plain03",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain03",
-                lineNumber: 1037,
-                methodIndex: 3,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Plain04",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain04",
-                lineNumber: 1040,
-                methodIndex: 4,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Plain05",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain05",
-                lineNumber: 1043,
-                methodIndex: 5,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Plain06",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain06",
-                lineNumber: 1046,
-                methodIndex: 6,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Plain07",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain07",
-                lineNumber: 1049,
-                methodIndex: 7,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Plain08",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain08",
-                lineNumber: 1052,
-                methodIndex: 8,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Plain09",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain09",
-                lineNumber: 1055,
-                methodIndex: 9,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Plain10",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain10",
-                lineNumber: 1058,
-                methodIndex: 10,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Plain00", "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain00", 1028, 0, 0, Columns_Scrubbed),
+            __builder.CreateTask("Plain01", "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain01", 1031, 1, 0, Columns_Scrubbed),
+            __builder.CreateTask("Plain02", "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain02", 1034, 2, 0, Columns_Scrubbed),
+            __builder.CreateTask("Plain03", "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain03", 1037, 3, 0, Columns_Scrubbed),
+            __builder.CreateTask("Plain04", "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain04", 1040, 4, 0, Columns_Scrubbed),
+            __builder.CreateTask("Plain05", "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain05", 1043, 5, 0, Columns_Scrubbed),
+            __builder.CreateTask("Plain06", "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain06", 1046, 6, 0, Columns_Scrubbed),
+            __builder.CreateTask("Plain07", "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain07", 1049, 7, 0, Columns_Scrubbed),
+            __builder.CreateTask("Plain08", "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain08", 1052, 8, 0, Columns_Scrubbed),
+            __builder.CreateTask("Plain09", "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain09", 1055, 9, 0, Columns_Scrubbed),
+            __builder.CreateTask("Plain10", "TUnit.TestProject.EntryChunking.ElevenAsyncTaskEntryTests.Plain10", 1058, 10, 0, Columns_Scrubbed),
         };
     }
 }
@@ -3305,74 +2540,20 @@ internal static class TUnit_TestProject_EntryChunking_ElevenAsyncValueTaskEntryT
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests>[]
         {
-            __builder.CreateValueTask(
-                methodName: "Plain00",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain00",
-                lineNumber: 1065,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.CreateValueTask(
-                methodName: "Plain01",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain01",
-                lineNumber: 1068,
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.CreateValueTask(
-                methodName: "Plain02",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain02",
-                lineNumber: 1071,
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.CreateValueTask(
-                methodName: "Plain03",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain03",
-                lineNumber: 1074,
-                methodIndex: 3,
-                attributeGroupIndex: 0),
-            __builder.CreateValueTask(
-                methodName: "Plain04",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain04",
-                lineNumber: 1077,
-                methodIndex: 4,
-                attributeGroupIndex: 0),
-            __builder.CreateValueTask(
-                methodName: "Plain05",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain05",
-                lineNumber: 1080,
-                methodIndex: 5,
-                attributeGroupIndex: 0),
-            __builder.CreateValueTask(
-                methodName: "Plain06",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain06",
-                lineNumber: 1083,
-                methodIndex: 6,
-                attributeGroupIndex: 0),
-            __builder.CreateValueTask(
-                methodName: "Plain07",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain07",
-                lineNumber: 1086,
-                methodIndex: 7,
-                attributeGroupIndex: 0),
-            __builder.CreateValueTask(
-                methodName: "Plain08",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain08",
-                lineNumber: 1089,
-                methodIndex: 8,
-                attributeGroupIndex: 0),
-            __builder.CreateValueTask(
-                methodName: "Plain09",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain09",
-                lineNumber: 1092,
-                methodIndex: 9,
-                attributeGroupIndex: 0),
-            __builder.CreateValueTask(
-                methodName: "Plain10",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain10",
-                lineNumber: 1095,
-                methodIndex: 10,
-                attributeGroupIndex: 0),
+            __builder.CreateValueTask("Plain00", "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain00", 1065, 0, 0, Columns_Scrubbed),
+            __builder.CreateValueTask("Plain01", "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain01", 1068, 1, 0, Columns_Scrubbed),
+            __builder.CreateValueTask("Plain02", "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain02", 1071, 2, 0, Columns_Scrubbed),
+            __builder.CreateValueTask("Plain03", "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain03", 1074, 3, 0, Columns_Scrubbed),
+            __builder.CreateValueTask("Plain04", "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain04", 1077, 4, 0, Columns_Scrubbed),
+            __builder.CreateValueTask("Plain05", "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain05", 1080, 5, 0, Columns_Scrubbed),
+            __builder.CreateValueTask("Plain06", "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain06", 1083, 6, 0, Columns_Scrubbed),
+            __builder.CreateValueTask("Plain07", "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain07", 1086, 7, 0, Columns_Scrubbed),
+            __builder.CreateValueTask("Plain08", "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain08", 1089, 8, 0, Columns_Scrubbed),
+            __builder.CreateValueTask("Plain09", "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain09", 1092, 9, 0, Columns_Scrubbed),
+            __builder.CreateValueTask("Plain10", "TUnit.TestProject.EntryChunking.ElevenAsyncValueTaskEntryTests.Plain10", 1095, 10, 0, Columns_Scrubbed),
         };
     }
 }
@@ -3469,20 +2650,11 @@ internal static class TUnit_TestProject_EntryChunking_SharedClassEntryTests__Tes
                 new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.EntryChunking.SharedClassEntryTests.Data>(),
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.SharedClassEntryTests>[]
         {
-            __builder.CreateVoid(
-                methodName: "First",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.SharedClassEntryTests.First",
-                lineNumber: 1103,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Second",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.SharedClassEntryTests.Second",
-                lineNumber: 1106,
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("First", "TUnit.TestProject.EntryChunking.SharedClassEntryTests.First", 1103, 0, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Second", "TUnit.TestProject.EntryChunking.SharedClassEntryTests.Second", 1106, 1, 0, Columns_Scrubbed),
         };
     }
 }
