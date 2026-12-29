@@ -36,12 +36,24 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
     /// </summary>
     public bool IsSharedSlotAlias { get; init; }
     /// <summary>
-    /// For methods: name, arity and parameter types, without type parameter names and nullability —
+    /// For methods: name, arity and parameter types, without type parameter names or nullability —
     /// what C# compares to match an implementation to an interface method.
     /// </summary>
     public string MethodKey { get; init; } = "";
-    /// <summary><see cref="MethodKey"/> plus the return type. Methods with the same key share an id.</summary>
+    /// <summary>
+    /// <see cref="MethodKey"/> plus the return type and <see cref="ConstraintKey"/>. Methods with the
+    /// same key share an id.
+    /// </summary>
     public string FullMethodKey { get; init; } = "";
+    /// <summary>For methods: the type parameter constraints. Compared as part of <see cref="FullMethodKey"/>.</summary>
+    public string ConstraintKey { get; init; } = "";
+    /// <summary>
+    /// For properties and indexers: what identifies slots that are one member. Properties compare the
+    /// type including nullability, indexers without it.
+    /// </summary>
+    public string PropertyKey { get; init; } = "";
+    /// <summary>For indexers: the parameter types without nullability.</summary>
+    public string IndexerParamsKey { get; init; } = "";
     /// <summary>
     /// For indexers: prefix of the generated <c>Item</c> and <c>SetItem</c> setup methods, set where an
     /// additional interface's indexer would clash with one of the primary type.
@@ -194,6 +206,23 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
     public bool IsConfigurableSurfaceProperty
         => !IsIndexer && !IsRefStructReturn && !IsReturnTypeStaticAbstractInterface && (HasGetter || HasSetter);
 
+    /// <summary>
+    /// This property or indexer as its setup surface shows it: with every accessor that one of its
+    /// aliases in <paramref name="members"/> (see <see cref="IsSharedSlotAlias"/>) implements.
+    /// </summary>
+    public MockMemberModel WithAccessorsOfAliases(EquatableArray<MockMemberModel> members)
+    {
+        var surface = this;
+        foreach (var alias in members)
+        {
+            if (!alias.IsSharedSlotAlias || alias.MemberId != MemberId) continue;
+
+            if (alias.HasGetter) surface = surface with { HasGetter = true };
+            if (alias.HasSetter) surface = surface with { HasSetter = true, SetterMemberId = alias.SetterMemberId };
+        }
+        return surface;
+    }
+
     public bool Equals(MockMemberModel? other)
     {
         if (other is null) return false;
@@ -211,6 +240,8 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             && IsSharedSlotAlias == other.IsSharedSlotAlias
             && MethodKey == other.MethodKey
             && FullMethodKey == other.FullMethodKey
+            && PropertyKey == other.PropertyKey
+            && IndexerParamsKey == other.IndexerParamsKey
             && IndexerSurfacePrefix == other.IndexerSurfacePrefix
             && SetterMemberId == other.SetterMemberId
             && IsIndexer == other.IsIndexer

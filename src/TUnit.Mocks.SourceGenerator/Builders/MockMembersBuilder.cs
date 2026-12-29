@@ -128,6 +128,7 @@ internal static class MockMembersBuilder
                         && p.IsConfigurableSurfaceProperty
                         && !p.IsSharedSlotAlias
                         && (p.ExplicitInterfaceName is null || p.IsStaticAbstract))
+                    .Select(p => p.WithAccessorsOfAliases(model.Properties))
                     .ToList();
                 if (memberProps.Count > 0)
                 {
@@ -141,8 +142,8 @@ internal static class MockMembersBuilder
                 // Each indexer overload (different parameter signature) gets its own pair, except
                 // an alias sharing another indexer's ids — that indexer already generates the pair,
                 // and a second copy would be a duplicate overload (CS0111, #6829). An explicit
-                // indexer that owns its ids keeps its own surface, unless it differs from an earlier one
-                // only by return type.
+                // indexer that owns its ids keeps its own surface, except for Item(...) where an earlier
+                // one with another return type already has it. SetItem(...) differs by value type.
                 var indexers = model.Properties
                     .Where(p => p.IsIndexer
                         && p.IsSignatureAccessibleFromAssembly
@@ -150,11 +151,16 @@ internal static class MockMembersBuilder
                         && !p.IsStaticAbstract
                         && !p.IsRefStructReturn
                         && !p.IsReturnTypeStaticAbstractInterface)
-                    .GroupBy(Discovery.SecondarySurfaceFactory.GetIndexerParamsKey, StringComparer.Ordinal)
-                    .Select(g => g.First())
+                    .Select(p => p.WithAccessorsOfAliases(model.Properties))
                     .ToList();
-                foreach (var indexer in indexers)
+                var itemParams = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var candidate in indexers)
                 {
+                    var indexer = candidate.HasGetter && !itemParams.Add(candidate.IndexerParamsKey)
+                        ? candidate with { HasGetter = false }
+                        : candidate;
+                    if (!indexer.HasGetter && !indexer.HasSetter) continue;
+
                     if (!firstMember) writer.AppendLine();
                     firstMember = false;
                     GenerateIndexerExtensionMethods(writer, indexer, model);

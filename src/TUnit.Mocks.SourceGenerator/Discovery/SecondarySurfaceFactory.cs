@@ -34,7 +34,7 @@ internal static class SecondarySurfaceFactory
 
         public readonly HashSet<string> PrimaryMethodSignatures = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryMethodNameParams = new(System.StringComparer.Ordinal);
-        public readonly HashSet<string> PrimaryPropertySignatures = new(System.StringComparer.Ordinal);
+        public readonly Dictionary<string, MockMemberModel> PrimaryProperties = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryIndexerParams = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryNames = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryEventNames = new(System.StringComparer.Ordinal);
@@ -50,7 +50,7 @@ internal static class SecondarySurfaceFactory
         }
         foreach (var p in union.Properties)
         {
-            var key = GetPropertySignatureKey(p);
+            var key = p.PropertyKey;
             if (!context.UnionProperties.TryGetValue(key, out var first))
             {
                 context.UnionProperties.Add(key, p);
@@ -76,9 +76,9 @@ internal static class SecondarySurfaceFactory
             // Exclusion considers ALL primary properties (an identical-signature member is
             // union-deduped onto the primary slot whether or not it's configurable), but rename
             // decisions only consider names the builder actually exposes as extensions.
-            context.PrimaryPropertySignatures.Add(GetPropertySignatureKey(p));
+            context.PrimaryProperties[p.PropertyKey] = p.WithAccessorsOfAliases(primary.Properties);
             if (p.IsConfigurableSurfaceProperty) context.PrimaryNames.Add(p.Name);
-            if (p.IsIndexer) context.PrimaryIndexerParams.Add(GetIndexerParamsKey(p));
+            if (p.IsIndexer) context.PrimaryIndexerParams.Add(p.IndexerParamsKey);
         }
         foreach (var e in primary.Events)
         {
@@ -129,7 +129,7 @@ internal static class SecondarySurfaceFactory
         }
         foreach (var p in standalone.Properties)
         {
-            if (context.UnionProperties.TryGetValue(GetPropertySignatureKey(p), out var up))
+            if (context.UnionProperties.TryGetValue(p.PropertyKey, out var up))
             {
                 map[p.MemberId] = up.MemberId;
                 if (p.HasSetter && up.HasSetter)
@@ -173,17 +173,21 @@ internal static class SecondarySurfaceFactory
         foreach (var p in standalone.Properties)
         {
             if (p.IsStaticAbstract || p.ExplicitInterfaceName is not null) continue;
-            if (context.PrimaryPropertySignatures.Contains(GetPropertySignatureKey(p))) continue;
+            var surface = p.WithAccessorsOfAliases(standalone.Properties);
+            // The primary's surface covers an identical member, unless this one adds an accessor.
+            if (context.PrimaryProperties.TryGetValue(p.PropertyKey, out var covering)
+                && (covering.HasGetter || !surface.HasGetter)
+                && (covering.HasSetter || !surface.HasSetter)) continue;
             if (p.IsIndexer)
             {
-                properties.Add(context.PrimaryIndexerParams.Contains(GetIndexerParamsKey(p))
-                    ? p with { IndexerSurfacePrefix = $"{shortName}_" }
-                    : p);
+                properties.Add(context.PrimaryIndexerParams.Contains(p.IndexerParamsKey)
+                    ? surface with { IndexerSurfacePrefix = $"{shortName}_" }
+                    : surface);
                 continue;
             }
             properties.Add(context.PrimaryNames.Contains(p.Name)
-                ? p with { Name = $"{shortName}_{p.Name}" }
-                : p);
+                ? surface with { Name = $"{shortName}_{p.Name}" }
+                : surface);
         }
 
         var events = ImmutableArray.CreateBuilder<MockEventModel>();
@@ -221,19 +225,5 @@ internal static class SecondarySurfaceFactory
             IsSecondaryMemberSurface = true,
             SecondaryMemberIdMaps = EquatableArray<EquatableArray<int>>.Empty
         };
-    }
-
-    private static string GetPropertySignatureKey(MockMemberModel p)
-        => $"{(p.IsIndexer ? GetIndexerParamsKey(p) : p.Name)}:{p.ReturnType}";
-
-    internal static string GetIndexerParamsKey(MockMemberModel p)
-    {
-        var sb = new System.Text.StringBuilder("this[");
-        for (int i = 0; i < p.Parameters.Length; i++)
-        {
-            if (i > 0) sb.Append(',');
-            sb.Append(p.Parameters[i].FullyQualifiedType);
-        }
-        return sb.Append(']').ToString();
     }
 }

@@ -306,6 +306,35 @@ public class Issue8217Tests : SnapshotTestBase
         await Assert.That(string.Join("\n", RunGenerator(usage, [reference]))).Contains(Attribute);
     }
 
+    [Test]
+    [Arguments("T Get<T>() where T : class", "U Get<U>() where U : struct")]
+    [Arguments("T Get<T>() where T : class", "T Get<T>() where T : struct")]
+    [Arguments("T Get<T>() where T : class", "U Get<U>()")]
+    [Arguments("T Get<T>()", "U Get<U>() where U : class")]
+    [Arguments("T Get<T>() where T : System.IDisposable", "U Get<U>() where U : System.IComparable<U>")]
+    [Arguments("void Get<T>() where T : new()", "void Get<U>()")]
+    [Arguments("void Get<T>(T x) where T : class", "void Get<U>(U x) where U : struct")]
+    [Arguments("System.IDisposable Get<T>() where T : class", "System.IDisposable Get<U>() where U : struct")]
+    [Arguments("System.Collections.Generic.IEnumerable<T> Get<T>() where T : class", "System.Collections.IEnumerable Get<U>()")]
+    [Arguments("T Get<T>() where T : System.IDisposable, System.IComparable", "U Get<U>() where U : System.IComparable, System.IDisposable")]
+    [Arguments("void Get<T>() where T : notnull", "void Get<U>()")]
+    public void Slots_With_Different_Constraints_Compile(string first, string second)
+        => AssertMockCodeCompiles($$"""
+            public interface IFirst { {{first}}; }
+            public interface ISecond { {{second}}; }
+            public interface IBoth : IFirst, ISecond;
+            public abstract class Base { public abstract {{first}}; }
+            class Usage
+            {
+                void Mocks()
+                {
+                    _ = TUnit.Mocks.Mock.Of<IFirst, ISecond>();
+                    _ = TUnit.Mocks.Mock.Of<IBoth>();
+                    _ = TUnit.Mocks.Mock.Of<Base, ISecond>();
+                }
+            }
+            """);
+
     private static void AssertMockCodeCompiles(MetadataReference reference)
         => AssertMockCodeCompiles(ExternalUsage, [reference]);
 

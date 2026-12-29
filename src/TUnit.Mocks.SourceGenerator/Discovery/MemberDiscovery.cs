@@ -353,9 +353,11 @@ internal static class MemberDiscovery
                             // Signature collision with different return type → explicit interface impl.
                             // Delegation is safe only if the public method's return type implements
                             // the explicit impl's return type (e.g. IEnumerator<T> : IEnumerator), and
-                            // only if there is a public method to call.
+                            // only if there is a public method to call, which accepts the type arguments.
                             var canDelegate = existing.ReturnType is not null
                                 && state.Methods[existing.Index].ExplicitInterfaceName is null
+                                && (state.Methods[existing.Index].ConstraintKey is ""
+                                    || state.Methods[existing.Index].ConstraintKey == GetConstraintKey(method))
                                 && CanDelegateReturnType(existing.ReturnType, method.ReturnType);
                             var explicitModel = CreateMethodModel(method, ref state.MemberIdCounter, interfaceFqn, interfaceFqn, explicitInterfaceCanDelegate: canDelegate, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames);
                             if (canDelegate)
@@ -434,12 +436,11 @@ internal static class MemberDiscovery
 
                     case IPropertySymbol indexer when indexer.IsIndexer:
                     {
-                        var paramTypes = string.Join(',', indexer.Parameters.Select(p => p.Type.GetFullyQualifiedName()));
-                        var key = $"I:[{paramTypes}]";
+                        var key = GetIndexerKey(indexer);
                         if (state.SeenProperties.TryGetValue(key, out var existingIndex))
                         {
                             if (existingIndex.HasValue
-                                && (state.Properties[existingIndex.Value].ReturnType != indexer.Type.GetFullyQualifiedNameWithNullability()
+                                && (state.Properties[existingIndex.Value].PropertyKey != GetIndexerSignatureKey(indexer)
                                     || HasSetterKindCollision(state.Properties[existingIndex.Value], indexer, compilationAssembly)
                                     || (primaryClassSymbol is not null && NeedsExplicitImplBesideClassMember(state.Properties[existingIndex.Value], indexer))))
                             {
@@ -608,8 +609,7 @@ internal static class MemberDiscovery
 
                     case IPropertySymbol indexer when indexer.IsIndexer:
                     {
-                        var paramTypes = string.Join(',', indexer.Parameters.Select(p => p.Type.GetFullyQualifiedName()));
-                        var key = $"I:[{paramTypes}]";
+                        var key = GetIndexerKey(indexer);
                         if (indexer.IsAbstract || indexer.IsVirtual || indexer.IsOverride)
                         {
                             if (seenProperties.TryGetValue(key, out var existingIndex))
@@ -818,6 +818,7 @@ internal static class MemberDiscovery
     {
         var methodKey = GetMethodKey(method);
         var fullMethodKey = GetFullMethodKey(method);
+        var constraintKey = GetConstraintKey(method);
 
         // Every type display below renders through the scope, so colliding method type
         // parameters come out renamed consistently in signatures, constraints and defaults.
@@ -843,6 +844,7 @@ internal static class MemberDiscovery
             MemberId = memberIdCounter++,
             MethodKey = methodKey,
             FullMethodKey = fullMethodKey,
+            ConstraintKey = constraintKey,
             ReturnType = returnType.GetFullyQualifiedNameWithNullability(),
             UnwrappedReturnType = unwrappedType,
             IsVoid = isVoid,
@@ -1006,10 +1008,7 @@ internal static class MemberDiscovery
     private static MockMemberModel ShareIds(MockMemberModel model, DiscoveryState state)
     {
         var sameSignature = state.Properties.Where(p => p.IsStaticAbstract == model.IsStaticAbstract
-            && p.IsIndexer == model.IsIndexer
-            && p.Name == model.Name
-            && p.ReturnType == model.ReturnType
-            && p.Parameters.Select(x => x.FullyQualifiedType).SequenceEqual(model.Parameters.Select(x => x.FullyQualifiedType)));
+            && p.PropertyKey == model.PropertyKey);
         var shared = sameSignature.FirstOrDefault();
 
         return model with
@@ -1042,6 +1041,7 @@ internal static class MemberDiscovery
         return new MockMemberModel
         {
             Name = property.Name,
+            PropertyKey = $"P:{property.Name}:{property.Type.GetFullyQualifiedNameWithNullability()}",
             MemberId = getterId,
             ReturnType = property.Type.GetFullyQualifiedNameWithNullability(),
             UnwrappedReturnType = property.Type.GetFullyQualifiedNameWithNullability(),
@@ -1166,6 +1166,8 @@ internal static class MemberDiscovery
         return new MockMemberModel
         {
             Name = "this",
+            PropertyKey = GetIndexerSignatureKey(indexer),
+            IndexerParamsKey = GetIndexerKey(indexer),
             MemberId = getterId,
             SetterMemberId = setterId,
             ReturnType = indexer.Type.GetFullyQualifiedNameWithNullability(),
@@ -1394,6 +1396,12 @@ internal static class MemberDiscovery
         return "default!";
     }
 
+    private static string GetIndexerKey(IPropertySymbol indexer)
+        => $"I:[{string.Join(',', indexer.Parameters.Select(p => p.Type.GetFullyQualifiedName()))}]";
+
+    private static string GetIndexerSignatureKey(IPropertySymbol indexer)
+        => $"{GetIndexerKey(indexer)}:{indexer.Type.GetFullyQualifiedName()}";
+
     private static string GetMethodKey(IMethodSymbol method)
     {
         using var positionalNames = MethodTypeParameterRenames.EnterPositional(method);
@@ -1404,14 +1412,42 @@ internal static class MemberDiscovery
     }
 
     /// <summary>
-    /// Full method key INCLUDING return type — used to distinguish interface methods that share
-    /// name+params but differ in return type (e.g. IEnumerable&lt;T&gt;.GetEnumerator vs
-    /// IEnumerable.GetEnumerator). The second one needs explicit interface implementation.
+    /// Full method key INCLUDING return type and constraints — used to distinguish interface methods
+    /// that share name+params but that one method cannot implement (e.g. IEnumerable&lt;T&gt;.GetEnumerator
+    /// vs IEnumerable.GetEnumerator). The second one needs explicit interface implementation.
+    /// A return type that names its type parameter differently (T Get&lt;T&gt;() vs U Get&lt;U&gt;())
+    /// also counts as different: such slots have their own setups.
     /// </summary>
     private static string GetFullMethodKey(IMethodSymbol method)
     {
+        return $"{GetMethodKey(method)}:{method.ReturnType.GetFullyQualifiedName()}{GetConstraintKey(method)}";
+    }
+
+    /// <summary>
+    /// The constraints C# compares to match an implementation to an interface method (CS0425): by type
+    /// parameter position, in any order, and without nullability, which only causes warnings.
+    /// </summary>
+    private static string GetConstraintKey(IMethodSymbol method)
+    {
         using var positionalNames = MethodTypeParameterRenames.EnterPositional(method);
-        return $"{GetMethodKey(method)}:{method.ReturnType.GetFullyQualifiedName()}";
+        var key = new System.Text.StringBuilder();
+        foreach (var typeParameter in method.TypeParameters)
+        {
+            var constraints = typeParameter.ConstraintTypes
+                .Where(type => type.SpecialType != SpecialType.System_Object)
+                .Select(type => type.GetFullyQualifiedName())
+                .ToList();
+            if (typeParameter.HasReferenceTypeConstraint) constraints.Add("class");
+            if (typeParameter.HasUnmanagedTypeConstraint) constraints.Add("unmanaged");
+            else if (typeParameter.HasValueTypeConstraint) constraints.Add("struct");
+            if (typeParameter.HasConstructorConstraint) constraints.Add("new()");
+            if (typeParameter.AllowsRefStruct()) constraints.Add("allows ref struct");
+            if (constraints.Count == 0) continue;
+
+            constraints.Sort(System.StringComparer.Ordinal);
+            key.Append($" where {MethodTypeParameterRenames.GetName(typeParameter)}:{string.Join(",", constraints)}");
+        }
+        return key.ToString();
     }
 
     /// <summary>
