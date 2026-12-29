@@ -56,15 +56,15 @@ public class AotConverterScanTests
         var generated = await GenerateTypeConverters(source);
 
 #if NET
-        await Assert.That(generated).Contains("global::System.Guid converted = global::System.Guid.Parse(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);");
-        await Assert.That(generated).Contains("nint converted = nint.Parse(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);");
-        await Assert.That(generated).Contains("nuint converted = nuint.Parse(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);");
+        await Assert.That(generated).Contains("global::System.Guid converted = global::System.Guid.Parse(sourceTypedValue, (global::System.IFormatProvider)global::System.Globalization.CultureInfo.InvariantCulture);");
+        await Assert.That(generated).Contains("nint converted = nint.Parse(sourceTypedValue, (global::System.IFormatProvider)global::System.Globalization.CultureInfo.InvariantCulture);");
+        await Assert.That(generated).Contains("nuint converted = nuint.Parse(sourceTypedValue, (global::System.IFormatProvider)global::System.Globalization.CultureInfo.InvariantCulture);");
 #else
         // .NET Framework only has Guid.Parse(string).
         await Assert.That(generated).Contains("global::System.Guid converted = global::System.Guid.Parse(sourceTypedValue);");
 #endif
-        await Assert.That(generated).Contains("global::System.TimeSpan converted = global::System.TimeSpan.Parse(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);");
-        await Assert.That(generated).Contains("global::System.DateTime converted = global::System.DateTime.Parse(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);");
+        await Assert.That(generated).Contains("global::System.TimeSpan converted = global::System.TimeSpan.Parse(sourceTypedValue, (global::System.IFormatProvider)global::System.Globalization.CultureInfo.InvariantCulture);");
+        await Assert.That(generated).Contains("global::System.DateTime converted = global::System.DateTime.Parse(sourceTypedValue, (global::System.IFormatProvider)global::System.Globalization.CultureInfo.InvariantCulture);");
         // Primitives keep their IConvertible path.
         await Assert.That(generated).DoesNotContain(" int.Parse(");
         await Assert.That(generated).DoesNotContain(" string.Parse(");
@@ -125,7 +125,7 @@ public class AotConverterScanTests
             """;
         var generated = await GenerateTypeConverters(source);
 
-        await Assert.That(generated).Contains("global::Public converted = global::Public.Parse(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);");
+        await Assert.That(generated).Contains("global::Public converted = global::Public.Parse(sourceTypedValue, (global::System.IFormatProvider)global::System.Globalization.CultureInfo.InvariantCulture);");
         await Assert.That(generated).DoesNotContain("Explicit.Parse(");
         await Assert.That(generated).DoesNotContain("Forbidden.Parse(");
         await Assert.That(generated).DoesNotContain("WithOperator.Parse(");
@@ -156,6 +156,13 @@ public class AotConverterScanTests
                 internal static new NotHiding Parse(string s, IFormatProvider? provider) => null!;
                 public static NotHiding Parse(string s, CultureInfo provider) => null!;
             }
+            public abstract class OverloadedBase<TSelf> : IParsable<TSelf> where TSelf : OverloadedBase<TSelf>
+            {
+                public static TSelf Parse(string s, IFormatProvider? provider) => null!;
+                public static int Parse(string s, CultureInfo provider) => 0;
+                static bool IParsable<TSelf>.TryParse(string? s, IFormatProvider? provider, out TSelf result) { result = null!; return true; }
+            }
+            public class Overloaded : OverloadedBase<Overloaded>;
             public abstract class ExplicitBase<TSelf> : IParsable<TSelf> where TSelf : ExplicitBase<TSelf>
             {
                 static TSelf IParsable<TSelf>.Parse(string s, IFormatProvider? provider) => null!;
@@ -176,16 +183,17 @@ public class AotConverterScanTests
             public class Protected : ProtectedBase<Protected>;
             public class Tests
             {
-                [Test, Arguments("a", "b", "c", "d", "e", "f")]
-                public void Parse(Self a, Hiding b, NotHiding c, BaseTyped d, Unrelated e, Protected f) { }
+                [Test, Arguments("a", "b", "c", "d", "e", "f", "g")]
+                public void Parse(Self a, Hiding b, NotHiding c, BaseTyped d, Unrelated e, Protected f, Overloaded g) { }
             }
             """;
         var generated = await GenerateTypeConverters(source);
 
-        const string arguments = "(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);";
+        const string arguments = "(sourceTypedValue, (global::System.IFormatProvider)global::System.Globalization.CultureInfo.InvariantCulture);";
         await Assert.That(generated).Contains("global::Self converted = global::SelfBase<global::Self>.Parse" + arguments);
         await Assert.That(generated).Contains("global::Hiding converted = global::Hiding.Parse" + arguments);
         await Assert.That(generated).Contains("global::NotHiding converted = global::SelfBase<global::NotHiding>.Parse" + arguments);
+        await Assert.That(generated).Contains("global::Overloaded converted = global::OverloadedBase<global::Overloaded>.Parse" + arguments);
         await Assert.That(generated).Contains("object? converted = global::ExplicitBase<global::BaseTyped>.Parse" + arguments);
         await Assert.That(generated).Contains("if (converted is not (null or global::BaseTyped)) return value;");
         await Assert.That(generated).DoesNotContain("global::Unrelated");
@@ -241,8 +249,8 @@ public class AotConverterScanTests
 
         var generated = await GenerateTypeConverters(source, reference);
 
-        await Assert.That(generated).Contains("global::First converted = global::First.Parse(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);");
-        await Assert.That(generated).Contains("global::Second converted = global::Second.Parse(sourceTypedValue, global::System.Globalization.CultureInfo.InvariantCulture);");
+        await Assert.That(generated).Contains("global::First converted = global::First.Parse(sourceTypedValue, (global::System.IFormatProvider)global::System.Globalization.CultureInfo.InvariantCulture);");
+        await Assert.That(generated).Contains("global::Second converted = global::Second.Parse(sourceTypedValue, (global::System.IFormatProvider)global::System.Globalization.CultureInfo.InvariantCulture);");
         // Primitives convert without a converter.
         await Assert.That(generated).DoesNotContain(" int.Parse(");
         await Assert.That(generated).DoesNotContain("NotInherited");

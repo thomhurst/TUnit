@@ -726,7 +726,8 @@ public class AotConverterGenerator : IIncrementalGenerator
                 // For implicit conversions, variable assignment works fine
                 if (conversion.ParseDeclaringType is { } parseDeclaringType)
                 {
-                    var formatProvider = conversion.ParseTakesFormatProvider ? ", global::System.Globalization.CultureInfo.InvariantCulture" : "";
+                    // The cast selects the overload that was found, not one that takes a CultureInfo.
+                    var formatProvider = conversion.ParseTakesFormatProvider ? ", (global::System.IFormatProvider)global::System.Globalization.CultureInfo.InvariantCulture" : "";
                     if (conversion.ParseReturnsTargetType)
                     {
                         writer.AppendLine($"{targetTypeName} converted = {parseDeclaringType}.Parse(sourceTypedValue{formatProvider});");
