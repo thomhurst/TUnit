@@ -267,7 +267,7 @@ internal sealed class PropertyInjector
         var getter = metadata.GetOrCreateGetter();
         if (_staticProperties != null && metadata.StaticDeclaringType is { } declaringType)
         {
-            await BorrowStaticPropertyAsync(instance, declaringType, metadata.PropertyName, metadata.PropertyType, getter, events, cancellationToken);
+            await BorrowStaticPropertyAsync(instance, declaringType, metadata.PropertyName, metadata.PropertyType, getter, events, metadata, cancellationToken);
             return;
         }
 
@@ -350,7 +350,7 @@ internal sealed class PropertyInjector
         var property = injection.Property;
         if (_staticProperties != null && injection.StaticDeclaringType is { } declaringType)
         {
-            await BorrowStaticPropertyAsync(instance, declaringType, property.Name, property.PropertyType, injection.Getter, events, cancellationToken);
+            await BorrowStaticPropertyAsync(instance, declaringType, property.Name, property.PropertyType, injection.Getter, events, supplied: null, cancellationToken);
             return;
         }
 
@@ -385,9 +385,9 @@ internal sealed class PropertyInjector
 
     // The session resolves and assigns the value. The object only reports that it depends on it.
     private async Task BorrowStaticPropertyAsync(object instance, Type declaringType, string name, Type propertyType,
-        Func<object, object?>? getter, TestContextEvents events, CancellationToken cancellationToken)
+        Func<object, object?>? getter, TestContextEvents events, PropertyInjectionMetadata? supplied, CancellationToken cancellationToken)
     {
-        await _staticProperties!.Value.GetValueAsync(declaringType, name, propertyType, cancellationToken);
+        await _staticProperties!.Value.GetValueAsync(declaringType, name, propertyType, cancellationToken, supplied);
         if (events.StaticPropertyRead != null) ReadProperty(instance, getter, events);
     }
 
@@ -524,7 +524,7 @@ internal sealed class PropertyInjector
 
         // Resolve the property value from the data source
         var resolvedValue = _staticProperties != null && metadata.StaticDeclaringType is { } declaringType
-            ? await _staticProperties.Value.GetValueAsync(declaringType, metadata.PropertyName, metadata.PropertyType, cancellationToken)
+            ? await _staticProperties.Value.GetValueAsync(declaringType, metadata.PropertyName, metadata.PropertyType, cancellationToken, metadata)
             : await ResolvePropertyDataAsync(
             PropertyInitializationContext.ForCaching(metadata, objectBag, methodMetadata, events, testContext),
             cancellationToken);
@@ -586,9 +586,18 @@ internal sealed class PropertyInjector
     /// injection plan of the declaring type does not contain the property.
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Generated plans do not use reflected setters.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection mode is not used in AOT.")]
     public static PropertyInitializationContext? CreateStaticContext(Type declaringType, string name,
         ConcurrentDictionary<string, object?> objectBag, TestContextEvents events)
     {
+        if (!SourceRegistrar.IsEnabled)
+        {
+            // Read only this property. A throwing attribute on another one must not affect it.
+            var property = declaringType.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .FirstOrDefault(p => p.Name == name && p.CanWrite);
+            return property != null && PropertyInjectionPlanBuilder.CreateReflectedInjection(property) is { } found ? ForReflection(found) : null;
+        }
+
         var plan = PropertyInjectionCache.GetOrCreatePlan(declaringType);
         foreach (var metadata in plan.SourceGeneratedProperties)
         {
@@ -599,11 +608,14 @@ internal sealed class PropertyInjector
         foreach (var injection in plan.ReflectionProperties)
         {
             if (injection.Property.Name == name && injection.StaticDeclaringType == declaringType)
-                return PropertyInitializationContext.ForReflectionCaching(injection, PropertySetterFactory.CreateSetter(injection.Property),
-                    objectBag, null, events, null);
+                return ForReflection(injection);
         }
 
         return null;
+
+        PropertyInitializationContext ForReflection(ReflectedInjection injection)
+            => PropertyInitializationContext.ForReflectionCaching(injection, PropertySetterFactory.CreateSetter(injection.Property),
+                objectBag, null, events, null);
     }
 
     /// <summary>Injects and prepares a value as <see cref="ResolvePropertyDataAsync"/> does for an instance property.</summary>

@@ -39,6 +39,10 @@ public class UnusedFailingFixture
 public class UnusedHelperStaticPropertyTests
 {
     [Test]
+    public async Task A_Throwing_Attribute_Does_Not_Affect_Another_Static_Of_Its_Class()
+        => await Assert.That(UnusedHelperBesideThrowingAttribute.Value).IsEqualTo("ready");
+
+    [Test]
     public async Task A_Throwing_Attribute_Does_Not_Hide_The_Statics_Of_Other_Unused_Classes()
     {
         var failures = new List<Exception>();
@@ -53,6 +57,15 @@ public class UnusedHelper
 {
     [Arguments("ready")]
     public static string? Value { get; set; }
+}
+
+public class UnusedHelperBesideThrowingAttribute
+{
+    [Arguments("ready")]
+    public static string? Value { get; set; }
+
+    [ThrowsWhenCreated]
+    public static string? Other { get; set; }
 }
 
 public class UnusedClassWithThrowingAttribute

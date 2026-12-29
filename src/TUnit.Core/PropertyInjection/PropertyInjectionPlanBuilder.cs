@@ -88,16 +88,10 @@ internal static class PropertyInjectionPlanBuilder
                     continue;
                 }
 
-                // Reflection does not return a base property's attributes for its override. As in source-generated
-                // mode, an override or hiding property without its own data source leaves the annotated one in place.
-                foreach (var attr in property.GetCustomAttributes(inherit: true))
+                if (CreateReflectedInjection(property) is { } injection)
                 {
-                    if (attr is IDataSourceAttribute dataSourceAttr)
-                    {
-                        processedProperties.Add(property.Name);
-                        propertyDataSourcePairs.Add(new(property, PropertyInjectionMetadata.FindReadableDeclaration(property), CreateFactory(property, dataSourceAttr)));
-                        break; // Only one data source per property
-                    }
+                    processedProperties.Add(property.Name);
+                    propertyDataSourcePairs.Add(injection);
                 }
             }
         });
@@ -109,6 +103,23 @@ internal static class PropertyInjectionPlanBuilder
             ReflectionProperties = propertyDataSourcePairs.ToArray(),
             HasProperties = propertyDataSourcePairs.Count > 0
         };
+    }
+
+    /// <summary>
+    /// Creates the injection of one property, or null when it has no data source.
+    /// </summary>
+    internal static ReflectedInjection? CreateReflectedInjection(PropertyInfo property)
+    {
+        // Reflection does not return a base property's attributes for its override. As in source-generated
+        // mode, an override or hiding property without its own data source leaves the annotated one in place.
+        foreach (var attr in property.GetCustomAttributes(inherit: true))
+        {
+            // Only one data source per property
+            if (attr is IDataSourceAttribute dataSourceAttr)
+                return new(property, PropertyInjectionMetadata.FindReadableDeclaration(property), CreateFactory(property, dataSourceAttr));
+        }
+
+        return null;
 
         // Use the attribute constructed during planning once. A source may keep a
         // disposable client even in a private field, so never reuse it across resolutions.

@@ -199,6 +199,43 @@ public class StaticPropertySessionOwnershipTests
         await session.EndAsync();
     }
 
+    [Test]
+    public async Task Metadata_Of_A_Derived_Type_Can_Supply_An_Unannotated_Base_Static()
+    {
+        // Reflection mode reads only attributes.
+        if (!SourceRegistrar.IsEnabled) return;
+
+        PropertySourceRegistry.Register(typeof(SuppliesBaseStatic), new BaseStaticSource());
+        var session = new Session();
+        await session.InjectAsync(new SuppliesBaseStatic());
+
+        await Assert.That(HasUnannotatedStatic.Shared).IsEqualTo("supplied");
+        await session.EndAsync();
+    }
+
+    private class HasUnannotatedStatic
+    {
+        public static string? Shared { get; set; }
+    }
+
+    private sealed class SuppliesBaseStatic : HasUnannotatedStatic;
+
+    private sealed class BaseStaticSource : IPropertySource
+    {
+        public Type Type => typeof(SuppliesBaseStatic);
+        public bool ShouldInitialize => true;
+
+        public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata()
+        {
+            yield return new PropertyInjectionMetadata
+            {
+                ContainingType = typeof(SuppliesBaseStatic), PropertyName = nameof(HasUnannotatedStatic.Shared), PropertyType = typeof(string),
+                CreateDataSource = static () => new ArgumentsAttribute("supplied"),
+                SetProperty = static (_, value) => HasUnannotatedStatic.Shared = (string?) value
+            };
+        }
+    }
+
     private sealed class Session
     {
         private readonly StaticPropertyHandler _handler;

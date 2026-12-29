@@ -6,7 +6,9 @@ using TUnit.Core;
 using TUnit.Core.Discovery;
 using TUnit.Core.Helpers;
 using TUnit.Core.Interfaces;
+using TUnit.Core.Interfaces.SourceGenerator;
 using TUnit.Core.Logging;
+using TUnit.Core.PropertyInjection.Initialization;
 using TUnit.Core.StaticProperties;
 using TUnit.Core.Tracking;
 using TUnit.Engine.Logging;
@@ -34,6 +36,8 @@ internal sealed class StaticPropertyHandler
     private readonly ConcurrentQueue<StaticPropertyMetadata> _borrowed = new();
     // Failures at the start of execution that no test has seen yet.
     private readonly ConcurrentDictionary<StaticPropertyMetadata, Exception> _unreported = new();
+    // Metadata of the borrowers. A hand-written source can register a base property for a derived type only.
+    private readonly ConcurrentDictionary<StaticPropertyMetadata, PropertyInjectionMetadata> _supplied = new();
     private object[] _trackedValues = [];
     // Until tests execute, values are resolved but IAsyncInitializer is not called, as for other fixtures.
     private volatile bool _executing;
@@ -414,7 +418,10 @@ internal sealed class StaticPropertyHandler
             Action<PropertyInjector.PropertyData> opened, CancellationToken cancellationToken)
         {
             // Generated initializers cover the properties that no injection plan contains.
-            var context = PropertyInjector.CreateStaticContext(property.DeclaringType, property.PropertyName, handler._sessionObjectBag, _context!.Events);
+            var context = PropertyInjector.CreateStaticContext(property.DeclaringType, property.PropertyName, handler._sessionObjectBag, _context!.Events)
+                ?? (handler._supplied.TryGetValue(property, out var supplied)
+                    ? PropertyInitializationContext.ForCaching(supplied, handler._sessionObjectBag, null, _context.Events, null)
+                    : null);
             object? source;
             if (context == null)
             {
@@ -680,11 +687,13 @@ internal sealed class StaticPropertyHandler
     /// <summary>
     /// Gets the session's value of a static property for a test or fixture that uses it.
     /// </summary>
-    public ValueTask<object?> GetValueAsync(Type declaringType, string name, Type propertyType, CancellationToken cancellationToken)
+    public ValueTask<object?> GetValueAsync(Type declaringType, string name, Type propertyType, CancellationToken cancellationToken,
+        PropertyInjectionMetadata? supplied = null)
     {
         if (_values.TryGetValue((declaringType, name), out var value)) return new(value);
 
         var property = GetProperty(declaringType, name, propertyType);
+        if (supplied != null) _supplied.TryAdd(property, supplied);
         // A dependency of another static property is initialized with that property.
         if (!_executing && TestSessionContext.StaticInitializationContext.Value == null) _borrowed.Enqueue(property);
         if (!_executing) return GetValueAsync(property, cancellationToken);

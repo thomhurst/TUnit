@@ -23,7 +23,7 @@ internal static class PropertyHelper
         // Prefer the type's own declaration. Native AOT finds a setter-only override and its base property
         // ambiguous, as does every runtime when a property hides one of a different type.
         var property = containingType.GetProperty(propertyName, flags | BindingFlags.DeclaredOnly)
-            ?? containingType.GetProperty(propertyName, flags);
+            ?? containingType.GetProperty(propertyName, flags | BindingFlags.FlattenHierarchy);
 
         if (property == null)
         {
