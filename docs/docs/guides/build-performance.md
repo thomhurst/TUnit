@@ -27,10 +27,12 @@ to 5.3 s and allocated an extra 575 MB.
 much of its first-run cost is JIT of the generator assembly plus symbol binding
 the compiler would have had to do anyway.
 
-**Analyzers are the second cost.** They run over all of your code, and over the
-generated code too. On the same 5,000-test project, TUnit's analyzers accounted
-for 1.0 to 2.4 seconds of CPU time summed across threads, and the .NET
-analyzers for roughly as much again.
+**Analyzers are the second cost.** TUnit's own analyzers skip generated code
+(they opt out of generated-code analysis), so their cost scales with the code
+you wrote; other analyzers may well analyze the generated code too, depending
+on how they are configured. On the same 5,000-test project, TUnit's analyzers
+accounted for 1.0 to 2.4 seconds of CPU time summed across threads, and the
+.NET analyzers for roughly as much again.
 
 Both costs are paid per project and per build. A solution with ten test
 projects pays them ten times, and a CI agent with a cold compiler pays the
@@ -54,7 +56,14 @@ applies to IDE design-time builds as well as command-line builds.
 
 At run time the engine notices that no generated registrations were made and
 falls back to reflection-based discovery on its own. You do not also need
-`[assembly: ReflectionMode]` for this; the property on its own is enough. See
+`[assembly: ReflectionMode]` for this; the property on its own is enough —
+with one exception. The fallback is process-wide: if any other assembly loaded
+into the test process was built with TUnit source generation enabled (a shared
+test library, for example), its registrations make the engine select
+source-generated mode for the run, and a project that disabled generation
+contributes no tests to it. In a mixed setup, either set the property for every
+project that references TUnit, or select reflection mode explicitly with
+`[assembly: ReflectionMode]`, `--reflection` or `TUNIT_EXECUTION_MODE`. See
 [Engine Modes](../execution/engine-modes.md) for the other ways to select a
 mode and for cases, such as bUnit, where reflection mode is wanted for its own
 sake.
