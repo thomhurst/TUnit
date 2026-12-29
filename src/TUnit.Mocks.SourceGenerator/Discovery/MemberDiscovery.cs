@@ -45,6 +45,8 @@ internal static class MemberDiscovery
         /// interface is reachable through multiple additional interfaces.
         /// </summary>
         public readonly HashSet<string> SeenExplicitImpls = new();
+        /// <summary>Ids of the static abstract methods, by signature with type parameters by position.</summary>
+        public readonly Dictionary<string, int> StaticMethodIds = new();
         public int MemberIdCounter;
         /// <summary>
         /// Type parameter names the generated mock declares alongside each method's own; colliding
@@ -1043,7 +1045,7 @@ internal static class MemberDiscovery
             ? CreateIndexerModel(property, ref unusedIds, interfaceFqn, interfaceFqn, compilationAssembly, compilation)
             : CreatePropertyModel(property, ref unusedIds, interfaceFqn, interfaceFqn, compilationAssembly, compilation);
 
-        state.Properties.Add(Tag(ShareIds(model, state), ownerTypeIndex));
+        state.Properties.Add(ShareIds(Tag(model, ownerTypeIndex), state));
     }
 
     /// <summary>
@@ -1053,7 +1055,10 @@ internal static class MemberDiscovery
     private static MockMemberModel ShareIds(MockMemberModel model, DiscoveryState state)
     {
         var sameSignature = state.Properties.Where(p => p.IsStaticAbstract == model.IsStaticAbstract
-            && p.PropertyKey == model.PropertyKey);
+            && (p.PropertyKey == model.PropertyKey
+                // Interfaces passed to Mock.Of separately each have a setup for a property that differs only in
+                // nullability. An interface that inherits both has only the first one's.
+                || (p.OwnerTypeIndex == model.OwnerTypeIndex && p.UnannotatedPropertyKey == model.UnannotatedPropertyKey)));
         var shared = sameSignature.FirstOrDefault();
 
         return model with
@@ -1087,6 +1092,7 @@ internal static class MemberDiscovery
         {
             Name = property.Name,
             PropertyKey = $"P:{property.Name}:{property.Type.GetFullyQualifiedNameWithNullability()}",
+            UnannotatedPropertyKey = $"P:{property.Name}:{property.Type.GetFullyQualifiedName()}",
             MemberId = getterId,
             ReturnType = property.Type.GetFullyQualifiedNameWithNullability(),
             UnwrappedReturnType = property.Type.GetFullyQualifiedNameWithNullability(),
@@ -1212,6 +1218,7 @@ internal static class MemberDiscovery
         {
             Name = "this",
             PropertyKey = GetIndexerSignatureKey(indexer),
+            UnannotatedPropertyKey = GetIndexerSignatureKey(indexer),
             IndexerParamsKey = GetIndexerKey(indexer),
             MemberId = getterId,
             SetterMemberId = setterId,
@@ -1712,16 +1719,22 @@ internal static class MemberDiscovery
                 if (!state.SeenExplicitImpls.Add($"static|{interfaceFqn}|{fullKey}")) break;
 
                 var hasSurface = seenMethods.TryAdd(GetMethodKey(method), (methods.Count, method));
-                var shared = methods.FirstOrDefault(m => m.IsStaticAbstract && m.FullMethodKey == fullKey);
+                // Only the first slot has a setup, so type parameter names must not keep the others from it.
+                var signature = GetSignatureKey(method, positionalReturnType: true) + GetConstraintKey(method);
+                var isShared = state.StaticMethodIds.TryGetValue(signature, out var sharedMemberId);
                 var model = CreateMethodModel(method, ref memberIdCounter, interfaceFqn, compilation: compilation, outerTypeParameterNames: state.OuterTypeParameterNames) with
                 {
                     IsStaticAbstract = true,
                     IsSharedSlotAlias = !hasSurface
                 };
-                if (shared is not null)
+                if (isShared)
                 {
-                    model = model with { MemberId = shared.MemberId };
+                    model = model with { MemberId = sharedMemberId };
                     memberIdCounter--;
+                }
+                else
+                {
+                    state.StaticMethodIds.Add(signature, model.MemberId);
                 }
                 methods.Add(model);
                 break;

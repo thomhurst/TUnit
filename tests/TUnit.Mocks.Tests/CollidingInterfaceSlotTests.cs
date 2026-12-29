@@ -1,5 +1,7 @@
 using TUnit.Mocks.Exceptions;
 using NumberSurface = TUnit.Mocks.Generated.TUnit_Mocks_Tests_SlotBlocked__TUnit_Mocks_Tests_ISlotNumber_MockMemberExtensions;
+using SequenceSurface = TUnit.Mocks.Generated.TUnit_Mocks_Tests_ISlotRoot__TUnit_Mocks_Tests_ISlotSequence_MockMemberExtensions;
+using NumbersSurface = TUnit.Mocks.Generated.TUnit_Mocks_Tests_ISlotRoot__TUnit_Mocks_Tests_ISlotInts_MockMemberExtensions;
 using AgainSurface = TUnit.Mocks.Generated.TUnit_Mocks_Tests_SlotBlocked__TUnit_Mocks_Tests_ISlotNumberAgain_MockMemberExtensions;
 
 #if NET8_0_OR_GREATER
@@ -28,6 +30,34 @@ public interface ISlotNumberAgain
     int Get<T>();
     int Find(int id);
     int Tag { get; set; }
+}
+
+public interface ISlotNullableNote
+{
+    string? Note { get; }
+}
+
+public interface ISlotNote
+{
+    string Note { get; set; }
+}
+
+public interface ISlotNotes : ISlotNullableNote, ISlotNote;
+
+public interface ISlotRoot
+{
+    int Id();
+}
+
+public interface ISlotInts
+{
+    IEnumerable<int> All();
+}
+
+public interface ISlotSequence
+{
+    System.Collections.IEnumerable All();
+    int Count();
 }
 
 public interface ISlotNumberChild : ISlotNumber
@@ -356,6 +386,67 @@ public class CollidingInterfaceSlotTests
         }
     }
 
+    [Test]
+    [Arguments(MockBehavior.Loose)]
+    [Arguments(MockBehavior.Strict)]
+    public async Task Inherited_Properties_Differing_In_Nullability_Share_One_Setup(MockBehavior behavior)
+    {
+        var assigned = 0;
+        var mock = Mock.Of<ISlotNotes>(behavior);
+        mock.Note.Returns("note");
+        mock.Note.Set("a").Callback(() => assigned++);
+
+        ((ISlotNote)mock.Object).Note = "a";
+
+        await Assert.That(assigned).IsEqualTo(1);
+        await Assert.That(((ISlotNullableNote)mock.Object).Note).IsEqualTo("note");
+        await Assert.That(((ISlotNote)mock.Object).Note).IsEqualTo("note");
+        mock.Note.WasCalled(Times.Exactly(2));
+    }
+
+    [Test]
+    public async Task Separate_Properties_Differing_In_Nullability_Have_Their_Own_Setups()
+    {
+        var mock = Mock.Of<ISlotNullableNote, ISlotNote>(MockBehavior.Strict);
+        mock.Note.Returns("first");
+        mock.ISlotNote_Note.Returns("second");
+
+        await Assert.That(mock.Object.Note).IsEqualTo("first");
+        await Assert.That(((ISlotNote)mock.Object).Note).IsEqualTo("second");
+    }
+
+    /// <summary>The setup that answers both interfaces of #8272.</summary>
+    [Test]
+    public async Task Slot_Returning_A_Base_Interface_Uses_The_Setup_Of_The_First_One()
+    {
+        int[] numbers = [1, 2];
+        var mock = Mock.Of<ISlotInts, ISlotSequence>(MockBehavior.Strict);
+        mock.All().Returns(numbers);
+
+        await Assert.That(ReferenceEquals(((ISlotSequence)mock.Object).All(), numbers)).IsTrue();
+        mock.All().WasCalled(Times.Once);
+        Mock.VerifyNoOtherCalls(mock);
+    }
+
+    /// <summary>All mocks of a pair of interfaces share its setups, but only some of them can use each one.</summary>
+    [Test]
+    public async Task Setups_Of_A_Pair_Do_Not_Depend_On_The_Other_Interfaces()
+    {
+        int[] numbers = [1, 2];
+        var pair = Mock.Of<ISlotRoot, ISlotSequence>();
+        SequenceSurface.All(pair).Returns(numbers);
+        await Assert.That(ReferenceEquals(((ISlotSequence)pair.Object).All(), numbers)).IsTrue();
+
+        var three = Mock.Of<ISlotRoot, ISlotInts, ISlotSequence>();
+        NumbersSurface.All(three).Returns(numbers);
+        three.Count().Returns(2);
+        await Assert.That(ReferenceEquals(((ISlotSequence)three.Object).All(), numbers)).IsTrue();
+        await Assert.That(((ISlotSequence)three.Object).Count()).IsEqualTo(2);
+
+        // Here ISlotSequence.All calls ISlotInts.All, so its own setup would be ignored.
+        await Assert.That(() => { SequenceSurface.All(three); }).Throws<InvalidOperationException>();
+    }
+
     /// <summary>
     /// An additional interface that brings both slots itself, after a primary with another return type.
     /// Its setup has to reach the first slot, which is the member it is named after (#8284).
@@ -528,6 +619,7 @@ public class CollidingInterfaceSlotTests
 public interface IStaticSlotFirst
 {
     static abstract string Create();
+    static abstract T Make<T>();
     static abstract string Name { get; }
     static abstract event Action Changed;
 }
@@ -535,6 +627,7 @@ public interface IStaticSlotFirst
 public interface IStaticSlotSecond
 {
     static abstract string Create();
+    static abstract U Make<U>();
     static abstract string Name { get; set; }
     static abstract event Action Changed;
 }
@@ -600,6 +693,23 @@ public class CollidingStaticSlotTests
 
         await Assert.That(CallThird<IStaticSlotsMockable>()).IsEqualTo(0);
     }
+
+    [Test]
+    [Arguments(MockBehavior.Loose)]
+    [Arguments(MockBehavior.Strict)]
+    public async Task Static_Abstract_Slots_With_Other_Type_Parameter_Names_Share_One_Setup(MockBehavior behavior)
+    {
+        var mock = IStaticSlotsMockable.Mock(behavior);
+        mock.Make<int>().Returns(7);
+
+        await Assert.That(MakeFirst<IStaticSlotsMockable>()).IsEqualTo(7);
+        await Assert.That(MakeSecond<IStaticSlotsMockable>()).IsEqualTo(7);
+        mock.Make<int>().WasCalled(Times.Exactly(2));
+    }
+
+    private static int MakeFirst<T>() where T : IStaticSlotFirst => T.Make<int>();
+
+    private static int MakeSecond<T>() where T : IStaticSlotSecond => T.Make<int>();
 
     private static string CallFirst<T>() where T : IStaticSlotFirst => T.Create() + " " + T.Name;
 

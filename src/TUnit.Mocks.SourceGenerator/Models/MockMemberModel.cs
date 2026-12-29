@@ -58,6 +58,8 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
     /// type including nullability, indexers without it.
     /// </summary>
     public string PropertyKey { get; init; } = "";
+    /// <summary><see cref="PropertyKey"/> without nullability, which C# ignores to match an implementation.</summary>
+    public string UnannotatedPropertyKey { get; init; } = "";
     /// <summary>For indexers: the parameter types without nullability.</summary>
     public string IndexerParamsKey { get; init; } = "";
     /// <summary>
@@ -248,6 +250,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             && MethodKey == other.MethodKey
             && FullMethodKey == other.FullMethodKey
             && PropertyKey == other.PropertyKey
+            && UnannotatedPropertyKey == other.UnannotatedPropertyKey
             && IndexerParamsKey == other.IndexerParamsKey
             && IndexerSurfacePrefix == other.IndexerSurfacePrefix
             && SetterMemberId == other.SetterMemberId

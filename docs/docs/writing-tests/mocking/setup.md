@@ -279,7 +279,7 @@ When a secondary member's name collides with a member of another interface on th
 
 Some colliding members have no setup of their own:
 
-- Members with the same signature are one member. Set it up once, through the unprefixed name, and it answers calls through every interface.
+- Members with the same signature are one member. Set it up once, through the unprefixed name, and it answers calls through every interface. The exceptions are methods whose return types only name the type parameter differently (`T Make<T>()` and `U Make<U>()`) and properties whose types differ only in nullability: when the interfaces are passed to `Mock.Of` separately, each has its own setup, and the second one's has the prefix.
 - When a member returns a base interface of what the first one returns (`IEnumerable All()` beside `IEnumerable<int> All()`), it calls the first one. Set up that one instead.
 - When a single interface inherits methods or properties that differ only by return type, only the first one can be set up. The others return default values, or throw in strict mode. Pass the interfaces to `Mock.Of` separately to set up each of them.
 

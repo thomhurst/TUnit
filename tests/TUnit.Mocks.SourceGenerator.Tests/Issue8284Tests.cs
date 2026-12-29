@@ -20,6 +20,7 @@ public class Issue8284Tests : SnapshotTestBase
     [Arguments("string Tag { get; init; }", "string Tag { get; set; }", "")]
     [Arguments("static abstract string Get();", "static abstract string Get();", "")]
     [Arguments("void Fill(out Buffer buffer);", "int Fill(out Buffer buffer);", "int Fill(out Buffer buffer);")]
+    [Arguments("void Fill(out Buffer first);", "int Fill(out Buffer second);", "int Fill(out Buffer third);")]
     public void Colliding_Slots_Compile(string first, string second, string third)
         => Issue8217Tests.AssertMockCodeCompiles($$"""
             [assembly: TUnit.Mocks.GenerateMock(typeof(IAll))]
@@ -28,6 +29,22 @@ public class Issue8284Tests : SnapshotTestBase
             public interface ISecond { {{second}} }
             public interface IThird { {{third}} }
             public interface IAll : IFirst, ISecond, IThird;
+            """);
+
+    [Test]
+    public void Mocks_Sharing_A_Pair_Of_Interfaces_Compile()
+        => Issue8217Tests.AssertMockCodeCompiles("""
+            public interface IRoot { int Id(); }
+            public interface ILists { System.Collections.Generic.List<int> All(); }
+            public interface ISequences { System.Collections.IEnumerable All(); int Count(); }
+            class Usage
+            {
+                void Mocks()
+                {
+                    _ = TUnit.Mocks.Mock.Of<IRoot, ISequences>();
+                    _ = TUnit.Mocks.Mock.Of<IRoot, ILists, ISequences>();
+                }
+            }
             """);
 
     [Test]

@@ -298,9 +298,6 @@ internal static class MockMembersBuilder
                      && MockImplBuilder.SupportsClosedRefStructSetter(model, m)
                      && m.Parameters.Any(p => p.Direction is ParameterDirection.Out or ParameterDirection.Ref
                                            && p.IsNonSpanRefStruct))
-            // Slots that share an id share its delegates.
-            .GroupBy(m => m.MemberId)
-            .Select(slots => slots.First())
             .ToList();
 
         if (methodsNeedingDelegates.Count == 0)
@@ -311,9 +308,11 @@ internal static class MockMembersBuilder
         writer.AppendLine();
         using (writer.OptionalNamespaceBlock(mockNamespace))
         {
+            // Slots that share an id share its delegates, except where they name the parameter differently.
+            var declared = new HashSet<string>(StringComparer.Ordinal);
             foreach (var method in methodsNeedingDelegates)
             {
-                EmitNonSpanRefStructSetterDelegates(writer, model, method);
+                EmitNonSpanRefStructSetterDelegates(writer, model, method, declared);
             }
         }
     }
@@ -401,7 +400,7 @@ internal static class MockMembersBuilder
     /// through <c>OutRefContext</c>'s <c>object?</c> dictionary — the delegate is the reference
     /// type that gets boxed; the ref struct itself never is.
     /// </summary>
-    private static void EmitNonSpanRefStructSetterDelegates(CodeWriter writer, MockTypeModel model, MockMemberModel method)
+    private static void EmitNonSpanRefStructSetterDelegates(CodeWriter writer, MockTypeModel model, MockMemberModel method, HashSet<string> declared)
     {
         if (!MockImplBuilder.SupportsClosedRefStructSetter(model, method)) return;
 
@@ -413,6 +412,7 @@ internal static class MockMembersBuilder
 
             safeName ??= MockImplBuilder.GetOutRefSetterDelegateOwnerName(model);
             var name = MockImplBuilder.GetOutRefSetterDelegateName(safeName, method, param);
+            if (!declared.Add(name)) continue;
             writer.AppendLine($"{model.Visibility} delegate void {name}({param.Direction.RefKeyword()} {param.FullyQualifiedType} value);");
         }
     }

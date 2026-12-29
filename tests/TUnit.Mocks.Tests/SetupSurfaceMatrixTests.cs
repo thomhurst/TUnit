@@ -143,20 +143,37 @@ public class SetupSurfaceMatrixTests
                 : [first];
             var results = owners.SelectMany(owner => owner.GetMethods())
                 .Where(slot => slot.Name == ownName)
-                .Select(slot => CheckSlot(createMock(), surface, slot))
-                .OfType<string>()
+                .Select(slot => (Signature: DescribeSignature(slot), Error: CheckSlot(createMock(), surface, slot)!))
+                .Where(result => result.Error is not null)
                 .ToList();
             if (results.Count == 0) continue; // An instance-style helper such as mock.Reset(), or an accessor the property lacks.
 
             configured++;
-            // An inherited slot that cannot share the first one's member has no setup, so one match is enough.
-            if (isPair ? results.Any(error => error.Length > 0) : results.All(error => error.Length > 0))
+            // An inherited slot that cannot share the first one's member has no setup, so there one match is
+            // enough. Slots with the signature of one that works have to work too.
+            var working = results.Where(result => result.Error.Length == 0).Select(result => result.Signature).ToHashSet();
+            var failures = results.Where(result => result.Error.Length > 0
+                && (isPair || working.Count == 0 || working.Contains(result.Signature))).ToList();
+            if (failures.Count > 0)
             {
-                errors.Add($"{surface.Method.DeclaringType!.Name}.{surface.SlotName}: {string.Join("; ", results)}");
+                errors.Add($"{surface.Method.DeclaringType!.Name}.{surface.SlotName}: {string.Join("; ", failures.Select(failure => failure.Error))}");
             }
         }
 
         if (configured == 0) errors.Add($"{mockType} has no setup");
+    }
+
+    /// <summary>What C# compares to decide whether one method can implement both slots.</summary>
+    private static string DescribeSignature(MethodInfo slot)
+    {
+        return $"{Describe(slot.ReturnType)}({string.Join(",", slot.GetParameters().Select(p => Describe(p.ParameterType)))})"
+            + string.Concat(slot.GetGenericArguments().Select(argument => $" {argument.GenericParameterAttributes} "
+                + string.Join(",", argument.GetGenericParameterConstraints().Select(Describe))));
+
+        static string Describe(Type type)
+            => type.IsGenericMethodParameter ? $"!!{type.GenericParameterPosition}"
+                : type.IsGenericType ? $"{type.GetGenericTypeDefinition()}<{string.Join(",", type.GetGenericArguments().Select(Describe))}>"
+                : type.ToString();
     }
 
     /// <returns>Null if the setup is not for this slot, the empty string if it works, otherwise what is wrong.</returns>

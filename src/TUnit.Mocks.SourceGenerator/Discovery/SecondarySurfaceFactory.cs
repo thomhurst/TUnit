@@ -128,7 +128,8 @@ internal static class SecondarySurfaceFactory
         foreach (var m in standalone.Methods)
         {
             // Several slots can share an id. The first one is the member that the setups name.
-            if (map[m.MemberId] < 0 && context.UnionMethods.TryGetValue(m.FullMethodKey, out var um))
+            // A slot that only calls another method stays unmapped, so its setup throws (__Id).
+            if (map[m.MemberId] < 0 && IsDispatched(m, context) && context.UnionMethods.TryGetValue(m.FullMethodKey, out var um))
             {
                 map[m.MemberId] = um.MemberId;
             }
@@ -137,8 +138,9 @@ internal static class SecondarySurfaceFactory
         {
             if (context.UnionProperties.TryGetValue(p.PropertyKey, out var up))
             {
-                map[p.MemberId] = up.MemberId;
-                if (p.HasSetter && up.HasSetter)
+                // As for methods, the first slot is the member that the setups name.
+                if (map[p.MemberId] < 0) map[p.MemberId] = up.MemberId;
+                if (p.HasSetter && up.HasSetter && map[p.SetterMemberId] < 0)
                 {
                     map[p.SetterMemberId] = up.SetterMemberId;
                 }
@@ -147,6 +149,10 @@ internal static class SecondarySurfaceFactory
 
         return new EquatableArray<int>(ImmutableArray.Create(map));
     }
+
+    /// <summary>Whether calls of the method reach the engine under the id its setup would use.</summary>
+    private static bool IsDispatched(MockMemberModel method, SurfaceContext context)
+        => !context.UnionMethods.TryGetValue(method.FullMethodKey, out var slot) || context.DispatchedMethodIds.Contains(slot.MemberId);
 
     /// <summary>
     /// Builds the pair model generating the setup/verify extension surface for one additional
@@ -168,9 +174,11 @@ internal static class SecondarySurfaceFactory
             // interface-internal shims — both excluded, same as the single-type surface.
             if (m.IsStaticAbstract || m.ExplicitInterfaceName is not null) continue;
             if (context.PrimaryMethodSignatures.Contains(m.FullMethodKey)) continue;
-            // A slot that calls a method with another return type (IEnumerable.GetEnumerator) never
-            // dispatches its own ID, so a setup for it would have no effect.
-            if (context.UnionMethods.TryGetValue(m.FullMethodKey, out var slot) && !context.DispatchedMethodIds.Contains(slot.MemberId)) continue;
+            // A slot that calls one of the primary's methods with another return type never dispatches its
+            // own id, so a setup for it would have no effect. A slot that calls a method of another
+            // additional interface keeps its setup: this surface is shared by all mocks of the pair, so it
+            // must not depend on their other interfaces. ComputeMemberIdMap makes that setup throw instead.
+            if (context.PrimaryMethodNameParams.Contains(m.MethodKey) && !IsDispatched(m, context)) continue;
             // Like MemberSurfaceDeclaredElsewhere below, a reused standalone surface's matcher
             // layout says nothing about the pair surface, which is always emitted locally.
             var method = m with { OmitsRefStructArguments = false };
