@@ -87,6 +87,12 @@ internal static class TUnit_TestProject_DataSourceGeneratorTests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value2", new global::TUnit.Core.ConcreteType(typeof(string)), false),
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "value3", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.DataSourceGeneratorTests>[] Entries;
     static TUnit_TestProject_DataSourceGeneratorTests__TestSource()
     {
@@ -142,12 +148,7 @@ internal static class TUnit_TestProject_DataSourceGeneratorTests__TestSource
     new global::TUnit.TestProject.Attributes.AutoFixtureGeneratorAttribute<int, string, bool>(),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataSourceGeneratorTests), "GeneratedData_Method2", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value2", new global::TUnit.Core.ConcreteType(typeof(string)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "value3", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataSourceGeneratorTests), "GeneratedData_Method2", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -159,12 +160,7 @@ internal static class TUnit_TestProject_DataSourceGeneratorTests__TestSource
     new global::TUnit.TestProject.Attributes.AutoFixtureGeneratorAttribute(),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataSourceGeneratorTests), "GeneratedData_Method3", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value2", new global::TUnit.Core.ConcreteType(typeof(string)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "value3", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataSourceGeneratorTests), "GeneratedData_Method3", false, __Sig0()),
                 methodIndex: 2,
                 attributeGroupIndex: 0),
         };

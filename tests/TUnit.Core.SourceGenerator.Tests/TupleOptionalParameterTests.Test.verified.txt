@@ -624,6 +624,16 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<int, string>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<int, string>)), false),
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig1() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests>[] Entries;
     static TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalParameterTests__TestSource()
     {
@@ -661,11 +671,7 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.ReferenceRows()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Reference_Tuple_And_Array", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<int, string>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<int, string>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Reference_Tuple_And_Array", false, __Sig0()),
             methodIndex: 0,
             attributeGroupIndex: 0);
         entries[1] = __builder.Create(
@@ -679,11 +685,7 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.WrappedReferenceRows()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Wrapped_Reference_Tuple_And_Array", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<int, string>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<int, string>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Wrapped_Reference_Tuple_And_Array", false, __Sig0()),
             methodIndex: 1,
             attributeGroupIndex: 0);
         entries[2] = __builder.Create(
@@ -744,11 +746,7 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => ((global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests)instance).InstanceTupleRows()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Tuple_And_Optional", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Tuple_And_Optional", false, __Sig1()),
             methodIndex: 3,
             attributeGroupIndex: 0);
         entries[4] = __builder.Create(
@@ -895,11 +893,7 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.TupleAndValueRows()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Tuple_And_Supplied_Optional", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Tuple_And_Supplied_Optional", false, __Sig1()),
             methodIndex: 9,
             attributeGroupIndex: 0);
     }
@@ -916,11 +910,7 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.NestedTupleRows()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Nested_Tuple_Row_Is_Spread", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Nested_Tuple_Row_Is_Spread", false, __Sig1()),
             methodIndex: 10,
             attributeGroupIndex: 0);
     }
@@ -1461,6 +1451,15 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig1() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object, int>)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests>[] Entries;
     static TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParameterTests__TestSource()
     {
@@ -1602,11 +1601,7 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ReferenceRow()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Mutable_Reference_Tuple_And_Params", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Mutable_Reference_Tuple_And_Params", false, __Sig0()),
             methodIndex: 5,
             attributeGroupIndex: 0);
         entries[6] = __builder.Create(
@@ -1620,11 +1615,7 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ReferenceRow()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Mutable_Reference_Tuple_And_Array", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Mutable_Reference_Tuple_And_Array", false, __Sig0()),
             methodIndex: 6,
             attributeGroupIndex: 0);
         entries[7] = __builder.Create(
@@ -1695,10 +1686,7 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ErasedNestedRows()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Nested_Mutable_Tuple_Object_Target", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object, int>)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Nested_Mutable_Tuple_Object_Target", false, __Sig1()),
             methodIndex: 10,
             attributeGroupIndex: 0);
         entries[11] = __builder.Create(
@@ -1783,10 +1771,7 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ErasedReferenceRows()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Nested_Mutable_Reference_Object_Target", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object, int>)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Nested_Mutable_Reference_Object_Target", false, __Sig1()),
             methodIndex: 15,
             attributeGroupIndex: 0);
         entries[16] = __builder.Create(
@@ -1817,10 +1802,7 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.HiddenRows()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Private_Mutable_Tuple_Object_Target", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object, int>)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Private_Mutable_Tuple_Object_Target", false, __Sig1()),
             methodIndex: 17,
             attributeGroupIndex: 0);
         entries[18] = __builder.Create(
@@ -1834,10 +1816,7 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.LongErasedRows()),
     },
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Long_Mutable_Tuple_Object_Target", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object, int>)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Long_Mutable_Tuple_Object_Target", false, __Sig1()),
             methodIndex: 18,
             attributeGroupIndex: 0);
     }

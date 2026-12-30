@@ -537,6 +537,14 @@ internal static class TUnit_TestProject_ArgsAsArrayTests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "names", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig1() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.ConfigKind[]), "configs", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ConfigKind[])), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.ArgsAsArrayTests>[] Entries;
     static TUnit_TestProject_ArgsAsArrayTests__TestSource()
     {
@@ -618,10 +626,7 @@ internal static class TUnit_TestProject_ArgsAsArrayTests__TestSource
     new global::TUnit.Core.ArgumentsAttribute(new object[]{"Chloe"}),
     new global::TUnit.Core.ArgumentsAttribute(new object[]{"Skipper","Lucy"}),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "names", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray", false, __Sig0()),
             methodIndex: 3,
             attributeGroupIndex: 0);
         entries[4] = __builder.Create(
@@ -632,10 +637,7 @@ internal static class TUnit_TestProject_ArgsAsArrayTests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute("Chloe"),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray_SingleValue", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "names", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray_SingleValue", false, __Sig0()),
             methodIndex: 4,
             attributeGroupIndex: 0);
         entries[5] = __builder.Create(
@@ -646,10 +648,7 @@ internal static class TUnit_TestProject_ArgsAsArrayTests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute(new object[]{"Skipper","Lucy"}),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray_MultipleValues", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "names", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray_MultipleValues", false, __Sig0()),
             methodIndex: 5,
             attributeGroupIndex: 0);
         entries[6] = __builder.Create(
@@ -674,10 +673,7 @@ internal static class TUnit_TestProject_ArgsAsArrayTests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute<string[]>(new string[]{"Skipper","Lucy"}),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "GenericStringArray", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "names", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "GenericStringArray", false, __Sig0()),
             methodIndex: 7,
             attributeGroupIndex: 0);
         entries[8] = __builder.Create(
@@ -688,10 +684,7 @@ internal static class TUnit_TestProject_ArgsAsArrayTests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute("a", "b", "c", "d", "e", "f", "g", "h"),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray_BeyondStaticCaseCap", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string[]), "names", new global::TUnit.Core.ConcreteType(typeof(string[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "NonParamsStringArray_BeyondStaticCaseCap", false, __Sig0()),
             methodIndex: 8,
             attributeGroupIndex: 0);
         entries[9] = __builder.Create(
@@ -702,10 +695,7 @@ internal static class TUnit_TestProject_ArgsAsArrayTests__TestSource
 {
     new global::TUnit.Core.MatrixDataSourceAttribute(),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "TrailingArray_ObjectArrayFromMatrix", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.ConfigKind[]), "configs", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ConfigKind[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "TrailingArray_ObjectArrayFromMatrix", false, __Sig1()),
             methodIndex: 9,
             attributeGroupIndex: 0);
     }
@@ -719,10 +709,7 @@ internal static class TUnit_TestProject_ArgsAsArrayTests__TestSource
 {
     new global::TUnit.Core.MatrixDataSourceAttribute(),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "TrailingParamsArray_ObjectArrayFromMatrix", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.ConfigKind[]), "configs", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ConfigKind[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "TrailingParamsArray_ObjectArrayFromMatrix", false, __Sig1()),
             methodIndex: 10,
             attributeGroupIndex: 0);
         entries[11] = __builder.Create(
@@ -733,10 +720,7 @@ internal static class TUnit_TestProject_ArgsAsArrayTests__TestSource
 {
     new global::TUnit.Core.MatrixDataSourceAttribute(),
 },
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "TrailingArray_NonZeroLowerBoundArrayFromMatrix", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.ConfigKind[]), "configs", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ConfigKind[])), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ArgsAsArrayTests), "TrailingArray_NonZeroLowerBoundArrayFromMatrix", false, __Sig1()),
             methodIndex: 11,
             attributeGroupIndex: 0);
         entries[12] = __builder.Create(

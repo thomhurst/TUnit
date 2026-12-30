@@ -1830,6 +1830,10 @@ internal static class TUnit_TestProject_Bugs__7514_PreservedGenericTupleTests__T
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object>)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>[] Entries;
     static TUnit_TestProject_Bugs__7514_PreservedGenericTupleTests__TestSource()
     {
@@ -1862,10 +1866,7 @@ internal static class TUnit_TestProject_Bugs__7514_PreservedGenericTupleTests__T
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests)instance).NestedSingletonRow() ?? global::System.Array.Empty<object>()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests), "NestedSingletonElement", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object>)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests), "NestedSingletonElement", false, __Sig0()),
                 methodIndex: 0,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -1879,10 +1880,7 @@ internal static class TUnit_TestProject_Bugs__7514_PreservedGenericTupleTests__T
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests)instance).NestedReferenceSingletonRow() ?? global::System.Array.Empty<object>()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests), "NestedReferenceSingletonElement", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object>)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests), "NestedReferenceSingletonElement", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
         };

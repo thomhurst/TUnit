@@ -156,6 +156,10 @@ internal static class TUnit_TestProject_NonPublicTestMethodRootingTests__TestSou
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.NonPublicTestMethodRootingTests>[] Entries;
     static TUnit_TestProject_NonPublicTestMethodRootingTests__TestSource()
     {
@@ -200,10 +204,7 @@ internal static class TUnit_TestProject_NonPublicTestMethodRootingTests__TestSou
 {
     new global::TUnit.Core.ArgumentsAttribute(3),
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForNonPublicMethod(typeof(global::TUnit.TestProject.NonPublicTestMethodRootingTests), "Internal_Shares_Name", false, 0, [global::System.Diagnostics.CodeAnalysis.DynamicDependency("Internal_Shares_Name(System.Int32)", typeof(global::TUnit.TestProject.NonPublicTestMethodRootingTests))] static () => { }, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForNonPublicMethod(typeof(global::TUnit.TestProject.NonPublicTestMethodRootingTests), "Internal_Shares_Name", false, 0, [global::System.Diagnostics.CodeAnalysis.DynamicDependency("Internal_Shares_Name(System.Int32)", typeof(global::TUnit.TestProject.NonPublicTestMethodRootingTests))] static () => { }, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -214,10 +215,7 @@ internal static class TUnit_TestProject_NonPublicTestMethodRootingTests__TestSou
 {
     new global::TUnit.Core.ArgumentsAttribute(4),
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForNonPublicMethod(typeof(global::TUnit.TestProject.NonPublicTestMethodRootingTests), "Internal_Ref_Overload", false, 0, [global::System.Diagnostics.CodeAnalysis.DynamicDependency("Internal_Ref_Overload(System.Int32)", typeof(global::TUnit.TestProject.NonPublicTestMethodRootingTests))] static () => { }, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForNonPublicMethod(typeof(global::TUnit.TestProject.NonPublicTestMethodRootingTests), "Internal_Ref_Overload", false, 0, [global::System.Diagnostics.CodeAnalysis.DynamicDependency("Internal_Ref_Overload(System.Int32)", typeof(global::TUnit.TestProject.NonPublicTestMethodRootingTests))] static () => { }, __Sig0()),
                 methodIndex: 2,
                 attributeGroupIndex: 0),
         };

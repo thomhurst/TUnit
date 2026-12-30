@@ -66,6 +66,10 @@ internal static class TUnit_TestProject_Bugs__1603_Tests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(short), "value", new global::TUnit.Core.ConcreteType(typeof(short)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._1603.Tests>[] Entries;
     static TUnit_TestProject_Bugs__1603_Tests__TestSource()
     {
@@ -95,10 +99,7 @@ internal static class TUnit_TestProject_Bugs__1603_Tests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute((short) -123),
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1603.Tests), "Casted_Integer_To_Short_Converts", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(short), "value", new global::TUnit.Core.ConcreteType(typeof(short)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1603.Tests), "Casted_Integer_To_Short_Converts", false, __Sig0()),
                 methodIndex: 0,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -109,10 +110,7 @@ internal static class TUnit_TestProject_Bugs__1603_Tests__TestSource
 {
     new global::TUnit.Core.ArgumentsAttribute(-123),
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1603.Tests), "Integer_To_Short_Converts", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(short), "value", new global::TUnit.Core.ConcreteType(typeof(short)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1603.Tests), "Integer_To_Short_Converts", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
         };

@@ -172,6 +172,10 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests>[] Entries;
     static TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__TestSource()
     {
@@ -202,10 +206,7 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data00", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data00", false, __Sig0()),
                 methodIndex: 0,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -217,10 +218,7 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data01", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data01", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -232,10 +230,7 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data02", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data02", false, __Sig0()),
                 methodIndex: 2,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -247,10 +242,7 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data03", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data03", false, __Sig0()),
                 methodIndex: 3,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -262,10 +254,7 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data04", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data04", false, __Sig0()),
                 methodIndex: 4,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -277,10 +266,7 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data05", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data05", false, __Sig0()),
                 methodIndex: 5,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -292,10 +278,7 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data06", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data06", false, __Sig0()),
                 methodIndex: 6,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -307,10 +290,7 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data07", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data07", false, __Sig0()),
                 methodIndex: 7,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -322,10 +302,7 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data08", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data08", false, __Sig0()),
                 methodIndex: 8,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -337,10 +314,7 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data09", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data09", false, __Sig0()),
                 methodIndex: 9,
                 attributeGroupIndex: 0),
         };
@@ -541,6 +515,10 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests>[] Entries;
     static TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests__TestSource()
     {
@@ -576,10 +554,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data00", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data00", false, __Sig0()),
             methodIndex: 0,
             attributeGroupIndex: 0);
         entries[1] = __builder.Create(
@@ -591,10 +566,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data01", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data01", false, __Sig0()),
             methodIndex: 1,
             attributeGroupIndex: 0);
         entries[2] = __builder.Create(
@@ -606,10 +578,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data02", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data02", false, __Sig0()),
             methodIndex: 2,
             attributeGroupIndex: 0);
         entries[3] = __builder.Create(
@@ -621,10 +590,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data03", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data03", false, __Sig0()),
             methodIndex: 3,
             attributeGroupIndex: 0);
         entries[4] = __builder.Create(
@@ -636,10 +602,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data04", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data04", false, __Sig0()),
             methodIndex: 4,
             attributeGroupIndex: 0);
         entries[5] = __builder.Create(
@@ -651,10 +614,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data05", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data05", false, __Sig0()),
             methodIndex: 5,
             attributeGroupIndex: 0);
         entries[6] = __builder.Create(
@@ -666,10 +626,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data06", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data06", false, __Sig0()),
             methodIndex: 6,
             attributeGroupIndex: 0);
         entries[7] = __builder.Create(
@@ -681,10 +638,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data07", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data07", false, __Sig0()),
             methodIndex: 7,
             attributeGroupIndex: 0);
         entries[8] = __builder.Create(
@@ -696,10 +650,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data08", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data08", false, __Sig0()),
             methodIndex: 8,
             attributeGroupIndex: 0);
         entries[9] = __builder.Create(
@@ -711,10 +662,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data09", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data09", false, __Sig0()),
             methodIndex: 9,
             attributeGroupIndex: 0);
     }
@@ -729,10 +677,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data10", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data10", false, __Sig0()),
             methodIndex: 10,
             attributeGroupIndex: 0);
     }
@@ -1550,6 +1495,10 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests>[] Entries;
     static TUnit_TestProject_EntryChunking_InterleavedEntryTests__TestSource()
     {
@@ -1597,10 +1546,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data02", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data02", false, __Sig0()),
             methodIndex: 2,
             attributeGroupIndex: 0);
         entries[3] = __builder.Create(
@@ -1612,10 +1558,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data03", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data03", false, __Sig0()),
             methodIndex: 3,
             attributeGroupIndex: 0);
         entries[4] = __builder.Create(
@@ -1627,10 +1570,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data04", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data04", false, __Sig0()),
             methodIndex: 4,
             attributeGroupIndex: 0);
         entries[5] = __builder.CreateVoid(
@@ -1648,10 +1588,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data06", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data06", false, __Sig0()),
             methodIndex: 6,
             attributeGroupIndex: 0);
         entries[7] = __builder.Create(
@@ -1663,10 +1600,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data07", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data07", false, __Sig0()),
             methodIndex: 7,
             attributeGroupIndex: 0);
         entries[8] = __builder.Create(
@@ -1678,10 +1612,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data08", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data08", false, __Sig0()),
             methodIndex: 8,
             attributeGroupIndex: 0);
         entries[9] = __builder.Create(
@@ -1693,10 +1624,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data09", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data09", false, __Sig0()),
             methodIndex: 9,
             attributeGroupIndex: 0);
         entries[10] = __builder.CreateVoid(
@@ -1720,10 +1648,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data12", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data12", false, __Sig0()),
             methodIndex: 12,
             attributeGroupIndex: 0);
         entries[13] = __builder.Create(
@@ -1735,10 +1660,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data13", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data13", false, __Sig0()),
             methodIndex: 13,
             attributeGroupIndex: 0);
         entries[14] = __builder.Create(
@@ -1750,10 +1672,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data14", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data14", false, __Sig0()),
             methodIndex: 14,
             attributeGroupIndex: 0);
         entries[15] = __builder.CreateVoid(
@@ -1774,10 +1693,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data16", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data16", false, __Sig0()),
             methodIndex: 16,
             attributeGroupIndex: 0);
         entries[17] = __builder.Create(
@@ -1789,10 +1705,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data17", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data17", false, __Sig0()),
             methodIndex: 17,
             attributeGroupIndex: 0);
         entries[18] = __builder.CreateVoid(
@@ -2504,6 +2417,10 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests>[] Entries;
     static TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__TestSource()
     {
@@ -2539,10 +2456,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data000", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data000", false, __Sig0()),
             methodIndex: 0,
             attributeGroupIndex: 0);
         entries[1] = __builder.Create(
@@ -2554,10 +2468,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data001", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data001", false, __Sig0()),
             methodIndex: 1,
             attributeGroupIndex: 0);
         entries[2] = __builder.Create(
@@ -2569,10 +2480,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data002", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data002", false, __Sig0()),
             methodIndex: 2,
             attributeGroupIndex: 0);
         entries[3] = __builder.Create(
@@ -2584,10 +2492,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data003", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data003", false, __Sig0()),
             methodIndex: 3,
             attributeGroupIndex: 0);
         entries[4] = __builder.Create(
@@ -2599,10 +2504,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data004", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data004", false, __Sig0()),
             methodIndex: 4,
             attributeGroupIndex: 0);
         entries[5] = __builder.CreateVoid(
@@ -3217,10 +3119,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data105", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data105", false, __Sig0()),
             methodIndex: 105,
             attributeGroupIndex: 0);
         entries[106] = __builder.Create(
@@ -3232,10 +3131,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data106", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data106", false, __Sig0()),
             methodIndex: 106,
             attributeGroupIndex: 0);
         entries[107] = __builder.Create(
@@ -3247,10 +3143,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data107", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data107", false, __Sig0()),
             methodIndex: 107,
             attributeGroupIndex: 0);
         entries[108] = __builder.Create(
@@ -3262,10 +3155,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data108", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data108", false, __Sig0()),
             methodIndex: 108,
             attributeGroupIndex: 0);
         entries[109] = __builder.Create(
@@ -3277,10 +3167,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data109", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data109", false, __Sig0()),
             methodIndex: 109,
             attributeGroupIndex: 0);
         entries[110] = __builder.Create(
@@ -3292,10 +3179,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
             returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data110", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
+            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data110", false, __Sig0()),
             methodIndex: 110,
             attributeGroupIndex: 0);
     }
