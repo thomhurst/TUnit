@@ -587,7 +587,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                     // New output can declare a constructor of a partial type that existed already.
                     source.RecordInitialization(earlierRoot, currentRoot);
-                    source.RecordBases(TypeChanges.ChangesBases(earlierRoot, currentRoot));
+                    source.RecordBases(TypeChanges.ChangesGeneratedBases(earlierRoot, currentRoot));
                     source.CompareGenerated(tree.FilePath, earlier, tree, token);
                 }
             }
@@ -604,7 +604,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             {
                 var gone = CSharpSyntaxTree.ParseText("").GetRoot(token);
                 source.RecordInitialization(tree.GetRoot(token), gone);
-                source.RecordBases(TypeChanges.ChangesBases(tree.GetRoot(token), gone));
+                source.RecordBases(TypeChanges.ChangesGeneratedBases(tree.GetRoot(token), gone));
             }
 
             if (removed.Length > 0 && await GetOldCompilationAsync() is { } compilation)

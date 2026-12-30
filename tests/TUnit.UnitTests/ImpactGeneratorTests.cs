@@ -68,6 +68,29 @@ public class ImpactGeneratorTests
         }
     }
 
+    // Writes a file with an alias for each class whose name ends in Host. A class named Switched makes the alias stand for another type.
+    private sealed class WithAlias : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var names = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax,
+                (syntax, _) => ((Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax)syntax.Node).Identifier.ValueText).Collect();
+            context.RegisterSourceOutput(names, (output, found) =>
+            {
+                var alias = "using Parent = System." + (found.Contains("Switched") ? "Exception" : "Attribute") + "; ";
+                foreach (var name in found.Where(name => name.EndsWith("Host", StringComparison.Ordinal)))
+                {
+                    output.AddSource(name + ".g.cs", name switch
+                    {
+                        "GlobalHost" => "global " + alias,
+                        "BaseHost" => alias + "public partial class BaseHost : Parent { }",
+                        _ => alias + "public partial class " + name + " { }"
+                    });
+                }
+            });
+        }
+    }
+
     // Writes the version of the assembly, which a class named Released raises.
     private sealed class Versioned : IIncrementalGenerator
     {
@@ -136,7 +159,7 @@ public class ImpactGeneratorTests
         var path = Path.GetFullPath("Generated/Code.cs");
         var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
             compilationOptions: new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
-            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new Constant(), new PerClass(), new WhileItem(), new WithBase(), new Versioned(), new Lines())]));
+            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new Constant(), new PerClass(), new WhileItem(), new WithBase(), new WithAlias(), new Versioned(), new Lines())]));
         var document = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Code.cs",
             loader: TextLoader.From(TextAndVersion.Create(SourceText.From(after), VersionStamp.Default)), filePath: path));
         var current = document.Project;
@@ -212,6 +235,22 @@ public class ImpactGeneratorTests
         foreach (var importsFirst in new[] { false, true })
         {
             var (_, source) = await Compare(Code, "using System; public abstract class New : ICloneable { public abstract object Clone(); } " + after, importsFirst: importsFirst);
+            await Assert.That(source.RemovedBases.Count()).IsEqualTo(expected).Because($"{scenario}, imports first: {importsFirst}");
+        }
+    }
+
+    [Test]
+    [Arguments("the alias of a base", "public partial class BaseHost { }", "public class Switched { }", 1)]
+    [Arguments("a global alias", "public class GlobalHost { }", "public class Switched { }", 1)]
+    [Arguments("the alias of a file without bases", "public partial class PlainHost { }", "public class Switched { }", 0)]
+    [Arguments("a new file with an alias", "", "public partial class PlainHost { }", 0)]
+    [Arguments("the same aliases", "public partial class BaseHost { } public class GlobalHost { }", "", 0)]
+    public async Task A_Changed_Alias_In_Generated_Output_Can_Change_A_Base(string scenario, string before, string added, int expected)
+    {
+        foreach (var importsFirst in new[] { false, true })
+        {
+            var (_, source) = await Compare(before, "using System; public abstract class New : ICloneable { public abstract object Clone(); } " + before + " " + added,
+                importsFirst: importsFirst);
             await Assert.That(source.RemovedBases.Count()).IsEqualTo(expected).Because($"{scenario}, imports first: {importsFirst}");
         }
     }

@@ -441,6 +441,20 @@ internal sealed class TypeChanges
             Bases(types.GetValueOrDefault(key) ?? []).Select(Text).ToHashSet(StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// The same for a generated file, whose changed using directives nothing resolves: one can change what a base in the file names, and
+    /// a global one what a base in another file names.
+    /// </summary>
+    internal static bool ChangesGeneratedBases(SyntaxNode before, SyntaxNode after)
+    {
+        return ChangesBases(before, after) || !Same(true) || Declarations(before).Values.Any(parts => Bases(parts).Any()) && !Same(false);
+
+        bool Same(bool global) => Usings(before, global).SequenceEqual(Usings(after, global), StringComparer.Ordinal);
+
+        static IEnumerable<string> Usings(SyntaxNode root, bool global) => root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+            .OfType<UsingDirectiveSyntax>().Where(directive => directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) == global).Select(Text);
+    }
+
     /// <summary>The name of a base type as written, without its namespace but with its number of type arguments.</summary>
     internal static string BaseName(TypeSyntax type) => WrittenNames(type).LastOrDefault() ?? "";
 
