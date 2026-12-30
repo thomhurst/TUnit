@@ -10,6 +10,7 @@ internal sealed class ChangeScope(ProjectInfo[] projects, string[] changes, Sour
     private readonly Dictionary<string, HashSet<string>> _closures = new(Repository.PathsComparer);
     private readonly Dictionary<string, bool> _build = new(Repository.PathsComparer);
     private readonly Dictionary<string, HashSet<string>> _relevant = new(Repository.PathsComparer);
+    private readonly Dictionary<string, string?> _textFiles = new(Repository.PathsComparer);
 
     internal static bool Owns(ProjectInfo project, string file) =>
         project.Inputs.Contains(file) || Repository.PathsComparer.Equals(project.Path, file);
@@ -46,7 +47,23 @@ internal sealed class ChangeScope(ProjectInfo[] projects, string[] changes, Sour
     }
 
     /// <summary>Whether the project can use a changed file that source analysis cannot judge.</summary>
-    internal bool Opaque(ProjectInfo project) => Relevant(project).Any(source.IsOpaque) || ChangesBuild(project);
+    internal bool Opaque(ProjectInfo project) => Relevant(project).Any(source.IsOpaque) || TextFile(project) != null || ChangesBuild(project);
+
+    /// <summary>
+    /// A changed C# file that the project or its references embed or copy, or null. Code can read its text at run time, so even a
+    /// comment counts. Other projects that only compile the file are judged as usual.
+    /// </summary>
+    internal string? TextFile(ProjectInfo project)
+    {
+        if (!_textFiles.TryGetValue(project.Path, out var result))
+        {
+            var closure = Closure(project).Select(path => _projects.GetValueOrDefault(path)).OfType<ProjectInfo>().Append(project).ToArray();
+            _textFiles[project.Path] = result = Relevant(project).Where(file => file.EndsWith(".cs", StringComparison.Ordinal) &&
+                closure.Any(p => p.RuntimeInputs.Contains(file))).Order(StringComparer.Ordinal).FirstOrDefault();
+        }
+
+        return result;
+    }
 
     /// <summary>
     /// Whether a project that takes part in the build changed, such as a source generator. It can change the code of the

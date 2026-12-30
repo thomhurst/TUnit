@@ -306,8 +306,11 @@ internal sealed class SourceImpact
         bool UsesStaticState(string key) => _static.Contains("type:" + TypeOf(key)) || _calls.TryGetValue(key, out var calls) && calls.Overlaps(_static);
     }
 
-    private readonly HashSet<string> _addedTypes = new(StringComparer.Ordinal);
-    private readonly HashSet<(string Type, string Base)> _addedBases = [];
+    private bool _changesBases;
+    // The files whose new types have a base from a changed using directive.
+    private readonly HashSet<FileChange> _newBases = [];
+    // By the full path of the file, because another project or file can have a type of the same name.
+    private readonly Dictionary<string, TypeChanges> _changesByPath = new(Repository.PathsComparer);
     private HashSet<string>? _usersOfStaticState;
     private HashSet<string> UsersOfStaticState => _usersOfStaticState ??= _calls.Where(pair => pair.Value.Overlaps(_static))
         .Select(pair => TypeOf(pair.Key)).ToHashSet(StringComparer.Ordinal);
@@ -633,6 +636,7 @@ internal sealed class SourceImpact
         var (oldRoot, newRoot) = (CSharpSyntaxTree.ParseText(before ?? "").GetRoot(), CSharpSyntaxTree.ParseText(after ?? "").GetRoot());
         RecordInitialization(oldRoot, newRoot);
         RecordAdded(oldRoot, newRoot);
+        RecordBases(TypeChanges.ChangesBases(oldRoot, newRoot));
 
         if (before == null && after == null)
         {
@@ -1092,6 +1096,8 @@ internal sealed class SourceImpact
             // whose type is unknown can call any.
             var adds = Hierarchy(type).SelectMany(current => current.GetMembers("Add")).OfType<IMethodSymbol>()
                 .Concat(type.AllInterfaces.SelectMany(face => face.GetMembers("Add")).OfType<IMethodSymbol>())
+                .Concat((collection.SemanticModel?.LookupSymbols(collection.Syntax.SpanStart, type, "Add", includeReducedExtensionMethods: true) ?? [])
+                    .OfType<IMethodSymbol>())
                 .Where(add => add.Parameters.Length > 0 && add.Parameters.Skip(1).All(parameter => parameter.IsOptional || parameter.IsParams)).ToArray();
             return collection.Elements.Any(element => Element(element) is not { } added
                 ? adds.Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)))
@@ -1236,14 +1242,31 @@ internal sealed class SourceImpact
         _file.Attributes.UnionWith(changes.Attributes);
         _file.BaseNames.UnionWith(changes.BaseNames);
         _changedNames.UnionWith(changes.Names);
-        _addedTypes.UnionWith(changes.AddedTypes);
-        _addedBases.UnionWith(changes.AddedBases);
+        _changesByPath[Path.GetFullPath(file)] = changes;
         if (changes.AddedImports.Count + changes.RemovedImports.Count > 0)
         {
             _imports.Add(file, changes);
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Records whether the edit, or the output that generators write for it, changes the bases of an existing type. The output of
+    /// a later project can still tell that after ResolveImports.
+    /// </summary>
+    internal void RecordBases(bool changed)
+    {
+        if (!changed || _changesBases)
+        {
+            return;
+        }
+
+        _changesBases = true;
+        foreach (var change in _newBases)
+        {
+            change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
+        }
     }
 
     /// <summary>Marks the code that changed using directives bind differently. The file stays opaque when that is unknown.</summary>
@@ -1283,10 +1306,19 @@ internal sealed class SourceImpact
             }
 
             // The arguments of a base call are in the base list too, but they only change what the constructor runs.
+            // The base of a type that this file adds named nothing before. But when an existing type gains or loses a base, the types
+            // nested in it or in a type derived from it can find other nested types, and nothing records that their bases changed.
             if (node.FirstAncestorOrSelf<BaseTypeSyntax>()?.Type.Contains(node) == true)
             {
-                // The base type reads the same, but nothing here tells what it named before.
-                change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
+                if (_changesBases || !changes.AddedTypes.Contains(TypeChanges.Key(type)))
+                {
+                    // The base type reads the same, but nothing here tells what it named before.
+                    change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
+                }
+                else
+                {
+                    _newBases.Add(change);
+                }
             }
 
             var key = TypeChanges.Key(type);
@@ -1680,8 +1712,9 @@ internal sealed class SourceImpact
     /// The compilation of the project, which tells the types through which a changed static member binds. Without it, every file
     /// that mentions the name of one rebinds.
     /// </param>
+    /// <param name="path">The path of the file, which tells the types and bases that the edit added to it. Without it, the edit added none.</param>
     internal void MergeFile(string assembly, CallIndex index, IReadOnlyCollection<Reachability.Part> parts, IReadOnlySet<string>? files = null,
-        string? generated = null, Compilation? compilation = null)
+        string? generated = null, Compilation? compilation = null, string? path = null)
     {
         Merge(index);
         foreach (var part in parts)
@@ -1691,7 +1724,7 @@ internal sealed class SourceImpact
 
         if (_removedNames.Overlaps(index.ExtensionNames))
         {
-            Rebind(_rebound, _changedNames, parts);
+            Rebind(_rebound, _changedNames, parts, path);
         }
 
         foreach (var (file, change) in _files)
@@ -1714,7 +1747,7 @@ internal sealed class SourceImpact
                 }
                 else
                 {
-                    Rebind(change, names, parts);
+                    Rebind(change, names, parts, path);
                 }
             }
         }
@@ -1844,13 +1877,14 @@ internal sealed class SourceImpact
         _pendingRebinds.Clear();
     }
 
-    private void Rebind(FileChange change, HashSet<string> names, IReadOnlyCollection<Reachability.Part> parts)
+    private void Rebind(FileChange change, HashSet<string> names, IReadOnlyCollection<Reachability.Part> parts, string? path = null)
     {
+        var own = path == null ? null : _changesByPath.GetValueOrDefault(Path.GetFullPath(path));
         foreach (var part in parts)
         {
             // A base that the edit did not add can name an added type now, and nothing tells what it named before.
-            if (part.Types.Any(type => !_addedTypes.Contains(type.Key) && type.Value.Parents
-                    .Any(name => names.Contains(name.Split('`')[0]) && !_addedBases.Contains((type.Key, name)))))
+            if (part.Types.Any(type => own?.AddedTypes.Contains(type.Key) != true && type.Value.Parents
+                    .Any(name => names.Contains(name.Split('`')[0]) && own?.AddedBases.Contains((type.Key, name)) != true)))
             {
                 change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
             }
@@ -2456,6 +2490,13 @@ internal sealed class SourceImpact
     private static IEnumerable<string> NullableDirectives(SyntaxNode node) => node.DescendantTrivia()
         .Where(trivia => trivia.IsKind(SyntaxKind.NullableDirectiveTrivia)).Select(trivia => trivia.ToString().Trim());
 
+    // Roslyn ignores the closing quotes of an interpolated raw string, but their indentation is cut from every line of its text.
+    private static bool AreEquivalent(SyntaxNode old, SyntaxNode current) => SyntaxFactory.AreEquivalent(old, current) &&
+        RawStringEnds(old).SequenceEqual(RawStringEnds(current));
+
+    private static IEnumerable<string> RawStringEnds(SyntaxNode node) => node.DescendantTokens()
+        .Where(token => token.IsKind(SyntaxKind.InterpolatedRawStringEndToken)).Select(token => token.Text.TrimStart('\r', '\n'));
+
     /// <summary>
     /// Records edited, added and removed methods between two versions of a file. A missing version
     /// is an added or deleted file. Returns false when the difference reaches outside those members.
@@ -2471,7 +2512,7 @@ internal sealed class SourceImpact
 
         // Only comments and whitespace changed. Code that #if leaves out is trivia too, so this comes after the directives.
         // #nullable changes the nullability that metadata and reflection report.
-        if (before != null && after != null && SyntaxFactory.AreEquivalent(oldRoot, root) && NullableDirectives(oldRoot).SequenceEqual(NullableDirectives(root)))
+        if (before != null && after != null && AreEquivalent(oldRoot, root) && NullableDirectives(oldRoot).SequenceEqual(NullableDirectives(root)))
         {
             _file.OnlyTrivia = true;
             return true;
@@ -2527,14 +2568,14 @@ internal sealed class SourceImpact
         var oldShape = Strip(oldRoot, removedTypes, removed, matched.Select(m => oldMethods[m.Key]));
         var shape = Strip(root, addedTypes, added, matched.Select(m => m.Value));
         // An added or deleted file holds nothing but the types already cut.
-        if (before != null && after != null && !SyntaxFactory.AreEquivalent(oldShape, shape))
+        if (before != null && after != null && !AreEquivalent(oldShape, shape))
         {
             return false;
         }
 
         foreach (var (identity, method) in matched)
         {
-            if (!SyntaxFactory.AreEquivalent(oldMethods[identity], method))
+            if (!AreEquivalent(oldMethods[identity], method))
             {
                 Record(method);
                 RecordRemoved(oldMethods[identity], [method]);
@@ -3231,6 +3272,12 @@ internal sealed class SourceImpact
         if (!indexed)
         {
             return true;
+        }
+
+        // Even a call that cannot be followed has nothing to reach. An added or removed type leaves Changed empty but still counts.
+        if (Changed.Count == 0 && _analyzerFiles.Count == 0 && _files.All(pair => pair.Key.Length == 0 || pair.Value.OnlyTrivia))
+        {
+            return false;
         }
 
         if (projects != null && !confined)

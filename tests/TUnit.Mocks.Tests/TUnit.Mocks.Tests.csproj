@@ -15,6 +15,11 @@
     <AssemblyOriginatorKeyFile>..\..\eng\strongname.snk</AssemblyOriginatorKeyFile>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(Aot)' == 'true'">
+    <!-- Finds the generated setup methods by scanning this assembly, which trimming does not support. -->
+    <Compile Remove="SetupSurfaceMatrixTests.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The same grant third-party SDKs extend for Castle-based mocking libraries; lets the
          runtime-stub tests (#6514) exercise stubbing an internal interface. -->
