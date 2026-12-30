@@ -334,26 +334,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
         for (var i = values.Count - 1; i >= 0; i--)
         {
-            var objectsAtLevel = values[i];
-
-            // Initialize all objects at this level in parallel
-            var tasks = new List<Task>(objectsAtLevel.Count);
-            foreach (var obj in objectsAtLevel)
-            {
-                if (disposalOnly?.Contains(obj) == true)
-                {
-                    continue;
-                }
-
-                // Tracked objects were discovered before execution and are already
-                // ordered deepest-first, so nested graph traversal would be redundant.
-                tasks.Add(InitializeObjectWithSpanAsync(obj, testContext, cancellationToken, includeNestedObjects: false));
-            }
-
-            if (tasks.Count > 0)
-            {
-                await AwaitInitializationAsync(Task.WhenAll(tasks), testContext.InternalExecutableTest);
-            }
+            await InitializeTrackedLevelAsync(values[i], values, disposalOnly, testContext, cancellationToken);
         }
 
         // Finally initialize the test class and its nested objects.
@@ -361,6 +342,89 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         // GetSharedType returns null → defaults to per-test scope automatically.
         var classInstance = testContext.Metadata.TestDetails.ClassInstance;
         await InitializeObjectWithSpanAsync(classInstance, testContext, cancellationToken);
+    }
+
+    // Its own async method keeps changes to ambient state made by getters local to this level.
+    private async Task InitializeTrackedLevelAsync(HashSet<object> objectsAtLevel, IList<HashSet<object>> levels,
+        HashSet<object>? disposalOnly, TestContext testContext, CancellationToken cancellationToken)
+    {
+        // Initialize all objects at this level in parallel
+        var tasks = new List<Task>(objectsAtLevel.Count);
+        foreach (var obj in objectsAtLevel)
+        {
+            if (disposalOnly?.Contains(obj) == true)
+            {
+                continue;
+            }
+
+            // Tracked objects were discovered before execution and are already
+            // ordered deepest-first, so nested graph traversal would be redundant.
+            tasks.Add(InitializeObjectWithSpanAsync(obj, testContext, cancellationToken, includeNestedObjects: false));
+        }
+
+        if (tasks.Count > 0)
+        {
+            HoldTrackedParents(objectsAtLevel, levels);
+            await AwaitInitializationAsync(Task.WhenAll(tasks), testContext.InternalExecutableTest);
+        }
+    }
+
+    // Cancellation ends the wait for these initializers before they have stopped. Until they have, the
+    // objects that contain them must not be disposed. The tracked levels do not say which object contains
+    // which, and unrelated fixtures must not wait for each other, so look inside each one. This is only
+    // needed while an initializer that can be cancelled is still running.
+    private void HoldTrackedParents(HashSet<object> started, IList<HashSet<object>> levels)
+    {
+        if (ObjectInitializer.GetPendingCancellableInitializations(started) is null)
+        {
+            return;
+        }
+
+        foreach (var level in levels)
+        {
+            foreach (var parent in level)
+            {
+                if (parent is not (IDisposable or IAsyncDisposable) || !ObjectGraphDiscoverer.MayHaveNestedObjects(parent.GetType()))
+                {
+                    continue;
+                }
+
+                ObjectGraph graph;
+                try
+                {
+                    graph = _objectGraphDiscoveryService.DiscoverNestedObjectGraph(parent, CancellationToken.None);
+                }
+                catch (Exception)
+                {
+                    // A getter that worked when the object was tracked throws now. That is not a reason to fail the test.
+                    continue;
+                }
+
+                var nested = graph.GetDepthsDescending().Where(static depth => depth != 0).SelectMany(depth => graph.GetObjectsAtDepth(depth));
+                if (ObjectInitializer.GetPendingCancellableInitializations(nested) is { } pending)
+                {
+                    SharedFixtureRegistry.AddNestedInitializations(parent, pending);
+                }
+            }
+        }
+    }
+
+    // The same for a graph with one root. As for an eager fixture, nothing in it is disposed until all of
+    // it has stopped.
+    private static void HoldGraph(ObjectGraph graph, IReadOnlyCollection<object> started)
+    {
+        if (ObjectInitializer.GetPendingCancellableInitializations(started) is not { } pending)
+        {
+            return;
+        }
+
+        foreach (var depth in graph.GetDepthsDescending())
+        {
+            foreach (var obj in graph.GetObjectsAtDepth(depth))
+            {
+                SharedFixtureRegistry.AddNestedInitializations(obj, pending);
+            }
+        }
     }
 
     // Unless this test has run an initializer itself, other tests are starting these shared fixtures
@@ -589,14 +653,16 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
                 continue; // The root is initialized by the caller
             }
 
+            var objectsAtDepth = graph.GetObjectsAtDepth(depth);
             var tasks = new List<Task>();
-            foreach (var obj in graph.GetObjectsAtDepth(depth))
+            foreach (var obj in objectsAtDepth)
             {
                 tasks.Add(ObjectInitializer.InitializeAsync(obj, cancellationToken, test).AsTask());
             }
 
             if (tasks.Count > 0)
             {
+                HoldGraph(graph, objectsAtDepth);
                 await AwaitInitializationAsync(Task.WhenAll(tasks), test);
             }
         }
@@ -802,6 +868,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
             if (tasks.Count > 0)
             {
+                HoldGraph(graph, objectsAtDepth);
                 await Task.WhenAll(tasks);
             }
         }

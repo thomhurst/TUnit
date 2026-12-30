@@ -1747,9 +1747,13 @@ TUnit.Core.TraceRegistry::AddToSet
 TUnit.Engine.TestInitializer::InitializeTestObjectsAsync
 TUnit.Engine.Services.ObjectLifecycleService::InitializeTestObjectsAsync
 TUnit.Engine.Services.ObjectLifecycleService::InitializeTrackedObjectsAsync
+TUnit.Engine.Services.ObjectLifecycleService::InitializeTrackedLevelAsync
+TUnit.Engine.Services.ObjectLifecycleService::HoldTrackedParents
+TUnit.Core.ObjectInitializer::GetPendingCancellableInitializations
 TUnit.Core.TestContext::get_DisposalOnlyTrackedObjects
 TUnit.Engine.Services.ObjectLifecycleService::InitializeObjectWithSpanAsync
 TUnit.Engine.Services.ObjectLifecycleService::InitializeNestedObjectsForExecutionAsync
+TUnit.Engine.Services.ObjectLifecycleService::HoldGraph
 TUnit.Engine.Services.ObjectLifecycleService::InitializeNestedObjectsAsync
 TUnit.Core.Discovery.ObjectGraphDiscoverer::GetFlattenedInitializerProperties
 TUnit.Core.TraceScopeRegistry::GetSharedType

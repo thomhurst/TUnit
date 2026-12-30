@@ -5,7 +5,7 @@ namespace TUnit.Core;
 
 /// <summary>
 /// Remembers how the class data source attributes share each fixture instance, whether one of them asked
-/// for it to be initialized eagerly, and the eager initialization that is using it.
+/// for it to be initialized eagerly, and the initializations that are using it.
 /// </summary>
 /// <remarks>
 /// Keyed by the instance itself, so eager initialization works on exactly the instance the tests receive,
@@ -70,6 +70,23 @@ internal static class SharedFixtureRegistry
     internal static Task? GetEagerInitialization(object instance)
         => Entries.TryGetValue(instance, out var entry) ? entry.EagerInitialization : null;
 
+    /// <summary>
+    /// Makes disposal of the instance wait for initializations of the objects inside it.
+    /// </summary>
+    internal static void AddNestedInitializations(object instance, List<Task> initializations)
+    {
+        var entry = GetOrAdd(instance);
+
+        lock (entry)
+        {
+            // Every test that waits for a shared object records it, so keep each one once.
+            entry.NestedInitializations = [.. entry.NestedInitializations.Union(initializations).Where(static initialization => !initialization.IsCompleted)];
+        }
+    }
+
+    internal static Task[] GetNestedInitializations(object instance)
+        => Entries.TryGetValue(instance, out var entry) ? entry.NestedInitializations : [];
+
     private static Entry GetOrAdd(object instance)
         => Entries.TryGetValue(instance, out var entry) ? entry : Entries.GetValue(instance, static _ => new Entry());
 
@@ -78,11 +95,14 @@ internal static class SharedFixtureRegistry
         private volatile StrongBox<SharedType>? _shared;
         private volatile bool _eager;
         private volatile Task? _eagerInitialization;
+        private volatile Task[] _nestedInitializations = [];
 
         public StrongBox<SharedType>? Shared { get => _shared; set => _shared = value; }
 
         public bool Eager { get => _eager; set => _eager = value; }
 
         public Task? EagerInitialization { get => _eagerInitialization; set => _eagerInitialization = value; }
+
+        public Task[] NestedInitializations { get => _nestedInitializations; set => _nestedInitializations = value; }
     }
 }

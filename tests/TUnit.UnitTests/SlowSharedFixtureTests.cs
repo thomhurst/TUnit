@@ -212,6 +212,74 @@ public class SlowSharedFixtureTests
         await Assert.That(parent.Inner.IsDisposed).IsTrue();
     }
 
+    // The same when a test starts them. The parent has no initializer, so only its child is running.
+    [Test]
+    [Arguments("constructor argument")]
+    [Arguments("method argument")]
+    [Arguments("test class")]
+    public async Task CancellingTheRun_KeepsTheParentThatATestStarted_UntilItsChildHasStopped(string usedAs)
+    {
+        await using var engine = new EngineSlice();
+        var parent = new PlainParent();
+        var isTestClass = usedAs == "test class";
+        var test = isTestClass ? engine.CreateTest() : engine.CreateTest(parent);
+        if (isTestClass)
+        {
+            test.Context.Metadata.TestDetails.ClassInstance = parent;
+        }
+
+        var consumer = usedAs == "constructor argument"
+            ? engine.Lifecycle.InitializeObjectForExecutionAsync(parent, test.Context)
+            : engine.InitializeAsync(test);
+        await parent.Inner.Started.WaitAsync(HangTimeout);
+
+        engine.Run.Cancel();
+        await Assert.That(await CatchAsync(consumer)).IsAssignableTo<OperationCanceledException>();
+
+        var disposal = isTestClass ? TestExecutor.DisposeTestInstance(test) : engine.CleanupAsync(test);
+        await Assert.That(disposal.IsCompleted).IsFalse();
+        await Assert.That(parent.IsDisposed).IsFalse();
+
+        parent.Inner.Unwind.SetResult();
+        await disposal.WaitAsync(HangTimeout);
+        await Assert.That(parent.IsDisposed).IsTrue();
+    }
+
+    [Test]
+    public async Task CancellingTheRun_DoesNotKeepAFixture_UntilAnUnrelatedOneHasStopped()
+    {
+        await using var engine = new EngineSlice();
+        var parent = new PlainParent();
+        var unrelated = new PlainParent();
+        unrelated.Inner.Unwind.SetResult();
+        var test = engine.CreateTest(unrelated, parent);
+        var consumer = engine.InitializeAsync(test);
+        await parent.Inner.Started.WaitAsync(HangTimeout);
+
+        engine.Run.Cancel();
+        await Assert.That(await CatchAsync(consumer)).IsAssignableTo<OperationCanceledException>();
+
+        await ObjectInitializer.WaitBeforeDisposalAsync(unrelated).AsTask().WaitAsync(HangTimeout);
+        await Assert.That(ObjectInitializer.WaitBeforeDisposalAsync(parent).IsCompleted).IsFalse();
+        parent.Inner.Unwind.SetResult();
+    }
+
+    // Disposal waits for what was started. It does not look for anything else, which could start it.
+    [Test]
+    public async Task DisposingAParent_StartsNothing()
+    {
+        await using var engine = new EngineSlice();
+        var parent = new PlainParent();
+        var test = engine.CreateTest(parent);
+        var reads = parent.Reads;
+
+        await engine.CleanupAsync(test).WaitAsync(HangTimeout);
+
+        await Assert.That(parent.IsDisposed).IsTrue();
+        await Assert.That(parent.Reads).IsEqualTo(reads);
+        await Assert.That(parent.Inner.Started.IsCompleted).IsFalse();
+    }
+
     [Test]
     public async Task CleanupThatBeginsBeforeAnEagerFixtureStarts_WaitsUntilItHasStopped()
     {
@@ -309,6 +377,33 @@ public class SlowSharedFixtureTests
         await Assert.That(scope.IsDisposed).IsFalse();
 
         root.Inner.Unwind.SetResult();
+        await release.WaitAsync(HangTimeout);
+        await Assert.That(scope.IsDisposed).IsTrue();
+    }
+
+    // A fixture outside the scope uses a service that the scope created for it. The service itself has
+    // nothing to initialize.
+    [Test]
+    public async Task ScopeOfADataRow_IsDisposedOnceTheEagerFixtureThatUsesItsServiceHasStopped()
+    {
+        await using var engine = new EngineSlice();
+        var fixture = await ResolveAsync<ServiceFixture>(SharedType.Keyed, eager: true);
+        var scopes = new DataRowScopeCollection();
+        var scope = new Scope();
+        scopes.RegisterObject(scopes.Register(scope), fixture.Service);
+        scopes.CaptureOwnership();
+        var test = engine.CreateTest(fixture);
+        engine.Eager.Start([test]);
+        await fixture.Started.WaitAsync(HangTimeout);
+
+        engine.Run.Cancel();
+        await fixture.Cancelled.WaitAsync(HangTimeout);
+
+        var release = scopes.CompleteAsync().AsTask();
+        await Assert.That(release.IsCompleted).IsFalse();
+        await Assert.That(scope.IsDisposed).IsFalse();
+
+        fixture.Unwind.SetResult();
         await release.WaitAsync(HangTimeout);
         await Assert.That(scope.IsDisposed).IsTrue();
     }
@@ -689,6 +784,34 @@ public class SlowSharedFixtureTests
         public bool IsDisposed { get; private set; }
 
         public void Dispose() => IsDisposed = true;
+    }
+
+    private sealed class PlainParent : IDisposable
+    {
+        private readonly UndisposableFixture _inner = new();
+        private int _reads;
+
+        public int Reads => Volatile.Read(ref _reads);
+
+        public UndisposableFixture Inner
+        {
+            get
+            {
+                Interlocked.Increment(ref _reads);
+                return _inner;
+            }
+        }
+
+        public bool IsDisposed { get; private set; }
+
+        public void Dispose() => IsDisposed = true;
+    }
+
+    private sealed class ServiceFixture : CancellableFixture
+    {
+        // Only a property that is injected leads to an object without an initializer.
+        [ClassDataSource<Scope>]
+        public Scope Service { get; set; } = new();
     }
 
     private sealed class PlainRoot

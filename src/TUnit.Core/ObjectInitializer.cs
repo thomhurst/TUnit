@@ -114,7 +114,9 @@ internal static class ObjectInitializer
     /// <remarks>
     /// Tests that end without needing their eager fixture leave its initialization running. Cancellation
     /// also ends the tests before an <see cref="ICancellableAsyncInitializer"/> has unwound. An initializer
-    /// that takes no token cannot be stopped, so nothing waits for that one after cancellation.
+    /// that takes no token cannot be stopped, so nothing waits for that one after cancellation. The objects
+    /// inside this one count too, because they can use its resources until they have stopped. Those were
+    /// recorded when they started, so this reads no properties and starts nothing.
     /// </remarks>
     internal static ValueTask WaitBeforeDisposalAsync(object obj)
     {
@@ -122,7 +124,9 @@ internal static class ObjectInitializer
             ? eagerInitialization
             : null;
 
-        return eager is null && PendingCancellableInitialization(obj) is null ? default : WaitAsync(obj, eager);
+        return eager is null && PendingCancellableInitialization(obj) is null && SharedFixtureRegistry.GetNestedInitializations(obj).Length == 0
+            ? default
+            : WaitAsync(obj, eager);
 
         static async ValueTask WaitAsync(object obj, Task? eager)
         {
@@ -133,7 +137,31 @@ internal static class ObjectInitializer
 
             // Only now: the object can have started while the eager initialization was running.
             await WaitForCancellableInitializationAsync(obj).ConfigureAwait(false);
+
+            foreach (var nested in SharedFixtureRegistry.GetNestedInitializations(obj))
+            {
+                // WhenAny does not throw: the tests that needed the object report the failure.
+                await Task.WhenAny(nested).ConfigureAwait(false);
+            }
         }
+    }
+
+    /// <summary>
+    /// The initializations of the given objects that were started and that disposal must wait for, or
+    /// <c>null</c> if there are none.
+    /// </summary>
+    internal static List<Task>? GetPendingCancellableInitializations(IEnumerable<object> objects)
+    {
+        List<Task>? pending = null;
+        foreach (var obj in objects)
+        {
+            if (PendingCancellableInitialization(obj) is { } initialization)
+            {
+                (pending ??= []).Add(initialization);
+            }
+        }
+
+        return pending;
     }
 
     /// <summary>
