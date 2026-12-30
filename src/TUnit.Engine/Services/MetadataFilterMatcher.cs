@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 #if NET8_0_OR_GREATER
 using System.Buffers;
@@ -43,7 +44,10 @@ internal readonly struct FilterHints
     /// </summary>
     public bool HasHints => AssemblyName != null || Namespace != null || ClassName != null || MethodName != null;
 
-    private static readonly ConcurrentDictionary<Assembly, string?> AssemblyNameCache = new();
+    // A ConditionalWeakTable rather than a static dictionary: a persistent host (hot reload, an
+    // embedded runner) loads test assemblies into collectible AssemblyLoadContexts, and a strong
+    // Assembly key would root the whole context for the process lifetime.
+    private static readonly ConditionalWeakTable<Assembly, string> AssemblyNameCache = new();
 
     /// <summary>
     /// Check if a type could match this filter based on the hints.
@@ -56,7 +60,7 @@ internal readonly struct FilterHints
         {
             // Assembly.GetName() parses the identity and allocates an AssemblyName on every call,
             // and pruning asks this of every type in every scanned assembly.
-            var typeAssemblyName = AssemblyNameCache.GetOrAdd(type.Assembly, static a => a.GetName().Name);
+            var typeAssemblyName = AssemblyNameCache.GetValue(type.Assembly, static a => a.GetName().Name ?? string.Empty);
             if (typeAssemblyName != AssemblyName)
             {
                 return false;
@@ -255,8 +259,9 @@ internal sealed partial class MetadataFilterMatcher : IMetadataFilterMatcher
         }
 
         var segment = filterSpan[ranges[index]];
-        return IsNonLiteralSegment(segment) ? null : segment.ToString();
+        return IsNonLiteralSegment(segment) ? null : NormalizeHint(segment.ToString());
     }
+
 #else
         var parts = filterString.Split('/');
 
@@ -282,9 +287,15 @@ internal sealed partial class MetadataFilterMatcher : IMetadataFilterMatcher
         }
 
         var segment = parts[index];
-        return IsNonLiteralSegment(segment) ? null : segment;
+        return IsNonLiteralSegment(segment) ? null : NormalizeHint(segment);
     }
 #endif
+
+    // Compilers write type and member names to metadata in composed form (NFC). A filter typed or
+    // stored in decomposed form matched them under the culture-sensitive comparisons this type
+    // replaced, so fold the hint once here instead of paying normalization per candidate type.
+    private static string NormalizeHint(string segment)
+        => segment.IsNormalized() ? segment : segment.Normalize();
 
     // Characters that make a TreeNodeFilter path segment non-literal:
     //   * ?           wildcards

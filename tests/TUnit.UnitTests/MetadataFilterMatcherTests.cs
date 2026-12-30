@@ -214,4 +214,15 @@ public class MetadataFilterMatcherTests
 
         await Assert.That(new MetadataFilterMatcher().CouldMatchFilter(metadata, filter)).IsEqualTo(expected);
     }
+    [Test]
+    public async Task A_Hint_In_Decomposed_Form_Is_Folded_To_The_Composed_Form_Compilers_Emit()
+    {
+        // "Cafe" plus a combining acute accent: canonically equal to the composed "Caf\u00e9Tests"
+        // that the compiler writes to metadata, but byte-different. The culture-sensitive
+        // comparisons that the ordinal hints replaced treated the two as equal, so extraction
+        // folds the filter side to NFC once instead of normalizing per candidate type.
+        var hints = MetadataFilterMatcher.ExtractFilterHints(CreateFilter("/*/*/Cafe\u0301Tests/*"));
+
+        await Assert.That(hints.ClassName).IsEqualTo("Caf\u00e9Tests");
+    }
 }
