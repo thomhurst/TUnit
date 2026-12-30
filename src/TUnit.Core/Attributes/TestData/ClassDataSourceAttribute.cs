@@ -215,7 +215,12 @@ public sealed class ClassDataSourceAttribute<[DynamicallyAccessedMembers(Dynamic
     /// </para>
     /// <para>
     /// The instance is shared, so one eager data source is enough: it is initialized early as long as any
-    /// test that uses it runs. This has no effect when <see cref="Shared"/> is <see cref="SharedType.None"/>.
+    /// test that uses it runs. This has no effect when <see cref="Shared"/> is <see cref="SharedType.None"/>,
+    /// or when <typeparamref name="T"/> is a value type, because every test gets a copy.
+    /// </para>
+    /// <para>
+    /// Only tests found by discovery count. An instance that only dynamic tests use, which are added while the
+    /// run is in progress, is initialized when the first of them needs it.
     /// </para>
     /// </remarks>
     public bool Eager { get; set; }

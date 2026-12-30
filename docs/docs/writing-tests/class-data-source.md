@@ -178,6 +178,7 @@ A shared instance is initialized once, and the tests that use it wait for that. 
 
 By default, initialization starts when the first test needs the instance. Set `Eager = true` to start it in the background as soon as TUnit knows which tests will run. It then overlaps with the rest of the run's setup and with tests that do not use the instance, and several slow instances start side by side:
 
+<!-- doc-test-declaration -->
 ```csharp
 public class SearchIndex : IAsyncInitializer
 {
@@ -205,7 +206,9 @@ public class SearchTests(SearchIndex index)
 - The instance is not initialized when the test filter excludes, or `[Skip]` skips, every test that uses it.
 - Instances that it receives through [nested properties](nested-data-sources.md) are initialized first, as usual.
 - One eager data source is enough when several share the same instance.
-- `Eager` has no effect with `SharedType.None`. The analyzer reports `TUnit0079`.
+- `Eager` has no effect with `SharedType.None`, or when the type argument is a struct, because every test gets a copy. The analyzer reports `TUnit0079`.
+- `Eager` has no effect on an instance that is, or receives through nested properties, a Playwright `ContextFixture` or `PageFixture`. Their resources belong to a test attempt, so they are initialized when a test needs them.
+- Only the tests found by discovery start eager instances. An instance that only [dynamic tests](../extending/dynamic-tests.md) use, added while the run is in progress, is initialized when the first of them needs it.
 
 Eager initialization does not wait for `[Before(TestSession)]`, `[Before(Assembly)]` or `[Before(Class)]` hooks, ignores `[NotInParallel]`, and has no `TestContext.Current`. All eager instances start at once, whatever `--maximum-parallel-tests` is. Do not use it for an initializer that relies on any of these.
 
@@ -213,6 +216,7 @@ Eager initialization does not wait for `[Before(TestSession)]`, `[Before(Assembl
 
 Implement `ICancellableAsyncInitializer` instead of `IAsyncInitializer` to receive a token that is cancelled when the run is aborted or stopped by `--fail-fast`:
 
+<!-- doc-test-declaration -->
 ```csharp
 public class RemoteCatalog : ICancellableAsyncInitializer
 {
@@ -223,12 +227,28 @@ public class RemoteCatalog : ICancellableAsyncInitializer
 }
 ```
 
-The token is not tied to the test that needs the instance first, because other tests can share it. After cancellation, TUnit waits for `InitializeAsync` to return before it disposes the instance, so pass the token on to everything that can take long. On .NET Framework, implement the `InitializeAsync()` overload without parameters too; TUnit does not call it.
+The token is not tied to the test that needs the instance first, because other tests can share it. After cancellation, TUnit waits for `InitializeAsync` to return before it disposes the instance, so pass the token on to everything that can take long. TUnit never calls the `InitializeAsync()` overload without parameters on such a type.
+
+The example compiles for .NET. A project that targets .NET Framework or .NET Standard, which have no default interface methods, must implement that overload too:
+
+<!-- doc-test-declaration -->
+```csharp
+public class PortableRemoteCatalog : ICancellableAsyncInitializer
+{
+    public Task InitializeAsync() => InitializeAsync(CancellationToken.None);
+
+    public async Task InitializeAsync(CancellationToken cancellationToken)
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(10), cancellationToken);
+    }
+}
+```
 
 ### See How Long It Took
 
 A test's duration does not include the initialization of the shared instances it waits for. TUnit logs that time for each of them, for example `Fixture SearchIndex (PerTestSession) initialized in 1532 ms`. The same data is available from `TestSessionContext.FixtureInitializations`:
 
+<!-- doc-test-declaration -->
 ```csharp
 public static class FixtureReport
 {
