@@ -1,10 +1,12 @@
 namespace TUnit.TestProject;
 
 /// <summary>
-/// Intentionally failing fixtures: each data row carries fewer values than the test method needs,
-/// so the invoker must reject the row. The message is part of TUnit's observable behaviour — it is
-/// what a user sees and asserts on — and both execution modes must produce the same text.
-/// Covered end to end by TUnit.Engine.Tests.ArgumentCountMismatchTests.
+/// Intentionally failing fixtures: each data row carries an argument count the test method does
+/// not accept — too few for the fixed-arity test, too many for the optional-parameter one — so the
+/// invoker must reject the row. The message is part of TUnit's observable behaviour: it is what a
+/// user sees and asserts on. The two execution modes word it differently (reflection names the
+/// missing parameter or the exact count; generated code counts arguments or reports the accepted
+/// range), and TUnit.Engine.Tests.ArgumentCountMismatchTests pins the exact text per mode.
 /// </summary>
 public class ArgumentCountMismatchTests
 {
