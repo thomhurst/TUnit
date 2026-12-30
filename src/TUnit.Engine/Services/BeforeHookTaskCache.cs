@@ -1,6 +1,6 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using TUnit.Core.Data;
 
 namespace TUnit.Engine.Services;
 
@@ -11,83 +11,65 @@ namespace TUnit.Engine.Services;
 internal sealed class BeforeHookTaskCache
 {
     // Cached Before hook tasks to ensure they run only once
-    private readonly ThreadSafeDictionary<Type, Task> _beforeClassTasks = new();
-    private readonly ThreadSafeDictionary<Assembly, Task> _beforeAssemblyTasks = new();
-    private Task? _beforeTestSessionTask;
-    private readonly Lock _testSessionLock = new();
+    private readonly ConcurrentDictionary<Type, HookRun> _beforeClassRuns = new();
+    private readonly ConcurrentDictionary<Assembly, HookRun> _beforeAssemblyRuns = new();
+    private readonly HookRun _beforeTestSessionRun = new();
 
     /// <param name="startedHere">Whether this call started the hooks, rather than finding them started by another test.</param>
     public ValueTask GetOrCreateBeforeTestSessionTask(Func<CancellationToken, ValueTask> taskFactory, CancellationToken cancellationToken, out bool startedHere)
-    {
-        startedHere = false;
-
-        if (_beforeTestSessionTask != null)
-        {
-            return new ValueTask(_beforeTestSessionTask);
-        }
-
-        lock (_testSessionLock)
-        {
-            if (_beforeTestSessionTask == null)
-            {
-                startedHere = true;
-                _beforeTestSessionTask = taskFactory(cancellationToken).AsTask();
-            }
-            return new ValueTask(_beforeTestSessionTask);
-        }
-    }
+        => _beforeTestSessionRun.GetOrStart(
+            static state => state.taskFactory(state.cancellationToken), (taskFactory, cancellationToken), out startedHere);
 
     /// <param name="startedHere">Whether this call started the hooks, rather than finding them started by another test.</param>
     public ValueTask GetOrCreateBeforeAssemblyTask(Assembly assembly, Func<Assembly, CancellationToken, ValueTask> taskFactory, CancellationToken cancellationToken, out bool startedHere)
-    {
-        startedHere = false;
-
-        // Lock-free fast path avoids allocating a closure on the common cache-hit case.
-        if (_beforeAssemblyTasks.TryGetValue(assembly, out var existingTask))
-        {
-            return new ValueTask(existingTask);
-        }
-
-        var started = false;
-        var task = _beforeAssemblyTasks.GetOrAdd(assembly, a =>
-        {
-            started = true;
-            return taskFactory(a, cancellationToken).AsTask();
-        });
-        startedHere = started;
-        return new ValueTask(task);
-    }
+        => GetRun(_beforeAssemblyRuns, assembly).GetOrStart(
+            static state => state.taskFactory(state.assembly, state.cancellationToken), (taskFactory, assembly, cancellationToken), out startedHere);
 
     /// <param name="startedHere">Whether this call started the hooks, rather than finding them started by another test.</param>
     [UnconditionalSuppressMessage("Trimming", "IL2077",
-        Justification = "Type parameter is annotated at the method boundary and the closure invokes ExecuteBeforeClassHooksAsync which requires the same annotation.")]
+        Justification = "Type parameter is annotated at the method boundary and the state passes it unchanged to ExecuteBeforeClassHooksAsync, which requires the same annotation.")]
     public ValueTask GetOrCreateBeforeClassTask(
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)]
         Type testClass,
         HookExecutor hookExecutor,
         CancellationToken cancellationToken,
         out bool startedHere)
+        => GetRun(_beforeClassRuns, testClass).GetOrStart(
+            static state => state.hookExecutor.ExecuteBeforeClassHooksAsync(state.testClass, state.cancellationToken),
+            (hookExecutor, testClass, cancellationToken), out startedHere);
+
+    private static HookRun GetRun<TKey>(ConcurrentDictionary<TKey, HookRun> runs, TKey key) where TKey : notnull
+        => runs.TryGetValue(key, out var run) ? run : runs.GetOrAdd(key, static _ => new HookRun());
+
+    /// <summary>
+    /// The hooks of one scope. The caller that starts them is the one that runs them, up to their first
+    /// await, so the test that reports <c>startedHere</c> is the test that does the work.
+    /// </summary>
+    private sealed class HookRun
     {
-        startedHere = false;
+        // One lock per scope: a hook that blocks holds up only the tests that need it anyway.
+        private readonly Lock _lock = new();
+        private volatile Task? _task;
 
-        // Lock-free fast path avoids allocating a closure on the common cache-hit case.
-        if (_beforeClassTasks.TryGetValue(testClass, out var existingTask))
+        public ValueTask GetOrStart<TState>(Func<TState, ValueTask> start, TState state, out bool startedHere)
         {
-            return new ValueTask(existingTask);
-        }
+            startedHere = false;
 
-        // ThreadSafeDictionary<,> internally uses Lazy<T> with ExecutionAndPublication,
-        // guaranteeing single-execution per key without serializing unrelated classes
-        // behind a shared lock.
-        var started = false;
-        var task = _beforeClassTasks.GetOrAdd(
-            testClass,
-            _ =>
+            if (_task is { } existingTask)
             {
-                started = true;
-                return hookExecutor.ExecuteBeforeClassHooksAsync(testClass, cancellationToken).AsTask();
-            });
-        startedHere = started;
-        return new ValueTask(task);
+                return new ValueTask(existingTask);
+            }
+
+            lock (_lock)
+            {
+                if (_task is not { } task)
+                {
+                    startedHere = true;
+                    _task = task = start(state).AsTask();
+                }
+
+                return new ValueTask(task);
+            }
+        }
     }
 }
