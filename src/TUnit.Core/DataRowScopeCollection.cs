@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using TUnit.Core.Discovery;
+using TUnit.Core.Interfaces;
 
 namespace TUnit.Core;
 
@@ -160,6 +161,8 @@ internal sealed class DataRowScopeCollection
         private readonly HashSet<object> _roots = new(Helpers.ReferenceEqualityComparer<object>.Instance);
         private readonly HashSet<object> _pinnedObjects = new(Helpers.ReferenceEqualityComparer<object>.Instance);
         private readonly ConditionalWeakTable<object, object> _ownedObjects = new();
+        // The owned objects that disposal may have to wait for. The table above cannot be enumerated on .NET Standard 2.0.
+        private readonly List<WeakReference<object>> _ownedInitializers = [];
         private static readonly object Membership = new();
         private int _disposed;
         private int _references = 1;
@@ -245,10 +248,12 @@ internal sealed class DataRowScopeCollection
                         ExternalObjectOwnership.Unregister(instance, this);
                 }
                 owned.ExceptWith(injected);
+                _ownedInitializers.RemoveAll(static reference => !reference.TryGetTarget(out _));
                 foreach (var instance in owned)
                 {
                     if (_ownedObjects.TryGetValue(instance, out _)) continue;
                     _ownedObjects.Add(instance, Membership);
+                    if (instance is IAsyncInitializer) _ownedInitializers.Add(new WeakReference<object>(instance));
                     ExternalObjectOwnership.Register(instance, this);
                 }
             }
@@ -295,17 +300,19 @@ internal sealed class DataRowScopeCollection
             });
         }
 
-        private List<object> GetScopedObjects()
+        // Every object of the scope whose initialization can still be running, disposable or not: an
+        // initializer that has not returned is kept alive by its task, so its weak reference is too.
+        private List<object> GetScopedInitializers()
         {
             lock (_ownershipLock)
             {
-                List<object> objects = [.. _roots];
-#if NET
-                foreach (var owned in _ownedObjects) objects.Add(owned.Key);
-#else
-                // The table cannot be enumerated here. The pins are those of its objects that are disposable.
-                objects.AddRange(_pinnedObjects);
-#endif
+                List<object> objects = [.. _roots.Where(static root => root is IAsyncInitializer)];
+                foreach (var reference in _ownedInitializers)
+                {
+                    // An object that turned out to be injected is no longer owned.
+                    if (reference.TryGetTarget(out var instance) && _ownedObjects.TryGetValue(instance, out _))
+                        objects.Add(instance);
+                }
                 return objects;
             }
         }
@@ -321,7 +328,7 @@ internal sealed class DataRowScopeCollection
             if (_scope is not (IAsyncDisposable or IDisposable)) return;
 
             // The scope disposes these itself, without the tracker, so wait here for those still initializing.
-            foreach (var instance in GetScopedObjects())
+            foreach (var instance in GetScopedInitializers())
                 await ObjectInitializer.WaitBeforeDisposalAsync(instance).ConfigureAwait(false);
 
             if (_scope is IAsyncDisposable asyncDisposable)

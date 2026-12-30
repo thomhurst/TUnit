@@ -286,6 +286,33 @@ public class SlowSharedFixtureTests
         await Assert.That(scope.IsDisposed).IsTrue();
     }
 
+    // Neither the tracker nor the scope's own pins know an object that has nothing to dispose, and the
+    // root has no initialization to wait for. Only the ownership that was captured leads to the child.
+    [Test]
+    public async Task ScopeOfADataRow_IsDisposedOnceAnInitializerWithNothingToDisposeHasStopped()
+    {
+        await using var engine = new EngineSlice();
+        var root = new PlainRoot();
+        var scopes = new DataRowScopeCollection();
+        var scope = new Scope();
+        scopes.RegisterObject(scopes.Register(scope), root);
+        scopes.CaptureOwnership();
+        var test = engine.CreateTest();
+        var consumer = engine.Lifecycle.InitializeObjectForExecutionAsync(root.Inner, test.Context);
+        await root.Inner.Started.WaitAsync(HangTimeout);
+
+        engine.Run.Cancel();
+        await Assert.That(await CatchAsync(consumer)).IsAssignableTo<OperationCanceledException>();
+
+        var release = scopes.CompleteAsync().AsTask();
+        await Assert.That(release.IsCompleted).IsFalse();
+        await Assert.That(scope.IsDisposed).IsFalse();
+
+        root.Inner.Unwind.SetResult();
+        await release.WaitAsync(HangTimeout);
+        await Assert.That(scope.IsDisposed).IsTrue();
+    }
+
     // Nothing can stop such an initializer, so cancelling the run must not depend on it.
     [Test]
     public async Task CancellingTheRun_DoesNotWaitForAnEagerFixtureThatTakesNoToken()
@@ -636,7 +663,7 @@ public class SlowSharedFixtureTests
         public void Dispose() => IsDisposed = true;
     }
 
-    private class CancellableFixture : ICancellableAsyncInitializer, IDisposable
+    private class UndisposableFixture : ICancellableAsyncInitializer
     {
         private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -647,8 +674,6 @@ public class SlowSharedFixtureTests
 
         public TaskCompletionSource Unwind { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public bool IsDisposed { get; private set; }
-
         public async Task InitializeAsync(CancellationToken cancellationToken)
         {
             await using var registration = cancellationToken.Register(() => _cancelled.TrySetResult());
@@ -657,8 +682,18 @@ public class SlowSharedFixtureTests
             await Unwind.Task;
             cancellationToken.ThrowIfCancellationRequested();
         }
+    }
+
+    private class CancellableFixture : UndisposableFixture, IDisposable
+    {
+        public bool IsDisposed { get; private set; }
 
         public void Dispose() => IsDisposed = true;
+    }
+
+    private sealed class PlainRoot
+    {
+        public UndisposableFixture Inner { get; } = new();
     }
 
     private sealed class CancellableOuterFixture : CancellableFixture
