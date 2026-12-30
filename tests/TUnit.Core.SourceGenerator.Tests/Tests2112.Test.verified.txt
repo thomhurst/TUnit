@@ -59,7 +59,7 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
                         default:
                             if (args.Length < 1)
                             {
-                                throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[i]))) : global::System.Array.Empty<long>()));
                             return default(global::System.Threading.Tasks.ValueTask);
@@ -107,7 +107,7 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
                         default:
                             if (args.Length < 1)
                             {
-                                throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[i]))) : global::System.Array.Empty<long>()));
                             return default(global::System.Threading.Tasks.ValueTask);

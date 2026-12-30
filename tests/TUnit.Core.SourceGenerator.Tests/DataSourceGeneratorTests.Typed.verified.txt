@@ -23,42 +23,30 @@ internal static class TUnit_TestProject_DataSourceGeneratorTests__TestSource
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.GeneratedData_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.GeneratedData_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 1:
                 {
-                    switch (args.Length)
+                    if (args.Length != 3)
                     {
-                        case 3:
-                            {
-                                instance.GeneratedData_Method2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[2]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 3 arguments, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(3, args.Length);
                     }
+                    instance.GeneratedData_Method2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[2]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 2:
                 {
-                    switch (args.Length)
+                    if (args.Length != 3)
                     {
-                        case 3:
-                            {
-                                instance.GeneratedData_Method3(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[2]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 3 arguments, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(3, args.Length);
                     }
+                    instance.GeneratedData_Method3(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[2]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));

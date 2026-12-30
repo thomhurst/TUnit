@@ -4579,30 +4579,100 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 .Where((p, index) => index != lastIndex || !hasParams)
                 .Count(p => !p.HasExplicitDefaultValue && p is { IsOptional: false, IsParams: false });
 
-            // Generate runtime logic to handle variable argument counts
-            writer.AppendLine("switch (args.Length)");
-            writer.AppendLine("{");
-            writer.Indent();
-
-            // A trailing params/array parameter accepts any argument count >= the required minimum.
-            // Emit explicit switch cases up to `maxExtraTrailingArgs` beyond the declared parameters;
-            // the `default` arm binds larger counts dynamically (matching the reflection path).
-            // Fixed-arity methods only need one case per optional parameter.
-            // Both bounds in the loop guard are real: `casesToGenerate` caps total cases, while the
-            // `+ maxExtraTrailingArgs` term caps how far past the declared arity we enumerate.
-            const int maxParamsCases = 10;
-            const int maxExtraTrailingArgs = 5;
-            var casesToGenerate = hasParams ? maxParamsCases : parametersFromArgs.Length - requiredParamCount + 1;
-
-            // Generate cases for each valid argument count
-            for (var i = 0; i < casesToGenerate && requiredParamCount + i <= parametersFromArgs.Length + maxExtraTrailingArgs; i++)
+            // A fixed-arity method takes exactly one argument count, so a switch over `args.Length`
+            // would hold a single case. A guard is the same behaviour in far less generated code:
+            // the compiler no longer binds, lowers and emits an interpolated string per test, and
+            // the message comes from one shared helper in TUnit.Core instead.
+            if (requiredParamCount == parametersFromArgs.Length && !hasParams)
             {
-                var argCount = requiredParamCount + i;
-                writer.AppendLine($"case {argCount.ToString(CultureInfo.InvariantCulture)}:");
+                var fixedArgCount = parametersFromArgs.Length.ToString(CultureInfo.InvariantCulture);
+                writer.AppendLine($"if (args.Length != {fixedArgCount})");
+                writer.AppendLine("{");
                 writer.Indent();
+                writer.AppendLine($"throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount({fixedArgCount}, args.Length);");
+                writer.Unindent();
+                writer.AppendLine("}");
+                GenerateInvocation(parametersFromArgs.Length);
+            }
+            else
+            {
+                // Generate runtime logic to handle variable argument counts
+                writer.AppendLine("switch (args.Length)");
                 writer.AppendLine("{");
                 writer.Indent();
 
+                // A trailing params/array parameter accepts any argument count >= the required minimum.
+                // Emit explicit switch cases up to `maxExtraTrailingArgs` beyond the declared parameters;
+                // the `default` arm binds larger counts dynamically (matching the reflection path).
+                // Fixed-arity methods only need one case per optional parameter.
+                // Both bounds in the loop guard are real: `casesToGenerate` caps total cases, while the
+                // `+ maxExtraTrailingArgs` term caps how far past the declared arity we enumerate.
+                const int maxParamsCases = 10;
+                const int maxExtraTrailingArgs = 5;
+                var casesToGenerate = hasParams ? maxParamsCases : parametersFromArgs.Length - requiredParamCount + 1;
+
+                // Generate cases for each valid argument count
+                for (var i = 0; i < casesToGenerate && requiredParamCount + i <= parametersFromArgs.Length + maxExtraTrailingArgs; i++)
+                {
+                    var argCount = requiredParamCount + i;
+                    writer.AppendLine($"case {argCount.ToString(CultureInfo.InvariantCulture)}:");
+                    writer.Indent();
+                    writer.AppendLine("{");
+                    writer.Indent();
+                    GenerateInvocation(argCount);
+                    writer.Unindent();
+                    writer.AppendLine("}");
+                    writer.Unindent();
+                }
+
+                writer.AppendLine("default:");
+                writer.Indent();
+                if (hasParams)
+                {
+                    // A trailing array/params parameter accepts any number of trailing values, so there
+                    // is no fixed upper bound — only a minimum (the required, non-collecting parameters).
+                    // Counts beyond the statically-generated cases are bound dynamically so behaviour
+                    // matches the reflection path (which has no such cap) — see issue #6120.
+                    if (requiredParamCount > 0)
+                    {
+                        writer.AppendLine($"if (args.Length < {requiredParamCount.ToString(CultureInfo.InvariantCulture)})");
+                        writer.AppendLine("{");
+                        writer.Indent();
+                        writer.AppendLine($"throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast({requiredParamCount.ToString(CultureInfo.InvariantCulture)}, args.Length);");
+                        writer.Unindent();
+                        writer.AppendLine("}");
+                    }
+
+                    var dynamicArgs = TupleArgumentHelper.GenerateArgumentAccessWithParams(parametersFromArgs, "args", "args.Length");
+                    if (hasCancellationToken)
+                    {
+                        const string cancellationTokenArgument = "context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None";
+                        AddCancellationTokenArguments(dynamicArgs, parametersFromArgs, cancellationTokenArgument, nameTrailingTokens: false);
+                    }
+
+                    var dynamicMethodCall = $"instance.{methodName}({string.Join(", ", dynamicArgs)})";
+                    GenerateReturnHandling(writer, dynamicMethodCall, returnPattern);
+                }
+                else
+                {
+                    writer.AppendLine($"throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween({requiredParamCount.ToString(CultureInfo.InvariantCulture)}, {parametersFromArgs.Length.ToString(CultureInfo.InvariantCulture)}, args.Length);");
+                }
+                writer.Unindent();
+
+                writer.Unindent();
+                writer.AppendLine("}");
+            }
+
+            if (singleReferenceTupleParam is not null)
+            {
+                writer.Unindent();
+                writer.AppendLine("}");
+            }
+
+            // Writes the call to the test method for one argument count, used by both the
+            // fixed-arity guard above and every case of the variable-arity switch.
+            void GenerateInvocation(int argCount)
+            {
                 // Build the arguments to pass, handling params arrays correctly
                 var argsToPass = TupleArgumentHelper.GenerateArgumentAccessWithParams(parametersFromArgs, "args", argCount);
 
@@ -4623,56 +4693,6 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
                 var typedMethodCall = $"instance.{methodName}({string.Join(", ", argsToPass)})";
                 GenerateReturnHandling(writer, typedMethodCall, returnPattern);
-                writer.Unindent();
-                writer.AppendLine("}");
-                writer.Unindent();
-            }
-
-            writer.AppendLine("default:");
-            writer.Indent();
-            if (requiredParamCount == parametersFromArgs.Length && !hasParams)
-            {
-                writer.AppendLine($"throw new global::System.ArgumentException($\"Expected exactly {parametersFromArgs.Length.ToString(CultureInfo.InvariantCulture)} argument{(parametersFromArgs.Length == 1 ? "" : "s")}, but got {{args.Length}}\");");
-            }
-            else if (hasParams)
-            {
-                // A trailing array/params parameter accepts any number of trailing values, so there
-                // is no fixed upper bound — only a minimum (the required, non-collecting parameters).
-                // Counts beyond the statically-generated cases are bound dynamically so behaviour
-                // matches the reflection path (which has no such cap) — see issue #6120.
-                if (requiredParamCount > 0)
-                {
-                    writer.AppendLine($"if (args.Length < {requiredParamCount.ToString(CultureInfo.InvariantCulture)})");
-                    writer.AppendLine("{");
-                    writer.Indent();
-                    writer.AppendLine($"throw new global::System.ArgumentException($\"Expected at least {requiredParamCount.ToString(CultureInfo.InvariantCulture)} argument{(requiredParamCount == 1 ? "" : "s")}, but got {{args.Length}}\");");
-                    writer.Unindent();
-                    writer.AppendLine("}");
-                }
-
-                var dynamicArgs = TupleArgumentHelper.GenerateArgumentAccessWithParams(parametersFromArgs, "args", "args.Length");
-                if (hasCancellationToken)
-                {
-                    const string cancellationTokenArgument = "context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None";
-                    AddCancellationTokenArguments(dynamicArgs, parametersFromArgs, cancellationTokenArgument, nameTrailingTokens: false);
-                }
-
-                var dynamicMethodCall = $"instance.{methodName}({string.Join(", ", dynamicArgs)})";
-                GenerateReturnHandling(writer, dynamicMethodCall, returnPattern);
-            }
-            else
-            {
-                writer.AppendLine($"throw new global::System.ArgumentException($\"Expected between {requiredParamCount.ToString(CultureInfo.InvariantCulture)} and {parametersFromArgs.Length.ToString(CultureInfo.InvariantCulture)} arguments, but got {{args.Length}}\");");
-            }
-            writer.Unindent();
-
-            writer.Unindent();
-            writer.AppendLine("}");
-
-            if (singleReferenceTupleParam is not null)
-            {
-                writer.Unindent();
-                writer.AppendLine("}");
             }
         }
 

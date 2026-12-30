@@ -19,16 +19,12 @@ internal static class TUnit_TestProject_Bugs__7092_SkipIfEmptyMethodDataSourceTe
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.Empty_Source_With_SkipIfEmpty_Is_Skipped(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.Empty_Source_With_SkipIfEmpty_Is_Skipped(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
