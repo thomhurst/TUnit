@@ -103,15 +103,20 @@ internal sealed class ElasticLane
             // worker for each, so that slot is used while the lane has tests queued. They
             // retire again as the waits end. Counted for the whole session, so a lane can
             // have a worker more than it can use for a moment: it waits for a slot.
-            var withWaiters = wanted + _limiter.DependencyWaits;
+            // Summed as long: an adaptive lane reports int.MaxValue as its limit, and a sum
+            // that wrapped negative would read as "one worker" exactly when the lane is
+            // allowed every worker it can use.
+            var withWaiters = wanted + (long) _limiter.DependencyWaits;
 
             // Hundreds of tests of other lanes can be waiting for a shared fixture, and those of
             // this lane wait for one inside its [ParallelLimiter]. A worker for each of them would
             // take a slot, find the limiter full and give the slot back. Only a test that waits
             // before it enters the limiter leaves a place there for another worker.
-            return Math.Max(1, ownCap is { } cap
-                ? Math.Min(withWaiters, cap + Volatile.Read(ref _waitsBeforeLimiter.Value))
-                : withWaiters);
+            var allowed = ownCap is { } cap
+                ? Math.Min(withWaiters, cap + (long) Volatile.Read(ref _waitsBeforeLimiter.Value))
+                : withWaiters;
+
+            return (int) Math.Max(1, Math.Min(int.MaxValue, allowed));
         }
     }
 
