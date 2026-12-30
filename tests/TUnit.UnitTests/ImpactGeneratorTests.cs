@@ -128,7 +128,9 @@ public class ImpactGeneratorTests
 
     /// <param name="candidates">Whether to ask about the current output, or only look for output that the merge base alone has.</param>
     /// <param name="importsFirst">Whether to resolve the changed imports before the output or after it, or null to leave them out.</param>
-    private static async Task<(string[] Changed, SourceImpact Source)> Compare(string before, string after, bool candidates = true, bool? importsFirst = null)
+    /// <param name="mergeBase">Whether there is a merge base to compare with.</param>
+    private static async Task<(string[] Changed, SourceImpact Source)> Compare(string before, string after, bool candidates = true, bool? importsFirst = null,
+        bool mergeBase = true)
     {
         using var workspace = new AdhocWorkspace();
         var path = Path.GetFullPath("Generated/Code.cs");
@@ -144,7 +146,7 @@ public class ImpactGeneratorTests
             generated.Add((await file.GetSyntaxTreeAsync())!.FilePath);
         }
 
-        var old = WorkspaceAnalysis.Before(current.Solution, new Dictionary<string, string?> { ["Generated/Code.cs"] = before }, []);
+        var old = mergeBase ? WorkspaceAnalysis.Before(current.Solution, new Dictionary<string, string?> { ["Generated/Code.cs"] = before }, []) : null;
         var source = new SourceImpact();
         if (importsFirst != null)
         {
@@ -211,6 +213,19 @@ public class ImpactGeneratorTests
         {
             var (_, source) = await Compare(Code, "using System; public abstract class New : ICloneable { public abstract object Clone(); } " + after, importsFirst: importsFirst);
             await Assert.That(source.RemovedBases.Count()).IsEqualTo(expected).Because($"{scenario}, imports first: {importsFirst}");
+        }
+    }
+
+    [Test]
+    [Arguments(true, 0)]
+    [Arguments(false, 1)]
+    public async Task Without_Current_Output_Only_A_Merge_Base_Shows_That_No_Base_Is_Gone(bool mergeBase, int expected)
+    {
+        foreach (var importsFirst in new[] { false, true })
+        {
+            var (_, source) = await Compare(Code, "using System; public abstract class New : ICloneable { public abstract object Clone(); } " + Code,
+                candidates: false, importsFirst: importsFirst, mergeBase: mergeBase);
+            await Assert.That(source.RemovedBases.Count()).IsEqualTo(expected).Because($"imports first: {importsFirst}");
         }
     }
 
