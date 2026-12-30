@@ -175,18 +175,14 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
         // The alias no longer keeps the natural setter id — it followed the primary's move.
         await Assert.That(impl).DoesNotContain("HandleCall(1, \"set_Value\"");
 
-        // Secondary deconfliction renumbers the secondary member (its setter collided with the
-        // primary's remapped getter id) and records that move by value. The alias — riding the
-        // PRIMARY's remapped getter id, which the primary kept — must stay there: following the
-        // same-valued secondary move would strand its getter on a slot the primary's setups
-        // never configure, so reading Value through IView would miss its configured return.
+        // Ids of the secondary interface that a referenced id takes move above the highest one:
+        // Other's setter (3) and Another's getter (4). The alias shares the primary's ids, so it stays
+        // with the primary's member instead of following either of them.
         await Assert.That(impl).Contains("HandleCallWithReturn<string>(3, \"get_Value\"");
-        await Assert.That(impl).DoesNotContain("(7, \"get_Value\"");
-
-        // The same for the setter: Another's natural getter id equals the primary's remapped
-        // setter id, so its move must not take the alias's setter along.
-        await Assert.That(impl).Contains("HandleCallWithReturn<int>(8, \"get_Another\"");
-        await Assert.That(impl).DoesNotContain("(8, \"set_Value\"");
+        await Assert.That(impl).DoesNotContain("(6, \"get_Value\"");
+        await Assert.That(impl).Contains("HandleCall(6, \"set_Other\"");
+        await Assert.That(impl).Contains("HandleCallWithReturn<int>(7, \"get_Another\"");
+        await Assert.That(impl).DoesNotContain("(7, \"set_Value\"");
     }
 
     /// <summary>

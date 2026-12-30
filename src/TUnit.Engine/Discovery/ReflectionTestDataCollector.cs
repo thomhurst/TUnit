@@ -4425,7 +4425,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                             var array = Array.CreateInstance(trailingElementType, source.Length);
                             for (var i = 0; i < source.Length; i++)
                             {
-                                array.SetValue(CastHelper.Cast(trailingElementType, source.GetValue(source.GetLowerBound(0) + i)), i);
+                                array.SetValue(CastHelper.CastArrayElement(trailingElementType, source.GetValue(source.GetLowerBound(0) + i)), i);
                             }
                             castedArgs[regularParameterCount] = array;
                         }
@@ -5098,7 +5098,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                                     var convertedArray = Array.CreateInstance(paramsElementType, sourceArray.Length);
                                     for (var i = 0; i < sourceArray.Length; i++)
                                     {
-                                        convertedArray.SetValue(CastHelper.Cast(paramsElementType, sourceArray.GetValue(sourceLowerBound + i)), i);
+                                        convertedArray.SetValue(CastHelper.CastArrayElement(paramsElementType, sourceArray.GetValue(sourceLowerBound + i)), i);
                                     }
                                     castedArgs[regularParamsCount] = convertedArray;
                                 }

@@ -19,29 +19,21 @@ internal static class TUnit_TestProject_Bugs__1538_Tests__TestSource
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 8)
                     {
-                        case 8:
-                            {
-                                instance.Eight_Args(global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[5]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[6]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[7]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 8 arguments, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(8, args.Length);
                     }
+                    instance.Eight_Args(global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[5]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[6]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[7]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 1:
                 {
-                    switch (args.Length)
+                    if (args.Length != 16)
                     {
-                        case 16:
-                            {
-                                instance.SixteenArgs(global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[5]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[6]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[7]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[8]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[9]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[10]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[11]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[12]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[13]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[14]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[15]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 16 arguments, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(16, args.Length);
                     }
+                    instance.SixteenArgs(global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[5]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[6]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[7]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[8]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[9]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[10]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[11]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[12]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[13]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[14]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[15]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));

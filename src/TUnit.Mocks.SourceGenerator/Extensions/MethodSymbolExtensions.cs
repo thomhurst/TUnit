@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using TUnit.Mocks.SourceGenerator.Models;
@@ -93,6 +94,67 @@ internal static class MethodSymbolExtensions
             constraints.Add("allows ref struct");
 
         return string.Join(", ", constraints);
+    }
+
+    /// <summary>
+    /// The type parameter's <c>[DynamicallyAccessedMembers]</c> as C# syntax, or an empty string when
+    /// it has none or the generated code cannot name the attribute. The latter happens when the mocked
+    /// type's assembly declares its own copy and the consumer targets a framework without it, such as
+    /// netstandard2.0 or .NET Framework, where nothing is trimmed.
+    /// </summary>
+    public static string GetDynamicallyAccessedMembersAttribute(this ITypeParameterSymbol typeParam, Compilation compilation)
+    {
+        foreach (var attribute in typeParam.GetAttributes())
+        {
+            if (attribute.AttributeClass?.Name == "DynamicallyAccessedMembersAttribute"
+                && attribute.AttributeClass.ContainingNamespace?.ToDisplayString() == "System.Diagnostics.CodeAnalysis"
+                && attribute.ConstructorArguments.Length == 1
+                && attribute.ConstructorArguments[0].Value is int memberTypes
+                && CanNameDynamicallyAccessedMembers(compilation))
+            {
+                // Parentheses because All is -1, which cannot follow a cast directly (CS0075).
+                return "[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers("
+                    + $"(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)({memberTypes.ToString(CultureInfo.InvariantCulture)}))]";
+            }
+        }
+
+        return "";
+    }
+
+    /// <summary>
+    /// Whether the attribute and the enum it takes both resolve, and to types that belong together: a
+    /// reference or the consumer can declare its own copy of either one alone.
+    /// </summary>
+    private static bool CanNameDynamicallyAccessedMembers(Compilation compilation)
+    {
+        var memberTypes = compilation.GetNameableType("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes");
+        return memberTypes is not null
+            && compilation.GetNameableType("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute") is { } attribute
+            && attribute.InstanceConstructors.Any(constructor => constructor.Parameters.Length == 1
+                && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, memberTypes));
+    }
+
+    /// <summary>The type that generated code reaches through <c>global::</c>, or null if there is none or it is ambiguous.</summary>
+    public static INamedTypeSymbol? GetNameableType(this Compilation compilation, string metadataName)
+    {
+        INamedTypeSymbol? accessible = null;
+        foreach (var candidate in compilation.GetTypesByMetadataName(metadataName))
+        {
+            // The compilation's own declaration wins over referenced ones.
+            if (SymbolEqualityComparer.Default.Equals(candidate.ContainingAssembly, compilation.Assembly))
+                return candidate;
+
+            // global:: does not reach a reference that only has an extern alias (#7300).
+            if (ExternAliasQualification.GetAlias(candidate) is null
+                && compilation.IsSymbolAccessibleWithin(candidate, compilation.Assembly))
+            {
+                // Two accessible declarations are ambiguous (CS0433).
+                if (accessible is not null) return null;
+                accessible = candidate;
+            }
+        }
+
+        return accessible;
     }
 
     public static bool NeedsDefaultConstraintForNullableUsage(this ITypeParameterSymbol typeParam, IMethodSymbol method)

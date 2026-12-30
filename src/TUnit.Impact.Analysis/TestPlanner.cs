@@ -219,6 +219,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         var relevant = _scope.Relevant(project);
         var file = relevant.Where(file => source.OpaqueReason(file) != null).Order(StringComparer.Ordinal).FirstOrDefault();
         return file != null ? $"{file} cannot be compared: {source.OpaqueReason(file)}"
+            : _scope.TextFile(project) is { } text ? $"code can read the text of {text} at run time"
             : pruneSemantic ? source.ModelConfigurationReason(relevant) : null;
     }
 

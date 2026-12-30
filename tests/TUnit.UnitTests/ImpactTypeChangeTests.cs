@@ -73,9 +73,10 @@ public class ImpactTypeChangeTests
         }
 
         var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
-        foreach (var part in index.Files.Values)
+        foreach (var (path, part) in index.Files)
         {
-            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation);
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation,
+                path: WorkspaceCache.NormalizePath(path, Directory.GetCurrentDirectory()));
         }
 
         WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default);
@@ -427,6 +428,170 @@ public class ImpactTypeChangeTests
             ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
         };
         await Assert.That(Select(files, new(files) { ["Code.cs"] = Code(after, text) })).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("new type", "", "public class New : IStart { }", "", "", "")]
+    [Arguments("new nested type", "public class Outer { }", "public class Outer { public class New : IStart { } }", "", "", "")]
+    [Arguments("new generic type", "", "public class New<T> : Start<T> { }", "", "", "")]
+    [Arguments("type argument of the base of a new type", "", "public class New : Start<IStart> { }", "", "", "")]
+    [Arguments("new type whose base has nested types", "", "public class New : Shared { }", "", "", "")]
+    [Arguments("new configuration", "", "public class New : ConfigurationBase<Lib.Order> { }", "", "", "Builds")]
+    [Arguments("rebound base", "public class Fixture : Other { }", "public class Fixture : Other { }", "", "", "all")]
+    [Arguments("rebound base of a nested type", "public class Outer { public class Fixture : Other { } }", "public class Outer { public class Fixture : Other { } }", "", "", "all")]
+    [Arguments("rebound base beside a new generic type of that name", "public class Fixture : Other { }", "public class Fixture : Other { } public class Fixture<T> : IStart { }", "", "", "all")]
+    [Arguments("existing type gains the imported base", "public class Fixture { }", "public class Fixture : IStart { }", "", "", "all")]
+    [Arguments("existing type gains the imported base and another", "public class Outer { public class Fixture : Hidden { } }", "public class Outer : Holder, IStart { public class Fixture : Hidden { } }", "", "", "all")]
+    [Arguments("existing type gains a base beside a new type", "public class Outer { public class Fixture : Hidden { } }", "public class Outer : Holder { public class Fixture : Hidden { } } public class New : IStart { }", "", "", "all")]
+    [Arguments("partial type gains a base beside a new type", "public partial class Outer { public class Fixture : Hidden { } }",
+        "public partial class Outer : Holder { public class Fixture : Hidden { } } public class New : IStart { }", "", "", "all")]
+    [Arguments("new part of an existing type", "", "public partial class Outer : IStart { }", "public partial class Outer { }", "public partial class Outer { }", "all")]
+    [Arguments("new part in another file gains a base", "public partial class Outer { public class Fixture : Hidden { } }", "public partial class Outer { public class Fixture : Hidden { } } public class New : IStart { }",
+        "", "public partial class Outer : Holder { }", "all")]
+    [Arguments("existing type in another file gains the new type as a base", "", "public class Middle : Holder, IStart { }",
+        "public class Outer { public class Fixture : Hidden { } }", "public class Outer : Middle { public class Fixture : Hidden { } }", "all")]
+    [Arguments("existing type in another file gains a base", "", "public class New : IStart { }",
+        "public class Outer { public class Fixture : Hidden { } }", "public class Outer : Holder { public class Fixture : Hidden { } }", "all")]
+    [Arguments("existing type in another file loses a base", "", "public class New : IStart { }",
+        "public class Outer : Former { public class Fixture : Shown { } }", "public class Outer { public class Fixture : Shown { } }", "all")]
+    [Arguments("type moves from another file and gains a base", "", "public class Middle : Holder, IStart { }",
+        "public class Middle { } public class Outer : Middle { public class Fixture : Hidden { } }", "public class Outer : Middle { public class Fixture : Hidden { } }", "all")]
+    public async Task An_Added_Import_Only_Narrows_New_Types_When_No_Other_Base_List_Changes(string scenario, string old, string text, string oldOther, string other, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "public class Hidden : Lib.Start.ConfigurationBase<Lib.Order> { } public class Other : Hidden { } public class Shown { } namespace Lib { public class Order { } } " +
+                "namespace Lib.Start { public interface IStart { } public class Start<T> { } public class Other { } public class Shared { public class Options { } } " +
+                "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } } " +
+                "namespace Suite { public class Holder { public class Hidden { } } public class Former { public class Shown : global::Hidden { } } }",
+            ["Code.cs"] = "namespace Suite { public class Existing { } " + old + " }",
+            ["Other.cs"] = "namespace Suite { " + oldOther + " }",
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Order).Assembly); }",
+            ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
+        };
+        var after = new Dictionary<string, string>(files)
+        {
+            ["Code.cs"] = "namespace Suite { using Lib.Start; public class Existing { } " + text + " }",
+            ["Other.cs"] = "namespace Suite { " + other + " }"
+        };
+        await Assert.That(Select(files, after)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("the qualifier of a base", "", "public class Box : Holder { }", "all")]
+    [Arguments("the qualifier of a base, with an import", "using Lib.Start;", "public class Box : Start { }", "all")]
+    [Arguments("another name", "", "public class New : Holder { }", "")]
+    [Arguments("another name, with an import", "using Lib.Start;", "public class New : Start { }", "")]
+    public async Task An_Added_Type_Can_Take_The_Name_That_Qualifies_A_Base(string scenario, string import, string added, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "public class Anchor { } public class Box { public abstract class Cfg : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<int> { public void Configure(int builder) { } } } " +
+                "namespace Lib.Start { public class Start { public class Cfg { } } } namespace Suite { public class Holder { public class Cfg { } } }",
+            ["Fixture.cs"] = "namespace Suite { public class Fixture : Box.Cfg { } }",
+            ["Code.cs"] = "namespace Suite { public class Existing { } }",
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Anchor).Assembly); [Test] public void Other() { } }"
+        };
+        var after = new Dictionary<string, string>(files) { ["Code.cs"] = "namespace Suite { " + import + " public class Existing { } " + added + " }" };
+        await Assert.That(Select(files, after)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a new interface", "public class Existing { }", "public interface INew { } public class Existing : INew { }", "")]
+    [Arguments("a new generic interface", "public class Existing { }", "public interface INew<T> { } public class Existing : INew<int> { }", "")]
+    [Arguments("a type nested in a new type", "public class Existing { }", "public class Box { public class Cfg { } } public class Existing : Box.Cfg { }", "")]
+    [Arguments("a type nested in a new generic type", "public class Existing { }", "public class Box<T> { public class Cfg { } } public class Existing : Box<int>.Cfg { }", "")]
+    [Arguments("another base with the same qualifier", "public class Existing : Lib.Box.Kept { }", "public class Box { public interface INew { } } public class Existing : Lib.Box.Kept, Box.INew { }", "all")]
+    public async Task A_Base_That_The_Edit_Adds_With_Its_Type_Is_No_Lost_Base(string scenario, string old, string text, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "public class Anchor { } namespace Lib { public class Box { public class Kept { } } }",
+            ["Code.cs"] = "namespace Suite { " + old + " }",
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Anchor).Assembly); [Test] public void Other() { } }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Code.cs", old, text)))).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a base with the same qualifier", "public class Existing { }", "public class Existing : Box.Cfg { }", "Box.Other", false)]
+    [Arguments("a base with the same name", "public class Existing { }", "public class Existing : Box.Other { }", "Box.Other", false)]
+    [Arguments("a new type", "", "public class Existing { }", "Box.Other", false)]
+    [Arguments("a base with the qualifier of an inherited type", "public class Existing { }", "public class Existing : Heir.Cfg { }", "Heir.Other", false)]
+    [Arguments("a base that names no added type", "public class Existing { }", "public class Existing : Box.Cfg { }", "Anchor", true)]
+    [Arguments("a new type and a base that names no added type", "", "public class Existing { }", "Anchor", true)]
+    public async Task A_Type_Of_Another_Project_Does_Not_Hide_A_Rebound_Base(string scenario, string old, string text, string kept, bool follows)
+    {
+        const string configuration = "{ public class Other : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<int> { public void Configure(int builder) { } } } ";
+        const string names = "public class Anchor { } public class Box " + configuration + "public class Heir " + configuration + "public class Holder { public class Cfg { } public class Other { } }";
+        const string added = names + " namespace Suite { public class Box { public class Cfg { } public class Other { } } public class Heir : Holder { } }";
+        var shared = Compile("Shared", ImpactReachabilityTests.References, ("Shared/Names.cs", added));
+        MetadataReference[] references = [.. ImpactReachabilityTests.References, shared.ToMetadataReference()];
+        var source = new SourceImpact();
+        source.Read("Shared/Names.cs", names, added, true);
+        source.Read("One/Code.cs", "namespace Suite { " + old + " }", "namespace Suite { " + text + " }", true);
+        foreach (var compilation in new[]
+                 {
+                     shared,
+                     Compile("One", references, ("One/Code.cs", "namespace Suite { " + text + " }")),
+                     Compile("Two", references, ("Two/Code.cs", "namespace Suite { public class Existing : " + kept + " { } }"),
+                         ("Two/Tests.cs", "public class Tests { [TUnit.Core.Test] public void Builds() => " +
+                             "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Tests).Assembly); }"))
+                 })
+        {
+            var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+            foreach (var (path, part) in index.Files)
+            {
+                source.MergeFile(compilation.AssemblyName!, part.Index, part.Reach ?? [], compilation: compilation, path: path);
+            }
+        }
+
+        await Assert.That(source.CanFollowTests).IsEqualTo(follows).Because(scenario);
+
+        static CSharpCompilation Compile(string name, IEnumerable<MetadataReference> references, params (string Path, string Code)[] files) => CSharpCompilation.Create(name,
+            files.Select(file => CSharpSyntaxTree.ParseText(file.Code, path: Path.GetFullPath(file.Path))),
+            references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+    }
+
+    [Test]
+    [Arguments("an existing type", "file class Existing { }", "file class Existing : Box.Cfg { }")]
+    [Arguments("a new type", "", "file class Existing { }")]
+    [Arguments("a new type with an imported base", "", "file class Existing : Imported { }")]
+    public async Task A_File_Type_Does_Not_Hide_A_Rebound_Base_Of_Its_Namesake(string scenario, string old, string text)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "public class Anchor { } public class Box { public class Other : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<int> { public void Configure(int builder) { } } }",
+            ["Far.cs"] = "namespace Far { public class Imported { } }",
+            ["Kept.cs"] = "namespace Suite { file class Existing : Box.Other { } }",
+            ["Code.cs"] = "namespace Suite { " + old + " }",
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Anchor).Assembly); [Test] public void Other() { } }"
+        };
+        var after = new Dictionary<string, string>(files)
+        {
+            ["Code.cs"] = "using Far; namespace Suite { public class Box { public class Cfg { } public class Other { } } " + text + " }"
+        };
+        await Assert.That(Select(files, after)).IsEqualTo("all").Because(scenario);
+    }
+
+    [Test]
+    public async Task An_Added_Type_Does_Not_Hide_A_Rebound_Base_Of_A_Type_With_That_Name_In_Another_Project()
+    {
+        const string existing = " public class Fixture : Hidden { } }";
+        const string text = "namespace Suite { using Lib.Start;" + existing;
+        var source = new SourceImpact();
+        // The generic type makes the analysis compare the types of the file.
+        source.Read("Added/Fixture.cs", null, "namespace Suite { public class Fixture { } public class Unrelated<T> { } }", true);
+        source.Read("Existing/Fixture.cs", "namespace Suite {" + existing, text, true);
+        var tree = CSharpSyntaxTree.ParseText(text, path: Path.GetFullPath("Existing/Fixture.cs"));
+        var compilation = CSharpCompilation.Create("Existing",
+            [tree, CSharpSyntaxTree.ParseText("public class Hidden { } namespace Lib.Start { public class Hidden { } }")], ImpactReachabilityTests.References);
+        source.ResolveImports("Existing/Fixture.cs", compilation.GetSemanticModel(tree));
+        await Assert.That(source.RemovedBases.Count()).IsEqualTo(1);
     }
 
     [Test]
@@ -1221,6 +1386,165 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("a comment that moves no passed line", "    public int Log(", "    // note\n    public int Log(", null, "")]
+    [Arguments("a comment above a call that leaves out its line", "    public int X()", "    // note\n    public int X()", null, "CallsX")]
+    [Arguments("a comment and a changed input that is no C# file", "    public int Log(", "    // note\n    public int Log(", "settings.json", "all")]
+    public async Task An_Edit_Of_Only_Comments_Ignores_A_Hook_That_Calls_A_Library(string scenario, string old, string text, string? other, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib;\npublic class A\n{\n    public int X() => Log();\n    public int Y() => 1;\n" +
+                "    public int Log([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;\n}\n",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Before(HookType.Test)] public async System.Threading.Tasks.Task Setup() => " +
+                "await System.Threading.Tasks.Task.Delay(1); [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", old, text)), other == null ? null : [other])).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("an extension method", "public static class Ext { public static void Add(this Bucket b, int v, LINE) => b.Last = line; }", "CallsX")]
+    [Arguments("a generic extension method", "public static class Ext { public static void Add<T>(this Bucket b, T v, LINE) => b.Last = line; }", "CallsX")]
+    [Arguments("an extension method of a base type", "public static class Ext { public static void Add(this System.Collections.IEnumerable b, int v, LINE) { } }", "CallsX")]
+    [Arguments("an extension block", "public static class Ext { extension(Bucket b) { public void Add(int v, LINE) => b.Last = line; } }", "CallsX")]
+    [Arguments("an extension method that takes no line", "public static class Ext { public static void Add(this Bucket b, int v) => b.Last = v; }", "")]
+    public async Task A_Collection_Expression_Can_Pass_Its_Line_To_An_Extension_Add(string scenario, string add, string expected)
+    {
+        foreach (var hook in new[] { "", "[Before(HookType.Test)] public async System.Threading.Tasks.Task Setup() => await System.Threading.Tasks.Task.Delay(1); " })
+        {
+            var files = new Dictionary<string, string>
+            {
+                ["Lib.cs"] = "namespace Lib;\npublic class A\n{\n    public object X() { Bucket b = [1]; return b.Last; }\n    public int Y() => 1;\n}\n",
+                ["Bucket.cs"] = "namespace Lib;\npublic class Bucket : System.Collections.Generic.IEnumerable<int>\n{\n    public int Last;\n" +
+                    "    public System.Collections.Generic.IEnumerator<int> GetEnumerator() => null!;\n" +
+                    "    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null!;\n}\n" +
+                    add.Replace("LINE", "[System.Runtime.CompilerServices.CallerLineNumber] int line = 0"),
+                ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { " + hook +
+                    "[Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); }"
+            };
+            await Assert.That(Select(files, Edit(files, ("Lib.cs", "    public object X()", "    // note\n    public object X()")))).IsEqualTo(expected)
+                .Because($"{scenario}, hook: {hook.Length > 0}");
+        }
+    }
+
+    [Test]
+    [Arguments("a method body", "public string X() => ", "$", "{1}", true, "CallsX")]
+    [Arguments("a method body", "public string X() => ", "$$", "{{1}}", true, "CallsX")]
+    [Arguments("a method body, without --reachable", "public string X() => ", "$", "{1}", false, "CallsX")]
+    [Arguments("a field initializer", "public string X() => _x; private readonly string _x = ", "$", "{1}", true, "CallsX")]
+    [Arguments("a field initializer", "public string X() => _x; private readonly string _x = ", "$$", "{{1}}", true, "CallsX")]
+    [Arguments("a field initializer, without --reachable", "public string X() => _x; private readonly string _x = ", "$", "{1}", false, "all")]
+    public async Task Moving_The_Closing_Quotes_Of_An_Interpolated_Raw_String_Changes_Its_Text(string scenario, string member, string dollars, string hole, bool types,
+        string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib;\npublic class A\n{\n    " + member + dollars + "\"\"\"\n        one " + hole + "\n        two\n        \"\"\";\n" +
+                "}\npublic static class B { public static int Y() => 1; }\n",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => B.Y(); }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "\n        \"\"\";", "\n    \"\"\";")), types: types)).IsEqualTo(expected).Because(scenario);
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "\"\"\";", "\"\"\"; // note")), types: types)).IsEqualTo("").Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a comment in a file that the library only compiles", "=> 1; // note", true, false, false, "")]
+    [Arguments("a comment in a file that the library only embeds", "=> 1; // note", false, true, false, "Suite,Rules")]
+    [Arguments("a comment in a file that the library compiles and embeds", "=> 1; // note", true, true, false, "Suite,Rules")]
+    [Arguments("a comment in a file that the library compiles and another test project copies", "=> 1; // note", true, false, true, "Rules")]
+    [Arguments("a method body in a file that the library compiles and another test project copies", "=> 2;", true, false, true, "Rules")]
+    public async Task An_Edit_Counts_Where_A_Project_Can_Read_The_File_As_Text(string scenario, string body, bool compiled, bool embedded, bool copied,
+        string expected)
+    {
+        const string code = "namespace Lib;\npublic class A\n{\n    public static int X() => 1;\n}\n";
+        var edited = code.Replace("=> 1;", body);
+        ProjectInfo library = new("Lib.csproj") { Assemblies = { "Fixture" }, Inputs = { "Lib.cs" } };
+        ProjectInfo suite = new("Suite.csproj") { Assemblies = { "Fixture" }, IsTest = true, References = { "Lib.csproj" }, Inputs = { "Suite.cs" } };
+        ProjectInfo rules = new("Rules.csproj") { Assemblies = { "Fixture" }, IsTest = true, References = { "Lib.csproj" }, Inputs = { "Rules.cs" } };
+        if (compiled)
+        {
+            library.Sources.Add("Lib.cs");
+        }
+
+        if (embedded)
+        {
+            library.RuntimeInputs.Add("Lib.cs");
+        }
+
+        if (copied)
+        {
+            rules.Inputs.Add("Lib.cs");
+            rules.RuntimeInputs.Add("Lib.cs");
+        }
+
+        var source = new SourceImpact();
+        source.Read("Lib.cs", code, edited, true);
+        var compilation = CSharpCompilation.Create("Fixture",
+            [CSharpSyntaxTree.ParseText(edited, path: Path.GetFullPath("Lib.cs")),
+                CSharpSyntaxTree.ParseText("using TUnit.Core; public class Tests { [Test] public void Reads() => \"a\".ToString(); }", path: Path.GetFullPath("Suite.cs"))],
+            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+        foreach (var part in index.Files.Values)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation);
+        }
+
+        string[] changes = ["Lib.cs"];
+        ProjectInfo[] projects = [library, suite, rules];
+        var planner = new TestPlanner(projects, new(), Impact.Analyze(projects, new(), changes, []), [], changes, source, false, true);
+        var reasons = new[] { suite, rules }.ToDictionary(project => Path.GetFileNameWithoutExtension(project.Path), project => planner.Reason(project,
+            new ImpactTest("Reads", "Tests", "Reads", []), [], sharedSetup: planner.SetupMayReachChange(project, false)));
+        await Assert.That(string.Join(",", reasons.Where(pair => pair.Value != null).Select(pair => pair.Key))).IsEqualTo(expected).Because(scenario);
+        await Assert.That(reasons.Values.OfType<string>().All(reason => reason.Contains("code can read the text of Lib.cs at run time"))).IsTrue().Because(scenario);
+    }
+
+    [Test]
+    [Arguments(false, null)]
+    [Arguments(true, "Project input or build graph changed (code can read the text of SuiteTemplate.cs at run time)")]
+    public async Task A_Comment_In_A_File_Of_The_Test_Project_Counts_Only_When_It_Is_Copied(bool copied, string? expected)
+    {
+        const string code = "public class Template { }";
+        ProjectInfo suite = new("Suite.csproj") { Assemblies = { "Fixture" }, IsTest = true, Inputs = { "Suite.cs", "SuiteTemplate.cs" }, Sources = { "Suite.cs", "SuiteTemplate.cs" } };
+        if (copied)
+        {
+            suite.RuntimeInputs.Add("SuiteTemplate.cs");
+        }
+
+        var source = new SourceImpact();
+        source.Read("SuiteTemplate.cs", code, code + " // note", true);
+        var compilation = CSharpCompilation.Create("Fixture",
+            [CSharpSyntaxTree.ParseText(code + " // note", path: Path.GetFullPath("SuiteTemplate.cs")),
+                CSharpSyntaxTree.ParseText("using TUnit.Core; public class Tests { [Test] public void Reads() => \"a\".ToString(); }", path: Path.GetFullPath("Suite.cs"))],
+            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+        foreach (var part in index.Files.Values)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation);
+        }
+
+        string[] changes = ["SuiteTemplate.cs"];
+        var planner = new TestPlanner([suite], new(), Impact.Analyze([suite], new(), changes, []), [], changes, source, false, true);
+        var confined = planner.OnlyTestSourcesChanged(suite);
+        var setup = planner.SetupMayReachChange(suite, confined);
+        // Edits that stay in the test project are judged by their calls, unless code can read the file.
+        await Assert.That(confined).IsEqualTo(!copied);
+        await Assert.That(planner.Reason(suite, new ImpactTest("Reads", "Tests", "Reads", []), [], testEdits: confined && !setup, sharedSetup: setup)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("Compile", "", "", false)]
+    [Arguments("Compile", "Never", "Never", false)]
+    [Arguments("Compile", "PreserveNewest", "", true)]
+    [Arguments("Compile", "", "Always", true)]
+    [Arguments("None", "", "", false)]
+    [Arguments("None", "Never", "", false)]
+    [Arguments("None", "PreserveNewest", "", true)]
+    [Arguments("AdditionalFiles", "PreserveNewest", "", false)]
+    public async Task A_Compiled_Or_Listed_File_Is_A_Runtime_Input_Only_When_The_Build_Copies_It(string itemType, string copyToOutput, string copyToPublish, bool copied)
+    {
+        await Assert.That(ProjectReader.IsCopied(itemType, copyToOutput, copyToPublish)).IsEqualTo(copied);
+    }
+
+    [Test]
     public async Task Generated_Output_That_A_Comment_Changed_Counts_At_The_Level_Of_Types()
     {
         var source = new SourceImpact();
@@ -1646,9 +1970,9 @@ public class ImpactTypeChangeTests
             ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
-        foreach (var part in index.Files.Values)
+        foreach (var (path, part) in index.Files)
         {
-            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation);
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation, path: path);
         }
 
         string[] changes = ["Messages.resx"];
@@ -1903,9 +2227,9 @@ public class ImpactTypeChangeTests
             [CSharpSyntaxTree.ParseText(Library, path: Path.GetFullPath("Lib.cs")), CSharpSyntaxTree.ParseText(Suite, path: Path.GetFullPath("Suite.cs"))],
             ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
-        foreach (var part in index.Files.Values)
+        foreach (var (path, part) in index.Files)
         {
-            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation);
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation, path: path);
         }
 
         string[] changes = ["BannedSymbols.txt"];
