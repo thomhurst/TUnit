@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using TUnit.Core.SourceGenerator.CodeGenerators;
@@ -32,6 +33,17 @@ public class TestsBase
     {
         return TestMetadataGenerator.RunTest(inputFile, runTestOptions, assertions);
     }
+
+    // Plain entries are emitted as one positional call, so the start column, end line and end
+    // column are no longer on lines of their own and ScrubLinesContaining cannot reach them.
+    // They are scrubbed for the same reason as before: Roslyn versions report different column
+    // spans, and the snapshots must not depend on that.
+    private static readonly Regex PlainEntryColumns = new(
+        @"^(.*__builder\.(?:CreateVoid|CreateTask|CreateValueTask)\(.*), \d+, \d+, \d+\)(.*)$",
+        RegexOptions.Compiled);
+
+    internal static string ScrubPlainEntryColumns(string line) =>
+        PlainEntryColumns.Replace(line, "$1, Columns_Scrubbed)$2");
 }
 
 public class TestsBase<TGenerator> where TGenerator : IIncrementalGenerator, new()
@@ -188,7 +200,8 @@ public class TestsBase<TGenerator> where TGenerator : IIncrementalGenerator, new
             // keeps snapshots stable across Roslyn versions that report different column spans.
             .ScrubLinesContaining("startColumnNumber: ")
             .ScrubLinesContaining("endLineNumber: ")
-            .ScrubLinesContaining("endColumnNumber: ");
+            .ScrubLinesContaining("endColumnNumber: ")
+            .ScrubLinesWithReplace(TestsBase.ScrubPlainEntryColumns);
 
         if (runTestOptions.VerifyConfigurator != null)
         {

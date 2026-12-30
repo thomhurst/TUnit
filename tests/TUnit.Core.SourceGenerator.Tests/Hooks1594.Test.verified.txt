@@ -80,14 +80,10 @@ internal static class TUnit_TestProject_Bugs__1594_MyTests__TestSource
             {Shared = global::TUnit.Core.SharedType.None,},
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._1594.MyTests>[]
         {
-            __builder.CreateVoid(
-                methodName: "Test1",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._1594.MyTests.Test1",
-                lineNumber: 15,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("Test1", "TUnit.TestProject.Bugs._1594.MyTests.Test1", 15, 0, 0, Columns_Scrubbed),
         };
     }
 }

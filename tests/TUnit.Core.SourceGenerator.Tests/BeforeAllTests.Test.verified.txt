@@ -68,20 +68,11 @@ internal static class TUnit_TestProject_BeforeTests_SetupTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.BeforeTests.SetupTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Test1",
-                fullyQualifiedName: "TUnit.TestProject.BeforeTests.SetupTests.Test1",
-                lineNumber: 98,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Test2",
-                fullyQualifiedName: "TUnit.TestProject.BeforeTests.SetupTests.Test2",
-                lineNumber: 104,
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Test1", "TUnit.TestProject.BeforeTests.SetupTests.Test1", 98, 0, 0, Columns_Scrubbed),
+            __builder.CreateTask("Test2", "TUnit.TestProject.BeforeTests.SetupTests.Test2", 104, 1, 0, Columns_Scrubbed),
         };
     }
 }

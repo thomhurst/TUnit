@@ -499,7 +499,7 @@ internal static class MockTypeDiscovery
             IsAbstract = false,
             IsPartialMock = false,
             IsDelegateType = true,
-            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(delegateType, [methodModel], [], [])),
+            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(delegateType, compilation, [methodModel], [], [])),
             Methods = new EquatableArray<MockMemberModel>(ImmutableArray.Create(methodModel)),
             Properties = EquatableArray<MockMemberModel>.Empty,
             Events = EquatableArray<MockEventModel>.Empty,
@@ -621,7 +621,7 @@ internal static class MockTypeDiscovery
             IsPartialMock = isPartialMock,
             IsWrapMock = isWrapMock,
             IsUnboundGenericType = namedType.IsUnboundGenericType,
-            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(namedType, methods, properties, constructors)),
+            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(namedType, compilation, methods, properties, constructors)),
             Methods = methods,
             Properties = properties,
             Events = events,
@@ -716,7 +716,7 @@ internal static class MockTypeDiscovery
             : namedType;
     }
 
-    private static ImmutableArray<MockTypeParameterModel> GetTypeParameterModels(INamedTypeSymbol namedType,
+    private static ImmutableArray<MockTypeParameterModel> GetTypeParameterModels(INamedTypeSymbol namedType, Compilation compilation,
         IEnumerable<MockMemberModel> methods, IEnumerable<MockMemberModel> properties, IEnumerable<MockConstructorModel> constructors)
     {
         if (!ContainsTypeParameters(namedType))
@@ -734,6 +734,7 @@ internal static class MockTypeDiscovery
                 // property, can still be closed over a ref struct (#6808).
                 Constraints = tp.GetGenericConstraints(
                     includeAllowsRefStruct: !HasValueOfTypeParameter(tp.Name, methods, properties, constructors)),
+                DynamicallyAccessedMembersAttribute = tp.GetDynamicallyAccessedMembersAttribute(compilation),
                 HasReferenceTypeConstraint = tp.HasReferenceTypeConstraint,
                 IsReferenceType = tp.IsReferenceType,
                 HasValueTypeConstraint = tp.HasValueTypeConstraint,

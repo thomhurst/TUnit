@@ -59,7 +59,7 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
                         default:
                             if (args.Length < 1)
                             {
-                                throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[i]))) : global::System.Array.Empty<long>()));
                             return default(global::System.Threading.Tasks.ValueTask);
@@ -107,7 +107,7 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
                         default:
                             if (args.Length < 1)
                             {
-                                throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[i]))) : global::System.Array.Empty<long>()));
                             return default(global::System.Threading.Tasks.ValueTask);
@@ -138,6 +138,11 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "a", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(long[]), "arr", new global::TUnit.Core.ConcreteType(typeof(long[])), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._2112.Tests>[] Entries;
     static TUnit_TestProject_Bugs__2112_Tests__TestSource()
     {
@@ -169,11 +174,7 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
     new global::TUnit.Core.ArgumentsAttribute(0, 1L),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._2112.Tests), "Test", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "a", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(long[]), "arr", new global::TUnit.Core.ConcreteType(typeof(long[])), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._2112.Tests), "Test", false, __Sig0()),
                 methodIndex: 0,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -186,11 +187,7 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
     new global::TUnit.Core.ArgumentsAttribute(0, 1L, 2L, 3L),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._2112.Tests), "Test2", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "a", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(long[]), "arr", new global::TUnit.Core.ConcreteType(typeof(long[])), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._2112.Tests), "Test2", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
         };

@@ -1486,15 +1486,11 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstructorArgumentTes
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
@@ -1604,15 +1600,11 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstantConstructorArg
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
@@ -1721,15 +1713,11 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalStringConstantConstruc
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
@@ -1885,14 +1873,10 @@ internal static class TUnit_TestProject_Bugs__7440_OptionalOnlyArrayConstructorA
                 new global::TUnit.Core.ArgumentsAttribute(),
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7440.OptionalOnlyArrayConstructorArgumentTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Run",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7440.OptionalOnlyArrayConstructorArgumentTests.Run",
-                lineNumber: 163,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Run", "TUnit.TestProject.Bugs._7440.OptionalOnlyArrayConstructorArgumentTests.Run", 163, 0, 0, Columns_Scrubbed),
         };
     }
 }
@@ -1979,14 +1963,10 @@ internal static class TUnit_TestProject_Bugs__7440_ConvertedArrayConstructorArgu
                 new global::TUnit.TestProject.Bugs._7440.ConstructorArrayRowsAttribute(),
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7440.ConvertedArrayConstructorArgumentTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Run",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7440.ConvertedArrayConstructorArgumentTests.Run",
-                lineNumber: 215,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Run", "TUnit.TestProject.Bugs._7440.ConvertedArrayConstructorArgumentTests.Run", 215, 0, 0, Columns_Scrubbed),
         };
     }
 }
@@ -2077,14 +2057,10 @@ internal static class TUnit_TestProject_Bugs__7440_GenericAttributeDecimalConstr
                 new global::TUnit.Core.ArgumentsAttribute<int>(3),
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7440.GenericAttributeDecimalConstructorTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Run",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7440.GenericAttributeDecimalConstructorTests.Run",
-                lineNumber: 279,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Run", "TUnit.TestProject.Bugs._7440.GenericAttributeDecimalConstructorTests.Run", 279, 0, 0, Columns_Scrubbed),
         };
     }
 }
@@ -2178,14 +2154,10 @@ internal static class TUnit_TestProject_Bugs__7440_KeywordRequiredFieldTests__Te
                 new global::TUnit.Core.ArgumentsAttribute(1),
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7440.KeywordRequiredFieldTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Run",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7440.KeywordRequiredFieldTests.Run",
-                lineNumber: 365,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Run", "TUnit.TestProject.Bugs._7440.KeywordRequiredFieldTests.Run", 365, 0, 0, Columns_Scrubbed),
         };
     }
 }
