@@ -10,6 +10,8 @@ public class EagerClassDataSourceAnalyzerTests
     [Arguments("ClassDataSource(typeof(MyData), {|#0:Eager = true|})")]
     [Arguments("ClassDataSource<MyData, MyData>(Shared = [SharedType.None, SharedType.None], {|#0:Eager = true|})")]
     [Arguments("ClassDataSource<MyData, MyData>(Shared = new[] { SharedType.None }, {|#0:Eager = true|})")]
+    [Arguments("ClassDataSource<MyStruct>(Shared = SharedType.PerClass, {|#0:Eager = true|})")]
+    [Arguments("ClassDataSource<MyStruct, MyData>(Shared = [SharedType.PerClass, SharedType.None], {|#0:Eager = true|})")]
     public async Task Eager_Without_Sharing_Is_Reported(string attribute)
     {
         await Verifier.VerifyAnalyzerAsync(
@@ -24,6 +26,8 @@ public class EagerClassDataSourceAnalyzerTests
     [Arguments("ClassDataSource<MyData>(Shared = SharedType.Keyed, Key = \"key\", Eager = true)")]
     [Arguments("ClassDataSource(typeof(MyData), Shared = [SharedType.PerTestSession], Eager = true)")]
     [Arguments("ClassDataSource<MyData, MyData>(Shared = [SharedType.None, SharedType.PerAssembly], Eager = true)")]
+    [Arguments("ClassDataSource<MyStruct, MyData>(Shared = [SharedType.PerClass, SharedType.PerClass], Eager = true)")]
+    [Arguments("ClassDataSource(typeof(MyStruct), Shared = [SharedType.PerClass], Eager = true)")]
     public async Task Other_Class_Data_Sources_Are_Not_Reported(string attribute)
     {
         await Verifier.VerifyAnalyzerAsync(Source(attribute));
@@ -37,11 +41,13 @@ public class EagerClassDataSourceAnalyzerTests
         {
             [Test]
             [{{attribute}}]
-            public void MyTest(MyData first, MyData second)
+            public void MyTest(object first, object second)
             {
             }
         }
 
         public class MyData;
+
+        public struct MyStruct;
         """;
 }

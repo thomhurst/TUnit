@@ -565,9 +565,9 @@
         <value>Eager has no effect on a class data source that is not shared</value>
     </data>
     <data name="TUnit0079MessageFormat" xml:space="preserve">
-        <value>Eager has no effect because Shared is SharedType.None. Share the instance, or remove Eager</value>
+        <value>Eager has no effect because tests do not share an instance: Shared is SharedType.None, or the type is a struct, which is copied for every test. Share an instance of a class, or remove Eager</value>
     </data>
     <data name="TUnit0079Description" xml:space="preserve">
-        <value>Eager initializes a shared instance before the tests that use it run. With SharedType.None, which is the default, every test gets its own instance, and TUnit initializes that instance when its test starts.</value>
+        <value>Eager initializes a shared instance before the tests that use it run. With SharedType.None, which is the default, every test gets its own instance, and TUnit initializes that instance when its test starts. A struct is copied for every test, so its copies are not shared either.</value>
     </data>
 </root>

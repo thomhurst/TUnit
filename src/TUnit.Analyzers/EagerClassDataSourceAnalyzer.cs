@@ -7,7 +7,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace TUnit.Analyzers;
 
 /// <summary>
-/// Reports <c>Eager = true</c> on a class data source that shares none of its instances, where it does nothing.
+/// Reports <c>Eager = true</c> where it does nothing: on a class data source that shares none of its instances.
+/// The generic attributes share no structs, because every test gets a copy.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class EagerClassDataSourceAnalyzer : ConcurrentDiagnosticAnalyzer
@@ -39,7 +40,7 @@ public sealed class EagerClassDataSourceAnalyzer : ConcurrentDiagnosticAnalyzer
 
         var shared = attribute.ArgumentList.Arguments.FirstOrDefault(x => x.NameEquals?.Name.Identifier.ValueText == "Shared");
 
-        if (shared is not null && !SharesNothing(shared.Expression, context))
+        if (shared is not null && !SharesNothing(shared.Expression, constructor.ContainingType.TypeArguments, context))
         {
             return;
         }
@@ -47,7 +48,7 @@ public sealed class EagerClassDataSourceAnalyzer : ConcurrentDiagnosticAnalyzer
         context.ReportDiagnostic(Diagnostic.Create(Rules.EagerWithoutSharing, eager.GetLocation()));
     }
 
-    private static bool SharesNothing(ExpressionSyntax expression, SyntaxNodeAnalysisContext context)
+    private static bool SharesNothing(ExpressionSyntax expression, ImmutableArray<ITypeSymbol> types, SyntaxNodeAnalysisContext context)
     {
         var elements = expression switch
         {
@@ -58,7 +59,9 @@ public sealed class EagerClassDataSourceAnalyzer : ConcurrentDiagnosticAnalyzer
         };
 
         // Anything this cannot evaluate might share, so it is not reported.
-        return elements.All(x => x is not null &&
-            context.SemanticModel.GetConstantValue(x, context.CancellationToken).Value is SharedTypeNone);
+        return elements.Select((x, i) => IsCopied(i) || (x is not null &&
+            context.SemanticModel.GetConstantValue(x, context.CancellationToken).Value is SharedTypeNone)).All(x => x);
+
+        bool IsCopied(int index) => index < types.Length && types[index].IsValueType;
     }
 }
