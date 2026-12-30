@@ -19,9 +19,6 @@ internal static class WaitingTests
 
     private static readonly TaskCompletionSource<bool> AllConstructed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static int _constructed;
-    private static int _afterHooks;
-
-    public static int AfterHooks => Volatile.Read(ref _afterHooks);
 
     public static void Constructed()
     {
@@ -31,7 +28,15 @@ internal static class WaitingTests
         }
     }
 
-    public static void AfterHookRan() => Interlocked.Increment(ref _afterHooks);
+    // A file for each hook, which the engine test counts once this process has exited. A count kept
+    // here has no safe moment to be written: fail-fast starts the session hooks while tests end.
+    public static void AfterHookRan()
+    {
+        if (Environment.GetEnvironmentVariable("TUNIT_SHARED_WORK_AFTER_HOOKS_PATH") is { Length: > 0 } directory)
+        {
+            File.WriteAllText(Path.Combine(directory, Guid.NewGuid().ToString("N")), string.Empty);
+        }
+    }
 
     public static Task WaitUntilConstructedAsync() => AllConstructed.Task.WaitAsync(HangTimeout);
 }
@@ -64,14 +69,5 @@ public class SharedWorkSlotFailFastFailingTests
     {
         await WaitingTests.WaitUntilConstructedAsync();
         throw new InvalidOperationException("Intentional failure to trigger fail-fast");
-    }
-
-    [After(TestSession)]
-    public static async Task WriteAfterHookCount()
-    {
-        if (Environment.GetEnvironmentVariable("TUNIT_SHARED_WORK_AFTER_HOOKS_PATH") is { Length: > 0 } path)
-        {
-            await File.WriteAllTextAsync(path, WaitingTests.AfterHooks.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
     }
 }

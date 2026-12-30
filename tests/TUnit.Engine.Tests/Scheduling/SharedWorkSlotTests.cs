@@ -32,7 +32,9 @@ public class SharedWorkSlotTests(TestMode testMode) : InvokableTestBase(testMode
     [Test]
     public async Task FailFast_SkipsTestsThatWaitForSharedWork_WithoutTheirHooks()
     {
-        var hookCountPath = Path.Combine(Path.GetTempPath(), $"tunit-shared-work-after-hooks-{Guid.NewGuid():N}.txt");
+        // Each After(Test) hook leaves a file here, counted after the test process has exited.
+        var hooksDirectory = Directory.CreateDirectory(
+            Path.Combine(Path.GetTempPath(), $"tunit-shared-work-after-hooks-{Guid.NewGuid():N}")).FullName;
 
         try
         {
@@ -42,18 +44,18 @@ public class SharedWorkSlotTests(TestMode testMode) : InvokableTestBase(testMode
                     result => result.ResultSummary.Outcome.ShouldBe("Failed"),
                     result => result.Results.Length.ShouldBe(41),
                     result => result.Results.Count(x => x.Outcome == "NotExecuted").ShouldBeGreaterThanOrEqualTo(36),
-                    result => int.Parse(File.ReadAllText(hookCountPath), System.Globalization.CultureInfo.InvariantCulture)
+                    result => Directory.GetFiles(hooksDirectory).Length
                         .ShouldBe(40 - result.Results.Count(x => x.Outcome == "NotExecuted")),
                 ],
                 new RunOptions()
                     .WithArgument("--fail-fast")
                     .WithArgument("--maximum-parallel-tests")
                     .WithArgument("4")
-                    .WithEnvironmentVariable("TUNIT_SHARED_WORK_AFTER_HOOKS_PATH", hookCountPath));
+                    .WithEnvironmentVariable("TUNIT_SHARED_WORK_AFTER_HOOKS_PATH", hooksDirectory));
         }
         finally
         {
-            File.Delete(hookCountPath);
+            Directory.Delete(hooksDirectory, recursive: true);
         }
     }
 }
