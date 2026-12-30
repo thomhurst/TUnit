@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using TUnit.Mocks.SourceGenerator.Models;
@@ -633,6 +634,7 @@ internal static class MockImplBuilder
                 // Return type is compatible (e.g. IEnumerable.GetEnumerator → IEnumerable<T>.GetEnumerator)
                 // — delegate to the public method.
                 var argPassList = GetArgPassList(method);
+                writer.AppendLineIfNotEmpty(method.TrimWarningSuppression);
                 writer.AppendLine($"{signatureReturnType} {method.ExplicitInterfaceName}.{EscapeIdentifier(method.Name)}{typeParams}({paramList}){constraints} => {EscapeIdentifier(method.Name)}{GetTypeParameterList(method)}({argPassList});");
             }
             else
@@ -650,8 +652,44 @@ internal static class MockImplBuilder
         {
             GenerateEngineDispatchBody(writer, method, model);
         }
+
+        GenerateDifferentlyAnnotatedSlots(writer, method, model);
     }
 
+    /// <summary>
+    /// Implements each interface slot whose type parameter annotations the shared method does not match
+    /// (IL2095). Every slot gets its own body, because the return type and the auto-mock factory can
+    /// require annotations that each slot declares but no common method would.
+    /// </summary>
+    private static void GenerateDifferentlyAnnotatedSlots(CodeWriter writer, MockMemberModel method, MockTypeModel model)
+    {
+        var signatureReturnType = (method.IsVoid && !method.IsAsync) ? "void" : method.ReturnType;
+
+        foreach (var slot in method.AdditionalExplicitSlots)
+        {
+            var slotMethod = WithSlotAnnotations(method, slot);
+            if (slotMethod.TypeParameters.Equals(method.TypeParameters))
+            {
+                continue;
+            }
+
+            writer.AppendLine();
+            writer.AppendLineIfNotEmpty(method.ObsoleteAttribute);
+            using (writer.Block($"{signatureReturnType} {slot.InterfaceName}.{EscapeIdentifier(method.Name)}{GetTypeParameterDeclarationList(slotMethod)}({GetParameterList(method)}){GetConstraintClauses(method, forExplicitImplementation: true)}"))
+            {
+                GenerateEngineDispatchBody(writer, slotMethod, model);
+            }
+        }
+    }
+
+    /// <summary>The method with its type parameters annotated as <paramref name="slot"/> declares them.</summary>
+    internal static MockMemberModel WithSlotAnnotations(MockMemberModel method, MockExplicitInterfaceSlot slot)
+        => method with
+        {
+            TypeParameters = new EquatableArray<MockTypeParameterModel>(method.TypeParameters
+                .Select((tp, i) => tp with { DynamicallyAccessedMembersAttribute = slot.TypeParameterAttributes[i] })
+                .ToImmutableArray())
+        };
 
     private static void GeneratePartialMethod(CodeWriter writer, MockMemberModel method, MockTypeModel model)
     {
@@ -675,6 +713,8 @@ internal static class MockImplBuilder
                 GeneratePartialMethodBody(writer, method, model);
             }
         }
+
+        GenerateDifferentlyAnnotatedSlots(writer, method, model);
     }
 
     private static void GeneratePartialMethodBody(CodeWriter writer, MockMemberModel method, MockTypeModel model)

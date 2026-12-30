@@ -92,7 +92,7 @@ internal static class MockWrapperTypeBuilder
     {
         var interfaceName = method.ExplicitInterfaceName ?? method.DeclaringInterfaceName ?? model.FullyQualifiedName;
 
-        EmitMethodForward(writer, method, interfaceName, GetPrimaryTarget(method, interfaceName));
+        EmitMethodForward(writer, method, interfaceName, GetPrimaryTarget(method, interfaceName, model));
 
         // Additional explicit forwards for distinct interface slots this member also satisfies
         // (base members hidden by `new`, or inherited from multiple interfaces). Each slot needs
@@ -100,7 +100,7 @@ internal static class MockWrapperTypeBuilder
         foreach (var extra in method.AdditionalExplicitSlots)
         {
             writer.AppendLine();
-            EmitMethodForward(writer, method, extra.InterfaceName, CastTarget(extra.InterfaceName));
+            EmitMethodForward(writer, MockImplBuilder.WithSlotAnnotations(method, extra), extra.InterfaceName, CastTarget(extra.InterfaceName));
         }
     }
 
@@ -221,25 +221,32 @@ internal static class MockWrapperTypeBuilder
     // to the slot's interface when the member is an explicit interface impl on the underlying object,
     // or when it also satisfies other slots — otherwise `Object.X` may be ambiguous (CS0121) or bind
     // to the wrong slot (#6252).
-    private static string GetPrimaryTarget(MockMemberModel member, string interfaceName, MockTypeModel? model = null)
+    private static string GetPrimaryTarget(MockMemberModel member, string interfaceName, MockTypeModel model)
         => member.ExplicitInterfaceName is not null
             || member.AdditionalExplicitSlots.Length > 0
-            || (model is not null && HasExplicitSiblingSlot(member, model))
+            || HasExplicitSiblingSlot(member, model)
             ? CastTarget(interfaceName)
             : "Object";
 
     /// <summary>
-    /// Whether another property or indexer of the same shape is implemented explicitly for a
-    /// different interface — the case where two slots share a signature but cannot share one member
-    /// (clashing <c>set</c>/<c>init</c> accessor kinds, #6829). <c>Object.X</c> is ambiguous across
-    /// those two slots, so the implicit member's forward has to name the slot it targets.
+    /// Whether another member of the same shape is implemented explicitly for a different interface —
+    /// the case where two slots share a signature but cannot share one member (clashing
+    /// <c>set</c>/<c>init</c> accessor kinds, #6829, or methods that differ only by return type).
+    /// <c>Object.X</c> can be ambiguous across those two slots, so the implicit member's forward has
+    /// to name the slot it targets.
     /// </summary>
     private static bool HasExplicitSiblingSlot(MockMemberModel member, MockTypeModel model)
         => member.ExplicitInterfaceName is null
-            && model.Properties.Any(other => other.ExplicitInterfaceName is not null
-                && other.IsIndexer == member.IsIndexer
-                && other.Name == member.Name
-                && other.ReturnType == member.ReturnType);
+            && (member.IsProperty || member.IsIndexer
+                ? model.Properties.Any(other => other.ExplicitInterfaceName is not null
+                    && !other.IsStaticAbstract
+                    && other.IsIndexer == member.IsIndexer
+                    && other.Name == member.Name)
+                : model.Methods.Any(other => other.ExplicitInterfaceName is not null
+                    && !other.IsStaticAbstract
+                    && other.Name == member.Name
+                    && other.TypeParameters.Length == member.TypeParameters.Length
+                    && other.Parameters.Length == member.Parameters.Length));
 
     private static string GetAccessorObsoletePrefix(string obsoleteAttribute)
         => obsoleteAttribute.Length > 0 ? obsoleteAttribute + " " : "";

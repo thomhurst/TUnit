@@ -146,11 +146,7 @@ internal static class MockMembersBuilder
 
                     // Properties -- extension properties via C# 14 extension blocks
                     // (skip ref struct properties — can't use PropertyMockCall<RefStruct>)
-                    var memberProps = model.Properties
-                        .Where(p => p.IsSignatureAccessibleFromAssembly
-                            && p.IsConfigurableSurfaceProperty
-                            && (p.ExplicitInterfaceName is null || p.IsStaticAbstract))
-                        .ToList();
+                    var memberProps = SurfaceProperties(model).Where(p => !p.IsIndexer).ToList();
                     if (memberProps.Count > 0)
                     {
                         if (!firstMember) writer.AppendLine();
@@ -160,19 +156,7 @@ internal static class MockMembersBuilder
 
                     // Indexers -- expose as Item(...)/SetItem(..., value) extension methods so
                     // setups and verifications can target distinct index values independently.
-                    // Each indexer overload (different parameter signature) gets its own pair, except
-                    // an alias sharing another indexer's ids — that indexer already generates the pair,
-                    // and a second copy would be a duplicate overload (CS0111, #6829). An explicit
-                    // indexer that owns its ids keeps its own surface.
-                    var indexers = model.Properties
-                        .Where(p => p.IsIndexer
-                            && p.IsSignatureAccessibleFromAssembly
-                            && !p.IsSharedSlotAlias
-                            && !p.IsStaticAbstract
-                            && !p.IsRefStructReturn
-                            && !p.IsReturnTypeStaticAbstractInterface)
-                        .ToList();
-                    foreach (var indexer in indexers)
+                    foreach (var indexer in SurfaceProperties(model).Where(p => p.IsIndexer))
                     {
                         if (!firstMember) writer.AppendLine();
                         firstMember = false;
@@ -250,29 +234,45 @@ internal static class MockMembersBuilder
     /// <summary>Surface-emission filter for methods, shared with <see cref="MockSurfaceFingerprint"/>.</summary>
     internal static bool IsConfigurableMethod(MockMemberModel method)
         => method.IsSignatureAccessibleFromAssembly
+            && !method.IsSharedSlotAlias
             && (method.ExplicitInterfaceName is null || method.IsStaticAbstract);
 
     private static bool IsConfigurableEvent(MockEventModel evt)
         => evt.IsSignatureAccessibleFromAssembly && !evt.IsStaticAbstract;
 
     /// <summary>
-    /// Whether the member surface emits this property's/indexer's extensions at all — the same
-    /// filters the emission pass applies, exposed so <see cref="MockSurfaceFingerprint"/> can
-    /// describe exactly the ids the extensions bake in (a member omitted from the surface, e.g.
-    /// one whose signature type is inaccessible, must not appear in the fingerprint either: the
-    /// surface class is asserted in tests to omit such members, and reuse compares only what the
-    /// extensions actually address).
+    /// The properties and indexers that get setup extensions, each with every accessor its slots
+    /// contribute (see <see cref="MockMemberModel.IsSharedSlotAlias"/>). Used for emission and by
+    /// <see cref="MockSurfaceFingerprint"/>, which has to describe exactly the ids that the extensions
+    /// contain.
+    /// <para>
+    /// An indexer implemented explicitly with ids of its own keeps its setups, because Item(...) and
+    /// SetItem(...) overloads differ by parameters. Only Item(...) is left out where an earlier indexer
+    /// with another return type has the same parameters (CS0111). SetItem(...) differs by value type.
+    /// </para>
     /// </summary>
-    internal static bool IsEmittedOnMemberSurface(MockMemberModel property)
-        => property.IsIndexer
-            ? property.IsSignatureAccessibleFromAssembly
-                && !property.IsSharedSlotAlias
-                && !property.IsStaticAbstract
-                && !property.IsRefStructReturn
-                && !property.IsReturnTypeStaticAbstractInterface
-            : property.IsSignatureAccessibleFromAssembly
-                && property.IsConfigurableSurfaceProperty
-                && (property.ExplicitInterfaceName is null || property.IsStaticAbstract);
+    internal static IEnumerable<MockMemberModel> SurfaceProperties(MockTypeModel model)
+    {
+        var itemParams = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in model.Properties)
+        {
+            if (!property.IsSignatureAccessibleFromAssembly || property.IsSharedSlotAlias) continue;
+
+            var surface = property.WithAccessorsOfAliases(model.Properties);
+            if (property.IsIndexer)
+            {
+                if (property.IsStaticAbstract || property.IsRefStructReturn || property.IsReturnTypeStaticAbstractInterface) continue;
+                if (surface.HasGetter && !itemParams.Add(property.IndexerSurfacePrefix + property.IndexerParamsKey)) surface = surface with { HasGetter = false };
+                if (!surface.HasGetter && !surface.HasSetter) continue;
+            }
+            else if (!surface.IsConfigurableSurfaceProperty || (property.ExplicitInterfaceName is not null && !property.IsStaticAbstract))
+            {
+                continue;
+            }
+
+            yield return surface;
+        }
+    }
 
     /// <summary>Surface-emission filter for events, shared with <see cref="MockSurfaceFingerprint"/>.</summary>
     internal static bool IsEmittedOnMemberSurface(MockEventModel evt)
@@ -308,9 +308,11 @@ internal static class MockMembersBuilder
         writer.AppendLine();
         using (writer.OptionalNamespaceBlock(mockNamespace))
         {
+            // Slots that share an id share its delegates, except where they name the parameter differently.
+            var declared = new HashSet<string>(StringComparer.Ordinal);
             foreach (var method in methodsNeedingDelegates)
             {
-                EmitNonSpanRefStructSetterDelegates(writer, model, method);
+                EmitNonSpanRefStructSetterDelegates(writer, model, method, declared);
             }
         }
     }
@@ -398,7 +400,7 @@ internal static class MockMembersBuilder
     /// through <c>OutRefContext</c>'s <c>object?</c> dictionary — the delegate is the reference
     /// type that gets boxed; the ref struct itself never is.
     /// </summary>
-    private static void EmitNonSpanRefStructSetterDelegates(CodeWriter writer, MockTypeModel model, MockMemberModel method)
+    private static void EmitNonSpanRefStructSetterDelegates(CodeWriter writer, MockTypeModel model, MockMemberModel method, HashSet<string> declared)
     {
         if (!MockImplBuilder.SupportsClosedRefStructSetter(model, method)) return;
 
@@ -410,6 +412,7 @@ internal static class MockMembersBuilder
 
             safeName ??= MockImplBuilder.GetOutRefSetterDelegateOwnerName(model);
             var name = MockImplBuilder.GetOutRefSetterDelegateName(safeName, method, param);
+            if (!declared.Add(name)) continue;
             writer.AppendLine($"{model.Visibility} delegate void {name}({param.Direction.RefKeyword()} {param.FullyQualifiedType} value);");
         }
     }
@@ -1769,7 +1772,7 @@ internal static class MockMembersBuilder
         {
             writer.AppendLineIfNotEmpty(indexer.ObsoleteAttribute);
             var getterParams = string.IsNullOrEmpty(argParams) ? extensionParam : $"{extensionParam}, {argParams}";
-            using (writer.Block($"public static global::TUnit.Mocks.MockMethodCall<{indexer.ReturnType}> Item{typeParams}({getterParams}){constraints}"))
+            using (writer.Block($"public static global::TUnit.Mocks.MockMethodCall<{indexer.ReturnType}> {indexer.IndexerSurfacePrefix}Item{typeParams}({getterParams}){constraints}"))
             {
                 writer.AppendLine($"var {GetSetupIdentifier(model, "matchers")} = {matcherList};");
                 var engineExpr = EmitEngineLookup(writer, model);
@@ -1787,7 +1790,7 @@ internal static class MockMembersBuilder
             var setterMatcherList = indexer.Parameters.Length == 0
                 ? "new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { value.Matcher }"
                 : $"new global::TUnit.Mocks.Arguments.IArgumentMatcher[] {{ {string.Join(", ", indexer.Parameters.Select(p => $"{p.Name}.Matcher"))}, value.Matcher }}";
-            using (writer.Block($"public static global::TUnit.Mocks.VoidMockMethodCall SetItem{typeParams}({setterParams}){constraints}"))
+            using (writer.Block($"public static global::TUnit.Mocks.VoidMockMethodCall {indexer.IndexerSurfacePrefix}SetItem{typeParams}({setterParams}){constraints}"))
             {
                 writer.AppendLine($"var {GetSetupIdentifier(model, "matchers")} = {setterMatcherList};");
                 var engineExpr = EmitEngineLookup(writer, model);

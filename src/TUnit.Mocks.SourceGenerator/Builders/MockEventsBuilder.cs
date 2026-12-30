@@ -48,8 +48,11 @@ internal static class MockEventsBuilder
                 using (writer.Block($"extension{typeParams}({eventsTypeName} events){constraints}"))
                 {
                     bool first = true;
+                    var names = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var evt in model.Events)
                     {
+                        // Several static abstract slots can declare the same event.
+                        if (!names.Add(evt.Name)) continue;
                         if (!first) writer.AppendLine();
                         first = false;
 
