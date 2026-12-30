@@ -49,6 +49,48 @@ public class ImpactGeneratorTests
         }
     }
 
+    // Writes Config, which has a base only while no class named Plain exists.
+    private sealed class WithBase : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var plain = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "Plain" },
+                (_, _) => true).Collect();
+            var item = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "Item" },
+                (_, _) => true).Collect();
+            context.RegisterSourceOutput(plain.Combine(item), (output, found) =>
+            {
+                if (found.Right.Length > 0)
+                {
+                    output.AddSource("Config.g.cs", "public partial class Config" + (found.Left.Length > 0 ? "" : " : System.Attribute") + " { }");
+                }
+            });
+        }
+    }
+
+    // Writes a file with an alias for each class whose name ends in Host. A class named Switched makes the alias stand for another type.
+    private sealed class WithAlias : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var names = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax,
+                (syntax, _) => ((Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax)syntax.Node).Identifier.ValueText).Collect();
+            context.RegisterSourceOutput(names, (output, found) =>
+            {
+                var alias = "using Parent = System." + (found.Contains("Switched") ? "Exception" : "Attribute") + "; ";
+                foreach (var name in found.Where(name => name.EndsWith("Host", StringComparison.Ordinal)))
+                {
+                    output.AddSource(name + ".g.cs", name switch
+                    {
+                        "GlobalHost" => "global " + alias,
+                        "BaseHost" => alias + "public partial class BaseHost : Parent { }",
+                        _ => alias + "public partial class " + name + " { }"
+                    });
+                }
+            });
+        }
+    }
+
     // Writes the version of the assembly, which a class named Released raises.
     private sealed class Versioned : IIncrementalGenerator
     {
@@ -108,13 +150,16 @@ public class ImpactGeneratorTests
     private static async Task<string[]> Changed(string before, string after) => (await Compare(before, after)).Changed;
 
     /// <param name="candidates">Whether to ask about the current output, or only look for output that the merge base alone has.</param>
-    private static async Task<(string[] Changed, SourceImpact Source)> Compare(string before, string after, bool candidates = true)
+    /// <param name="importsFirst">Whether to resolve the changed imports before the output or after it, or null to leave them out.</param>
+    /// <param name="mergeBase">Whether there is a merge base to compare with.</param>
+    private static async Task<(string[] Changed, SourceImpact Source)> Compare(string before, string after, bool candidates = true, bool? importsFirst = null,
+        bool mergeBase = true)
     {
         using var workspace = new AdhocWorkspace();
         var path = Path.GetFullPath("Generated/Code.cs");
         var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
             compilationOptions: new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
-            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new Constant(), new PerClass(), new WhileItem(), new Versioned(), new Lines())]));
+            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new Constant(), new PerClass(), new WhileItem(), new WithBase(), new WithAlias(), new Versioned(), new Lines())]));
         var document = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Code.cs",
             loader: TextLoader.From(TextAndVersion.Create(SourceText.From(after), VersionStamp.Default)), filePath: path));
         var current = document.Project;
@@ -124,10 +169,27 @@ public class ImpactGeneratorTests
             generated.Add((await file.GetSyntaxTreeAsync())!.FilePath);
         }
 
-        var old = WorkspaceAnalysis.Before(current.Solution, new Dictionary<string, string?> { ["Generated/Code.cs"] = before }, []);
+        var old = mergeBase ? WorkspaceAnalysis.Before(current.Solution, new Dictionary<string, string?> { ["Generated/Code.cs"] = before }, []) : null;
         var source = new SourceImpact();
+        if (importsFirst != null)
+        {
+            source.Read("Generated/Code.cs", before, after, true);
+        }
+
+        if (importsFirst == true)
+        {
+            await ResolveImports();
+        }
+
         var changed = await WorkspaceAnalysis.ChangedGeneratedAsync(source, current, old, candidates ? generated : new HashSet<string>(), default);
+        if (importsFirst == false)
+        {
+            await ResolveImports();
+        }
+
         return (changed.Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).ToArray(), source);
+
+        async Task ResolveImports() => source.ResolveImports("Generated/Code.cs", (await current.GetDocument(document.Id)!.GetSemanticModelAsync())!);
     }
 
     [Test]
@@ -161,6 +223,49 @@ public class ImpactGeneratorTests
         // The output differs from the merge base, so selection works at the level of types, not of the members that changed.
         await Assert.That(source.Precise).IsFalse();
         await Assert.That(source.CanNarrow).IsTrue();
+    }
+
+    [Test]
+    [Arguments("the output keeps its bases", Code, 0)]
+    [Arguments("a generated type loses its base", Code + " public class Plain { }", 1)]
+    [Arguments("a generated type with a base is gone", "public class Report { public string Title() => \"a\"; }", 1)]
+    public async Task Generated_Output_That_Loses_A_Base_Keeps_The_Unknown_Base_Of_A_New_Type(string scenario, string after, int expected)
+    {
+        // The output of another project can come after the imports of the file.
+        foreach (var importsFirst in new[] { false, true })
+        {
+            var (_, source) = await Compare(Code, "using System; public abstract class New : ICloneable { public abstract object Clone(); } " + after, importsFirst: importsFirst);
+            await Assert.That(source.RemovedBases.Count()).IsEqualTo(expected).Because($"{scenario}, imports first: {importsFirst}");
+        }
+    }
+
+    [Test]
+    [Arguments("the alias of a base", "public partial class BaseHost { }", "public class Switched { }", 1)]
+    [Arguments("a global alias", "public class GlobalHost { }", "public class Switched { }", 1)]
+    [Arguments("the alias of a file without bases", "public partial class PlainHost { }", "public class Switched { }", 0)]
+    [Arguments("a new file with an alias", "", "public partial class PlainHost { }", 0)]
+    [Arguments("the same aliases", "public partial class BaseHost { } public class GlobalHost { }", "", 0)]
+    public async Task A_Changed_Alias_In_Generated_Output_Can_Change_A_Base(string scenario, string before, string added, int expected)
+    {
+        foreach (var importsFirst in new[] { false, true })
+        {
+            var (_, source) = await Compare(before, "using System; public abstract class New : ICloneable { public abstract object Clone(); } " + before + " " + added,
+                importsFirst: importsFirst);
+            await Assert.That(source.RemovedBases.Count()).IsEqualTo(expected).Because($"{scenario}, imports first: {importsFirst}");
+        }
+    }
+
+    [Test]
+    [Arguments(true, 0)]
+    [Arguments(false, 1)]
+    public async Task Without_Current_Output_Only_A_Merge_Base_Shows_That_No_Base_Is_Gone(bool mergeBase, int expected)
+    {
+        foreach (var importsFirst in new[] { false, true })
+        {
+            var (_, source) = await Compare(Code, "using System; public abstract class New : ICloneable { public abstract object Clone(); } " + Code,
+                candidates: false, importsFirst: importsFirst, mergeBase: mergeBase);
+            await Assert.That(source.RemovedBases.Count()).IsEqualTo(expected).Because($"imports first: {importsFirst}");
+        }
     }
 
     private sealed class WhileInitializer : IIncrementalGenerator
