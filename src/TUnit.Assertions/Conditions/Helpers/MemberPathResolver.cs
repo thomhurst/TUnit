@@ -38,8 +38,24 @@ internal static class MemberPathResolver
         // already read, so it does not change which member was read.
         var body = UnwrapResultConversion(selector.Body);
 
-        while (body is MemberExpression memberExpression)
+        while (true)
         {
+            // x => x.Numbers.Length on an array compiles to an ArrayLength node, not a member
+            // read of Array.Length. The comparison reads a member named "Length" when the other
+            // side is not an array - the same way it reads a list's Count - so the hop is the
+            // path the string overload spells, and arrays are collections, which are accepted.
+            if (body is UnaryExpression { NodeType: ExpressionType.ArrayLength } arrayLength)
+            {
+                parts.Insert(0, "Length");
+                body = UnwrapChainConversion(arrayLength.Operand);
+                continue;
+            }
+
+            if (body is not MemberExpression memberExpression)
+            {
+                break;
+            }
+
             if (IsNullableMember(memberExpression.Member))
             {
                 // The comparison never sees Nullable<T> itself: a boxed one arrives as a plain T,
@@ -137,11 +153,26 @@ internal static class MemberPathResolver
 
         if (!isInterfaceMember)
         {
-            return comparedMember is not null && IsSameMember(comparedMember, member)
-                ? null
-                : $"{prefix} as declared by '{member.DeclaringType?.Name}', but '{type.Name}' hides that member and " +
-                  "equivalency comparison only reads the most derived one. Select the member without the cast to " +
-                  "ignore that one.";
+            if (comparedMember is null || !IsSameMember(comparedMember, member))
+            {
+                return $"{prefix} as declared by '{member.DeclaringType?.Name}', but '{type.Name}' hides that member and " +
+                       "equivalency comparison only reads the most derived one. Select the member without the cast to " +
+                       "ignore that one.";
+            }
+
+            // Partial equivalency resolves a name property-first (ReflectionHelper.GetMemberInfo),
+            // so for a field that hides an inherited property it reads the property, while the
+            // full walk reads the field. The path is only a name: the exclusion would also
+            // suppress a difference in the property the selector never read.
+            if (ReadsAnInheritedPropertyInstead(type, member))
+            {
+                return $"{prefix}, a field, but '{type.Name}' also inherits a property of that name, and part of " +
+                       "the comparison reads that property for the name. The path is only a name, so the exclusion " +
+                       "would also suppress the property the selector never read. Rename one of the two, or pass " +
+                       "the path to IgnoringMember(string) to exclude the name knowingly.";
+            }
+
+            return null;
         }
 
         // A type that does not implement the interface itself leaves it to a derived type.
@@ -231,6 +262,32 @@ internal static class MemberPathResolver
         }
 
         return compared;
+    }
+
+    /// <summary>
+    /// Whether the by-name lookup that partial equivalency uses resolves the selected member's name
+    /// to a different declaration than the selected one.
+    /// </summary>
+    [RequiresUnreferencedCode("Reads the members of the type the member is read from.")]
+    private static bool ReadsAnInheritedPropertyInstead(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicFields)]
+        Type type,
+        MemberInfo selected)
+    {
+        MemberInfo? byName;
+
+        try
+        {
+            byName = ReflectionHelper.GetMemberInfo(type, selected.Name);
+        }
+        catch (AmbiguousMatchException)
+        {
+            // That lookup cannot resolve the name at all: a comparison that needs it throws
+            // before any exclusion applies, so there is nothing the path could suppress here.
+            return false;
+        }
+
+        return byName is not null && !IsSameMember(byName, selected);
     }
 
     /// <summary>

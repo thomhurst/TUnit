@@ -1071,4 +1071,68 @@ public class IgnoringMemberExpressionEquivalentTests
     {
         public override string? Name { get; set; }
     }
+    private class PropertyIdBase
+    {
+        public string? Id { get; set; }
+    }
+
+    private sealed class FieldHidingEntity : PropertyIdBase
+    {
+        public new string? Id;
+    }
+
+    private sealed class NumberHolder
+    {
+        public int[] Numbers { get; set; } = [];
+    }
+
+    /// <summary>
+    /// x => x.Numbers.Length on an array compiles to an ArrayLength node, not a member read, so
+    /// the resolver used to reject it while the string overload accepted the same path. The
+    /// comparison reads a member named "Length" when the expected side is not an array, exactly
+    /// as it reads a list's Count.
+    /// </summary>
+    [Test]
+    public async Task Array_Length_Selector_Resolves_Like_The_String_Overload()
+    {
+        var actual = new NumberHolder { Numbers = [1, 2] };
+        var expected = new { Numbers = new { Length = 5 } };
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .WithPartialEquivalency())
+            .Throws<TUnitAssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Numbers.Length");
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithPartialEquivalency()
+            .IgnoringMember(x => x.Numbers.Length);
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithPartialEquivalency()
+            .IgnoringMember("Numbers.Length");
+    }
+
+    /// <summary>
+    /// A field that hides an inherited property shares its path name with a member the selector
+    /// never read: partial equivalency resolves the name property-first, so excluding the name
+    /// would also suppress a difference in the inherited property.
+    /// </summary>
+    [Test]
+    public async Task Field_That_Hides_An_Inherited_Property_Is_Rejected()
+    {
+        var actual = new FieldHidingEntity { Id = "a" };
+        var expected = new FieldHidingEntity { Id = "b" };
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => x.Id))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("also inherits a property of that name");
+        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
+    }
 }
