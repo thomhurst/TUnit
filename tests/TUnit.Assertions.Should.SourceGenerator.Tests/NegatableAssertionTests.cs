@@ -210,6 +210,86 @@ public class NegatableAssertionTests
         await Assert.That(() => Invoke(library, consumer, "Negative", "abc")).ThrowsException();
     }
 
+    /// <summary>
+    /// A hand-written method may leave out optional constructor parameters. When another constructor can be
+    /// called with the same arguments, the emitted call would be CS0121, so the pair gets no counterpart.
+    /// Compiling is part of the check. The rival may be one the generator would never choose itself: it
+    /// fills in no booleans, and an <c>internal</c> constructor is still visible to code generated next to it.
+    /// </summary>
+    [Test]
+    [Arguments("public", "System.Collections.IEqualityComparer? comparer = null")]
+    [Arguments("public", "bool ignoreCase = false")]
+    [Arguments("internal", "System.Collections.IEqualityComparer? comparer = null")]
+    public async Task Pair_that_leaves_the_constructor_ambiguous_is_skipped(string accessibility, string rivalParameter)
+    {
+        var output = GenerateForHandWrittenPair($$"""
+            {{ComparisonConstructor}}
+
+            {{accessibility}} MentionsAssertion(AssertionContext<string> context, string expected, {{rivalParameter}}, bool negated = false) : base(context)
+            {
+                _expected = expected;
+                _negated = negated;
+            }
+            """);
+
+        await Assert.That(output).DoesNotContain("(innerContext, expected, negated:");
+
+        // The overloads that name the comparison leave no doubt and keep their counterparts.
+        await Assert.That(output).Contains("(innerContext, expected, comparison, negated: false)");
+        await Assert.That(output).Contains("(innerContext, expected, comparison, negated: true)");
+    }
+
+    /// <summary>
+    /// One candidate, or one that needs no default besides the others that do, is what C# picks too.
+    /// </summary>
+    [Test]
+    [Arguments("")]
+    [Arguments("""
+        public MentionsAssertion(AssertionContext<string> context, string expected, bool negated) : this(context, expected, System.StringComparison.Ordinal, negated)
+        {
+        }
+        """)]
+    [Arguments("""
+        public MentionsAssertion(AssertionContext<string> context, string expected, int start, bool negated = false) : this(context, expected, System.StringComparison.Ordinal, negated)
+        {
+        }
+        """)]
+    public async Task Pair_that_omits_an_optional_parameter_unambiguously_is_generated(string otherConstructor)
+    {
+        var output = GenerateForHandWrittenPair($"{ComparisonConstructor}\n{otherConstructor}");
+
+        await Assert.That(output).Contains("(innerContext, expected, negated: false)");
+        await Assert.That(output).Contains("(innerContext, expected, negated: true)");
+    }
+
+    private const string ComparisonConstructor = """
+        public MentionsAssertion(AssertionContext<string> context, string expected, System.StringComparison comparison = System.StringComparison.Ordinal, bool negated = false) : base(context)
+        {
+            _expected = expected;
+            _comparison = comparison;
+            _negated = negated;
+        }
+        """;
+
+    private static string GenerateForHandWrittenPair(string constructors)
+        => Compile("Lib", Mentions(constructors) + """
+
+            public static class MentionsAssertionExtensions
+            {
+                public static MentionsAssertion Mentions(this IAssertionSource<string> source, string expected)
+                    => new(source.Context, expected, System.StringComparison.Ordinal, negated: false);
+
+                public static MentionsAssertion DoesNotMention(this IAssertionSource<string> source, string expected)
+                    => new(source.Context, expected, System.StringComparison.Ordinal, negated: true);
+
+                public static MentionsAssertion Mentions(this IAssertionSource<string> source, string expected, System.StringComparison comparison)
+                    => new(source.Context, expected, comparison, negated: false);
+
+                public static MentionsAssertion DoesNotMention(this IAssertionSource<string> source, string expected, System.StringComparison comparison)
+                    => new(source.Context, expected, comparison, negated: true);
+            }
+            """, [], new ShouldExtensionGenerator()).Generated.Single(x => x.Contains("ShouldMentionsAssertionExtensions"));
+
     private static string Mentions(string constructors, string attributes = "") => $$"""
         using System.Threading.Tasks;
         using TUnit.Assertions.Attributes;

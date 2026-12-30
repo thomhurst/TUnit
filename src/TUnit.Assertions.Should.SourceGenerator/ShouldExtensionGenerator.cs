@@ -1060,7 +1060,8 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         var matchedCtor = TryFindMatchingConstructor(
             returnType, assertionTypeArg, ctx.AssertionContext, ctorCandidates,
             suppliesNegation: suppliedSense is not null, forwardsNegation: forwardsNegation);
-        if (matchedCtor is null)
+        if (matchedCtor is null
+            || (suppliedSense is not null && IsNegatedCallAmbiguous(returnType, matchedCtor, ctorCandidates, ctx.Compilation)))
         {
             return;
         }
@@ -1230,6 +1231,71 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
             if (allMatch) return ctor;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Whether C# cannot choose a constructor for <c>new T(context, arguments, negated: ...)</c>, which
+    /// would make the emitted code CS0121. A constructor that needs no default wins; among those that
+    /// do, equal argument types leave a tie. This asks what the compiler can call, not what
+    /// <see cref="TryFindMatchingConstructor"/> would choose, so a constructor that omits a boolean or
+    /// is only visible inside its own assembly counts as well.
+    /// </summary>
+    private static bool IsNegatedCallAmbiguous(
+        INamedTypeSymbol returnType,
+        IMethodSymbol matchedCtor,
+        List<IParameterSymbol> ctorCandidates,
+        Compilation compilation)
+    {
+        var suppliedParameterCount = ctorCandidates.Count + 1;
+        var callable = 0;
+        foreach (var ctor in returnType.InstanceConstructors)
+        {
+            if (!IsCallable(ctor))
+            {
+                continue;
+            }
+
+            if (ctor.Parameters.Length == suppliedParameterCount + 1)
+            {
+                return false;
+            }
+
+            callable++;
+        }
+
+        return callable > 1;
+
+        bool IsCallable(IMethodSymbol ctor)
+        {
+            if (ctor.Parameters.Length <= suppliedParameterCount
+                || !compilation.IsSymbolAccessibleWithin(ctor, compilation.Assembly))
+            {
+                return false;
+            }
+
+            for (var i = 0; i < suppliedParameterCount; i++)
+            {
+                if (!SymbolEqualityComparer.Default.Equals(ctor.Parameters[i].Type, matchedCtor.Parameters[i].Type))
+                {
+                    return false;
+                }
+            }
+
+            var acceptsNegation = false;
+            for (var i = suppliedParameterCount; i < ctor.Parameters.Length; i++)
+            {
+                if (NegationConvention.IsNegationParameter(ctor.Parameters[i]))
+                {
+                    acceptsNegation = true;
+                }
+                else if (!ctor.Parameters[i].IsOptional)
+                {
+                    return false;
+                }
+            }
+
+            return acceptsNegation;
+        }
     }
 
     private static bool CanOmitConstructorParameter(IParameterSymbol parameter)
