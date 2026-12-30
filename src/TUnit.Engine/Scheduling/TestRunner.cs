@@ -18,6 +18,8 @@ namespace TUnit.Engine.Scheduling;
 /// </summary>
 public sealed class TestRunner
 {
+    internal const string FailFastSkipReason = "Test was not run because --fail-fast stopped the test run after a failure";
+
     private readonly ITestCoordinator _testCoordinator;
     private readonly bool _isFailFastEnabled;
     private readonly CancellationTokenSource _failFastCancellationSource;

@@ -23,4 +23,37 @@ public class SharedWorkSlotTests(TestMode testMode) : InvokableTestBase(testMode
             ],
             new RunOptions().WithArgument("--maximum-parallel-tests").WithArgument("4"));
     }
+
+    /// <summary>
+    /// Fail-fast stops tests that wait for a shared fixture without a slot. They never started, so
+    /// they are skipped and run no After(Test) hooks. Only the tests that hold one of the four
+    /// slots when the run is cancelled can be reported as failed, and those do run their hooks.
+    /// </summary>
+    [Test]
+    public async Task FailFast_SkipsTestsThatWaitForSharedWork_WithoutTheirHooks()
+    {
+        var hookCountPath = Path.Combine(Path.GetTempPath(), $"tunit-shared-work-after-hooks-{Guid.NewGuid():N}.txt");
+
+        try
+        {
+            await RunTestsWithFilter(
+                "/*/TUnit.TestProject.SharedWorkSlotsFailFast/*/*",
+                [
+                    result => result.ResultSummary.Outcome.ShouldBe("Failed"),
+                    result => result.Results.Length.ShouldBe(41),
+                    result => result.Results.Count(x => x.Outcome == "NotExecuted").ShouldBeGreaterThanOrEqualTo(36),
+                    result => int.Parse(File.ReadAllText(hookCountPath), System.Globalization.CultureInfo.InvariantCulture)
+                        .ShouldBe(40 - result.Results.Count(x => x.Outcome == "NotExecuted")),
+                ],
+                new RunOptions()
+                    .WithArgument("--fail-fast")
+                    .WithArgument("--maximum-parallel-tests")
+                    .WithArgument("4")
+                    .WithEnvironmentVariable("TUNIT_SHARED_WORK_AFTER_HOOKS_PATH", hookCountPath));
+        }
+        finally
+        {
+            File.Delete(hookCountPath);
+        }
+    }
 }

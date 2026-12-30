@@ -390,8 +390,8 @@ internal sealed class MaxParallelismLimiter
     /// without a slot is not bounded by the budget.
     /// </summary>
     /// <exception cref="ParallelSlotWaitCanceledException">
-    /// The run was cancelled before the test had a slot again. A failure of the work itself is
-    /// thrown instead when there is one.
+    /// The run was cancelled before the test had a slot again. Also when the work itself failed:
+    /// the test never started, and the tests that ran report that failure.
     /// </exception>
     public ValueTask AwaitSharedWorkAsync(Task work, AbstractExecutableTest? test)
     {
@@ -426,10 +426,7 @@ internal sealed class MaxParallelismLimiter
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            if (!work.IsFaulted)
-            {
-                throw new ParallelSlotWaitCanceledException(cancellationToken);
-            }
+            throw new ParallelSlotWaitCanceledException(cancellationToken);
         }
         finally
         {

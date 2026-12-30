@@ -194,6 +194,7 @@ internal class TestExecutor
 
         Exception? capturedException = null;
         Exception? hookException = null;
+        var cancelledWithoutSlot = false;
 
         try
         {
@@ -432,6 +433,13 @@ internal class TestExecutor
                 ? TestState.Cancelled
                 : TestState.Passed);
         }
+        catch (ParallelSlotWaitCanceledException)
+        {
+            // Thrown before the Before(Test) hooks. TestCoordinator reports the test as one that
+            // never started.
+            cancelledWithoutSlot = true;
+            throw;
+        }
         catch (Exception ex) when (executableTest.Context.IsFixtureInitializationCancelled)
         {
             if (ex is not OperationCanceledException) System.Diagnostics.Trace.TraceError("Cancelled fixture initializer failed: {0}", ex);
@@ -449,10 +457,6 @@ internal class TestExecutor
         {
             executableTest.SetResult(TestState.Cancelled);
         }
-        catch (ParallelSlotWaitCanceledException)
-        {
-            executableTest.SetResult(TestState.Cancelled);
-        }
         catch (Exception ex)
         {
             executableTest.SetResult(TestState.Failed, ex);
@@ -463,10 +467,16 @@ internal class TestExecutor
             // After hooks must use CancellationToken.None to ensure cleanup runs even when cancelled
             // This matches the pattern used for After Class/Assembly hooks in TestCoordinator
 
-            // Early stage test end receivers run before instance-level hooks
-            var earlyStageExceptions = await _eventReceiverOrchestrator.InvokeTestEndEventReceiversAsync(executableTest.Context, CancellationToken.None, EventReceiverStage.Early).ConfigureAwait(false);
+            // A test cancelled while it waited without a slot has had no Before(Test) hooks, so it
+            // gets no teardown either. Hundreds of them can wake together, and without slots
+            // nothing would bound how many of their hooks and receivers run at once.
 
-            var hookExceptions = hasTestHooks
+            // Early stage test end receivers run before instance-level hooks
+            IReadOnlyList<Exception> earlyStageExceptions = cancelledWithoutSlot
+                ? []
+                : await _eventReceiverOrchestrator.InvokeTestEndEventReceiversAsync(executableTest.Context, CancellationToken.None, EventReceiverStage.Early).ConfigureAwait(false);
+
+            var hookExceptions = hasTestHooks && !cancelledWithoutSlot
                 ? await _hookExecutor.ExecuteAfterTestHooksAsync(executableTest, CancellationToken.None).ConfigureAwait(false)
                 : [];
 
@@ -486,7 +496,9 @@ internal class TestExecutor
             }
 
             // Late stage test end receivers run after instance-level hooks (default behavior)
-            var lateStageExceptions = await _eventReceiverOrchestrator.InvokeTestEndEventReceiversAsync(executableTest.Context, CancellationToken.None, EventReceiverStage.Late).ConfigureAwait(false);
+            IReadOnlyList<Exception> lateStageExceptions = cancelledWithoutSlot
+                ? []
+                : await _eventReceiverOrchestrator.InvokeTestEndEventReceiversAsync(executableTest.Context, CancellationToken.None, EventReceiverStage.Late).ConfigureAwait(false);
 
             // Combine all exceptions from event receivers - defer allocation until needed
             IReadOnlyList<Exception> eventReceiverExceptions;

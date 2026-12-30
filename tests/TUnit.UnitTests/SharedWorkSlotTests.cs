@@ -120,27 +120,35 @@ public class SharedWorkSlotTests
     [Arguments(SharedWork.Fixture)]
     [Arguments(SharedWork.ConstructorArgument)]
     [Arguments(SharedWork.BeforeClassHook)]
-    public async Task FailedSharedWork_ReachesTheWaiter_AndLeaksNoSlot(SharedWork work)
+    public async Task FailedSharedWork_ReachesEveryWaiter_AndLeaksNoSlot(SharedWork work)
     {
         var limiter = new MaxParallelismLimiter(() => 1);
         await using var engine = new EngineSlice(limiter, work);
         var starting = engine.StartWithoutSlot(engine.CreateSharingTest("starter"));
-        var waiter = engine.CreateSharingTest("waiter");
-        var waiting = await engine.StartInSlotAsync(waiter);
-        await Assert.That(waiter.HoldsParallelSlot).IsFalse();
+        var waiting = new List<Task>();
+        for (var i = 0; i < 4; i++)
+        {
+            var waiter = engine.CreateSharingTest($"waiter-{i}");
+            waiting.Add(await engine.StartInSlotAsync(waiter));
+            await Assert.That(waiter.HoldsParallelSlot).IsFalse();
+        }
 
         engine.Gate.SetException(new InvalidOperationException("container did not start"));
 
         var starterFailure = await CatchAsync(starting);
-        var waiterFailure = await CatchAsync(waiting);
-        await Assert.That(waiterFailure).IsSameReferenceAs(starterFailure);
-        await Assert.That(waiterFailure!.GetBaseException().Message).IsEqualTo("container did not start");
+        await Assert.That(starterFailure!.GetBaseException().Message).IsEqualTo("container did not start");
+        foreach (var execution in waiting)
+        {
+            await Assert.That(await CatchAsync(execution)).IsSameReferenceAs(starterFailure);
+        }
+
         await Assert.That(limiter.AvailableSlots).IsEqualTo(1);
         await Assert.That(limiter.DependencyWaits).IsEqualTo(0);
     }
 
-    // The failure is what the test reports, whether or not the run was cancelled while the
-    // waiter queued for a slot.
+    // A test that is cancelled without a slot never started, so it reports like the tests the run
+    // never got to, also when the shared work failed. The tests that ran report that failure:
+    // FailedSharedWork_ReachesEveryWaiter covers those.
     [Test]
     [Arguments(SharedWork.Fixture, true)]
     [Arguments(SharedWork.Fixture, false)]
@@ -178,16 +186,8 @@ public class SharedWorkSlotTests
         cancellation.Cancel();
         var failure = await CatchAsync(waiting);
 
-        if (workFails)
-        {
-            await Assert.That(failure).IsNotNull();
-            await Assert.That(failure).IsSameReferenceAs(starterFailure);
-        }
-        else
-        {
-            await Assert.That(starterFailure).IsNull();
-            await Assert.That(failure).IsTypeOf<ParallelSlotWaitCanceledException>();
-        }
+        await Assert.That(starterFailure is not null).IsEqualTo(workFails);
+        await Assert.That(failure).IsTypeOf<ParallelSlotWaitCanceledException>();
 
         await Assert.That(engine.BodyRan(waiter).IsCompleted).IsFalse();
         await Assert.That(waiter.HoldsParallelSlot).IsFalse();

@@ -232,6 +232,8 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
 
         var testInitializer = new TestInitializer(EventReceiverOrchestrator, ObjectLifecycleService);
 
+        FailFastCancellationSource = Register(new CancellationTokenSource());
+
         // Create the new TestCoordinator that orchestrates the granular services
         var testCoordinator = Register<ITestCoordinator>(
             new TestCoordinator(
@@ -242,13 +244,13 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
                 testInitializer,
                 objectTracker,
                 Logger,
-                EventReceiverOrchestrator));
+                EventReceiverOrchestrator,
+                FailFastCancellationSource.Token));
 
         // Create the HookOrchestratingTestExecutorAdapter
         // Note: We'll need to update this to handle dynamic dependencies properly
         var sessionUid = context.Request.Session.SessionUid;
         var isFailFastEnabled = CommandLineOptions.TryGetOptionArgumentList(FailFastCommandProvider.FailFast, out _);
-        FailFastCancellationSource = Register(new CancellationTokenSource());
 #if NET
         DiscoveryService.Impact.FailFast = FailFastCancellationSource.Token;
 #endif
