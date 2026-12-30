@@ -92,13 +92,19 @@ internal sealed class ElasticLane
     {
         get
         {
-            var wanted = Math.Min(_limiter.CurrentLimit, _limiterLock?.CurrentLimit ?? _mostWorkers);
+            var ownCap = _limiterLock?.CurrentLimit;
+            var wanted = Math.Min(_limiter.CurrentLimit, ownCap ?? _mostWorkers);
 
             // A worker whose test waits for another test has given its slot back. One more
             // worker for each, so that slot is used while the lane has tests queued. They
             // retire again as the waits end. Counted for the whole session, so a lane can
             // have a worker more than it can use for a moment: it waits for a slot.
-            return Math.Max(1, wanted + _limiter.DependencyWaits);
+            var withWaiters = wanted + _limiter.DependencyWaits;
+
+            // Never more than the lane's own [ParallelLimiter] admits. Hundreds of tests of other
+            // lanes can be waiting for a shared fixture, and each worker beyond this limit would
+            // take a slot, find the limiter full and give the slot back.
+            return Math.Max(1, ownCap is { } cap ? Math.Min(withWaiters, cap) : withWaiters);
         }
     }
 

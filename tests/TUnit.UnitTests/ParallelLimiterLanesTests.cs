@@ -849,6 +849,33 @@ public class ParallelLimiterLanesTests
         }
     }
 
+    [Test]
+    public async Task RunAsync_WaitsOfOtherTests_AddNoWorkersBeyondTheLanesOwnLimit()
+    {
+        var limiter = new MaxParallelismLimiter(() => 8);
+        var running = 0;
+        var mostRunning = 0;
+
+        // Tests of another lane that wait for a shared fixture.
+        for (var i = 0; i < 50; i++)
+        {
+            limiter.BeginDependencyWait();
+        }
+
+        // The callback does not enter the limiter, so the tests that run at once are the
+        // workers of the lane that hold a slot.
+        var tests = Enumerable.Range(0, 200).Select(i => CreateTest($"limited-{i}", new LimitOfOne())).ToArray();
+        await ParallelLimiterLanes.RunAsync(tests, limiter, async (_, _) =>
+        {
+            InterlockedMax(ref mostRunning, Interlocked.Increment(ref running));
+            await Task.Yield();
+            Interlocked.Decrement(ref running);
+        }, CancellationToken.None, new ParallelLimitLockProvider()).WaitAsync(HangTimeout);
+
+        await Assert.That(mostRunning).IsEqualTo(1);
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(8);
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         int current;
