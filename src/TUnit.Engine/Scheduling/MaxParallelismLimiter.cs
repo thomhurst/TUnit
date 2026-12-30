@@ -321,9 +321,9 @@ internal sealed class MaxParallelismLimiter
     /// <summary>
     /// Waits for a slot. An uncontended wait completes synchronously without allocating.
     /// </summary>
-    public Task WaitAsync(CancellationToken cancellationToken, AbstractExecutableTest? test = null, int backlog = 0)
+    public Task WaitAsync(CancellationToken cancellationToken, AbstractExecutableTest? test = null)
         => Volatile.Read(ref _slotQueue) is { } queue
-            ? queue.WaitAsync(test is null ? default : TestPriority.ForAdmission(test), backlog, cancellationToken)
+            ? queue.WaitAsync(test is null ? default : TestPriority.ForAdmission(test), test?.SlotBacklog ?? 0, cancellationToken)
             : _semaphore.Value.WaitAsync(cancellationToken);
 
     /// <summary>
@@ -359,9 +359,16 @@ internal sealed class MaxParallelismLimiter
     /// <see cref="AbstractExecutableTest.HoldsParallelSlot"/> false, so the worker that owns
     /// the slot does not return one it no longer has.
     /// </summary>
+    /// <remarks>
+    /// Waits in the turn of the test's lane, like a test that starts. Hundreds of tests can
+    /// return at once when a shared fixture is ready. If each of them queued for a slot itself,
+    /// a keyed [NotInParallel] test or a lane with one worker would wait for all of them each
+    /// time it needs a slot. The turn is held only while queued for a slot, and slots are held
+    /// only by tests that run, so waiting for it cannot deadlock.
+    /// </remarks>
     public async ValueTask TakeSlotAgainAsync(AbstractExecutableTest slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
     {
-        var wait = WaitAsync(cancellationToken, slotOwner);
+        var wait = ParallelLimiterLanes.WaitForSlotAsync(this, slotOwner.SlotTurn, cancellationToken, slotOwner);
         using var slotWait = wait.IsCompleted ? null : observeSlotWait?.Invoke();
         var counted = BeginWait(wait);
 

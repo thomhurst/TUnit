@@ -49,6 +49,15 @@ public abstract class AbstractExecutableTest
     // and takes one again afterwards. Only the flow that runs the test reads or writes this.
     internal bool HoldsParallelSlot { get; set; }
 
+    // The turn of the lane whose worker took that slot, or null when the test came from no lane.
+    // The test waits for it again when it takes a slot again, so that tests which return
+    // together do not fill the queue for slots ahead of other lanes and keyed tests.
+    internal SemaphoreSlim? SlotTurn { get; set; }
+
+    // How much keyed [NotInParallel] work is queued behind this test. It ranks the test's waits
+    // for a slot, the first one and each one after it gave the slot back. 0 without keys.
+    internal int SlotBacklog { get; set; }
+
     // The test whose worker took the slot this test runs in: the test itself, or the test that
     // runs it inline as a dependency. Set by TestRunner while the test executes, and null when
     // the slot must be kept throughout or none was taken.

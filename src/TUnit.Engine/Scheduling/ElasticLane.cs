@@ -243,6 +243,7 @@ internal sealed class ElasticLane
                 }
 
                 test.HoldsParallelSlot = true;
+                test.SlotTurn = _turn;
 
                 try
                 {

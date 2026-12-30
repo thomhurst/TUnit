@@ -244,9 +244,9 @@ internal static class ParallelLimiterLanes
 
         if (Split(tests, maxParallelism, lockProvider) is not { } lanes)
         {
-            // The workers number the slots, whether or not the budget is resized, so none of
-            // them queues for long and they need not wait in turn.
-            return ElasticLane.RunAsync(new ParallelLane(tests, maxParallelism), limiter, turn: null, executeTest, cancellationToken);
+            // A turn for a single lane too. Its workers number the slots, but the tests that gave
+            // a slot back come on top of them, and keyed tests queue for the same slots.
+            return ElasticLane.RunAsync(new ParallelLane(tests, maxParallelism), limiter, new SemaphoreSlim(1, 1), executeTest, cancellationToken);
         }
 
         var laneTasks = new Task[lanes.Count];

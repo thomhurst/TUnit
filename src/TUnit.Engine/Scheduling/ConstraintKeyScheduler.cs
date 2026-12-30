@@ -245,8 +245,10 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
                     }
                 }
             }
+            // Kept on the test, which ranks the same when it waits for a slot again.
+            test.SlotBacklog = backlog;
             var observeSlotWait = _maxParallelismLimiter.Report?.SlotWaitObserver(constraintKeys, gate.Waiting);
-            var wait = _maxParallelismLimiter.WaitAsync(cancellationToken, test, backlog);
+            var wait = _maxParallelismLimiter.WaitAsync(cancellationToken, test);
             var slotWait = wait.IsCompleted ? null : observeSlotWait?.Invoke();
             var counted = _maxParallelismLimiter.BeginWait(wait);
 

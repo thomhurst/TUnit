@@ -792,6 +792,63 @@ public class ParallelLimiterLanesTests
         }
     }
 
+    // Tests that gave their slot back return together when the fixture they waited for is ready.
+    [Test]
+    public async Task TakeSlotAgainAsync_OnlyOneTestOfALaneWaitsForASlotAtATime()
+    {
+        var limiter = new MaxParallelismLimiter(() => 1);
+        await limiter.WaitAsync(CancellationToken.None);
+        using var turn = new SemaphoreSlim(1, 1);
+
+        var returning = new Task[5];
+        for (var i = 0; i < returning.Length; i++)
+        {
+            var test = CreateTest($"returning-{i}");
+            test.SlotTurn = turn;
+            returning[i] = limiter.TakeSlotAgainAsync(test, CancellationToken.None, observeSlotWait: null).AsTask();
+        }
+
+        var keyed = limiter.WaitAsync(CancellationToken.None);
+
+        // The keyed test would hang here if all five returning tests were ahead of it.
+        limiter.Release();
+        await returning[0].WaitAsync(HangTimeout);
+        limiter.Release();
+        await keyed.WaitAsync(HangTimeout);
+        await Assert.That(returning.Count(x => x.IsCompleted)).IsEqualTo(1);
+
+        for (var i = 1; i < returning.Length; i++)
+        {
+            limiter.Release();
+            await returning[i].WaitAsync(HangTimeout);
+        }
+    }
+
+    // Without a turn, the test above says nothing about what a run does.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RunAsync_GivesTheTestsOfALaneOneTurn(bool withLimitedLane)
+    {
+        var limiter = new MaxParallelismLimiter(() => 2);
+        var unlimited = Enumerable.Range(0, 4).Select(i => CreateTest($"unlimited-{i}")).ToArray();
+        var limited = withLimitedLane
+            ? Enumerable.Range(0, 4).Select(i => CreateTest($"limited-{i}", new LimitOfOne())).ToArray()
+            : [];
+
+        await ParallelLimiterLanes.RunAsync([.. unlimited, .. limited], limiter, (_, _) => default, CancellationToken.None).WaitAsync(HangTimeout);
+
+        await Assert.That(unlimited[0].SlotTurn).IsNotNull();
+        await Assert.That(unlimited.Select(test => test.SlotTurn).Distinct().Count()).IsEqualTo(1);
+
+        if (withLimitedLane)
+        {
+            await Assert.That(limited[0].SlotTurn).IsNotNull();
+            await Assert.That(limited.Select(test => test.SlotTurn).Distinct().Count()).IsEqualTo(1);
+            await Assert.That(limited[0].SlotTurn).IsNotSameReferenceAs(unlimited[0].SlotTurn);
+        }
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         int current;
