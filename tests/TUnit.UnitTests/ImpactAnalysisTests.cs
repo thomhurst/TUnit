@@ -1372,6 +1372,63 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("only a comment", "", "", false)]
+    [Arguments("a comment and a changed method", "class Other { void Run() { } }", "class Other { void Run() { Run(); } }", true)]
+    [Arguments("a comment and a removed type", "class Other { }", "", true)]
+    [Arguments("a comment and an added type", "", "class Other { }", true)]
+    [Arguments("a comment and a file that cannot be compared", "#if A\nclass Other { }\n#endif", "#if B\nclass Other { }\n#endif", true)]
+    [Arguments("a comment and a changed #nullable directive", "#nullable enable\nclass Other { }", "#nullable disable\nclass Other { }", true)]
+    [Arguments("a comment and an analyzer input", null, null, true)]
+    public async Task Hooks_That_Make_Unresolved_Calls_Only_Count_When_Something_Changed(string scenario, string? before, string? after, bool reaches)
+    {
+        const string app = "namespace Shop { class Pricing { public static int Price() => 1; } }";
+        const string hooked = """
+            namespace Shop
+            {
+                class OrderTests
+                {
+                    [TUnit.Core.Before] public void Start() => Host.Run();
+                    [TUnit.Core.Test] public void Totals() { }
+                }
+            }
+            """;
+        var source = new SourceImpact();
+        source.Read("Pricing.cs", app, "// note\n" + app, false);
+        if (before == null)
+        {
+            source.ReadAnalyzerFile(".editorconfig", "");
+        }
+        else if (before != after)
+        {
+            source.Read("Other.cs", before, after, false);
+        }
+
+        Index(source, TestStubs + app + hooked + "\n" + after);
+        // The comment keeps the whole edit precise, so the hook alone decides.
+        await Assert.That(source.Precise).IsTrue().Because(scenario);
+        await Assert.That(source.SetupMayReachChange(new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } }, confined: false)).IsEqualTo(reaches).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a comment above the call", "    static int Price()", true)]
+    [Arguments("a comment below the call", "    static int Log(", false)]
+    public async Task A_Hook_Reaches_A_Call_Whose_Passed_Line_A_Comment_Moved(string scenario, string member, bool reaches)
+    {
+        const string app = "class Pricing\n{\n    static int Price() => Log();\n" +
+            "    static int Log([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;\n" +
+            "    [TUnit.Core.Before] void Start() => Price();\n}\n";
+        var after = app.Replace(member, "    // note\n" + member);
+        var source = new SourceImpact();
+        source.Read("Pricing.cs", app, after, false);
+        Index(source, after + TestStubs);
+        var tree = CSharpSyntaxTree.ParseText(after + TestStubs);
+        var compilation = CSharpCompilation.Create("Fixture", [tree], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        source.ResolveCallerLines("Pricing.cs", compilation.GetSemanticModel(tree));
+        // Confined, so that only a followed call counts.
+        await Assert.That(source.SetupMayReachChange(new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } })).IsEqualTo(reaches).Because(scenario);
+    }
+
+    [Test]
     public async Task A_Recording_Excludes_Tests_Despite_An_Unresolved_Shared_Hook()
     {
         const string app = "namespace App { public static class Price { public static int Read() => 1; } }";
