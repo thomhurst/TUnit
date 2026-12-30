@@ -1,3 +1,4 @@
+using System.Globalization;
 using TUnit.Assertions.Extensions;
 
 namespace TUnit.Assertions.Tests;
@@ -462,4 +463,79 @@ public class TimeToleranceAssertionTests
 
         await Assert.That(exception.Message).Contains("found 2024-06-15T12:00:00.2500000+02:00");
     }
+
+    // Both sides share one rendering: were the expected side left at the culture's default, a value
+    // 250 ms away could print the same reading as the one it was compared with.
+    [Test]
+    public async Task DateTime_Failure_Messages_Render_Both_Sides_Round_Trip()
+    {
+        var actual = Noon.AddMilliseconds(250);
+
+        var close = await Assert.ThrowsAsync<AssertionException>(
+            async () => await Assert.That(actual).IsCloseTo(Noon, TimeSpan.FromMilliseconds(100)));
+        var notClose = await Assert.ThrowsAsync<AssertionException>(
+            async () => await Assert.That(actual).IsNotCloseTo(Noon, TimeSpan.FromSeconds(1)));
+
+        await Assert.That(NormalizeLineEndings(close.Message)).Contains(
+            "to be close to 2026-03-14T12:00:00.0000000Z within tolerance 00:00:00.1000000\n" +
+            "but found 2026-03-14T12:00:00.2500000Z, which differs by 00:00:00.2500000");
+        await Assert.That(NormalizeLineEndings(notClose.Message)).Contains(
+            "to not be close to 2026-03-14T12:00:00.0000000Z within tolerance 00:00:01\n" +
+            "but found 2026-03-14T12:00:00.2500000Z, which differs by only 00:00:00.2500000");
+    }
+
+    [Test]
+    public async Task DateTimeOffset_Failure_Messages_Render_Both_Sides_Round_Trip()
+    {
+        var expected = new DateTimeOffset(2026, 3, 14, 12, 0, 0, TimeSpan.FromHours(2));
+        var actual = expected.AddMilliseconds(250);
+
+        var close = await Assert.ThrowsAsync<AssertionException>(
+            async () => await Assert.That(actual).IsCloseTo(expected, TimeSpan.FromMilliseconds(100)));
+        var notClose = await Assert.ThrowsAsync<AssertionException>(
+            async () => await Assert.That(actual).IsNotCloseTo(expected, TimeSpan.FromSeconds(1)));
+
+        await Assert.That(NormalizeLineEndings(close.Message)).Contains(
+            "to be close to 2026-03-14T12:00:00.0000000+02:00 within tolerance 00:00:00.1000000\n" +
+            "but found 2026-03-14T12:00:00.2500000+02:00, which differs by 00:00:00.2500000");
+        await Assert.That(NormalizeLineEndings(notClose.Message)).Contains(
+            "to not be close to 2026-03-14T12:00:00.0000000+02:00 within tolerance 00:00:01\n" +
+            "but found 2026-03-14T12:00:00.2500000+02:00, which differs by only 00:00:00.2500000");
+    }
+
+    [Test]
+    public async Task Failure_Messages_Do_Not_Follow_The_Current_Culture()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        AssertionException dateTime;
+        AssertionException dateTimeOffset;
+        AssertionException timeSpan;
+
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+
+            var noonOffset = new DateTimeOffset(Noon);
+            dateTime = await Assert.ThrowsAsync<AssertionException>(
+                async () => await Assert.That(Noon.AddMilliseconds(250)).IsCloseTo(Noon, TimeSpan.FromMilliseconds(100)));
+            dateTimeOffset = await Assert.ThrowsAsync<AssertionException>(
+                async () => await Assert.That(noonOffset.AddMilliseconds(250)).IsCloseTo(noonOffset, TimeSpan.FromMilliseconds(100)));
+            timeSpan = await Assert.ThrowsAsync<AssertionException>(
+                async () => await Assert.That(TimeSpan.FromMilliseconds(1_400))
+                    .IsCloseTo(TimeSpan.FromMilliseconds(1_500), TimeSpan.FromMilliseconds(50)));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        await Assert.That(dateTime.Message).Contains("to be close to 2026-03-14T12:00:00.0000000Z within");
+        await Assert.That(dateTime.Message).Contains("found 2026-03-14T12:00:00.2500000Z,");
+        await Assert.That(dateTimeOffset.Message).Contains("to be close to 2026-03-14T12:00:00.0000000+00:00 within");
+        await Assert.That(dateTimeOffset.Message).Contains("found 2026-03-14T12:00:00.2500000+00:00,");
+        await Assert.That(timeSpan.Message).Contains("to be close to 00:00:01.5000000 within tolerance 00:00:00.0500000");
+        await Assert.That(timeSpan.Message).Contains("found 00:00:01.4000000, which differs by 00:00:00.1000000");
+    }
+
+    private static string NormalizeLineEndings(string message) => message.Replace("\r\n", "\n");
 }

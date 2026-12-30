@@ -7,6 +7,10 @@ namespace TUnit.Assertions.Conditions;
 /// Source-generated tolerance assertions for the time types, using [GenerateAssertion] attributes.
 /// |actual - expected| &lt;= tolerance, with the tolerance expressed as a TimeSpan.
 /// </summary>
+// The DateTime and DateTimeOffset messages render both sides round-trip (O): the default format follows
+// the current culture and drops sub-second digits, so the two could look equal in a failure. The
+// expectation names the generated field, because the generator rewrites only a bare {expected}.
+// TimeSpan needs no format: its default is the culture-invariant, tick-precise "c".
 internal static class TimeIsCloseToAssertionExtensions
 {
     /// <summary>
@@ -14,7 +18,7 @@ internal static class TimeIsCloseToAssertionExtensions
     /// The subtraction compares tick counts, so it ignores <see cref="DateTimeKind"/> exactly as
     /// <c>DateTime</c>'s own operators do.
     /// </summary>
-    [GenerateAssertion(ExpectationMessage = "to be close to {expected} within tolerance {tolerance}")]
+    [GenerateAssertion(ExpectationMessage = "to be close to {_expected:O} within tolerance {tolerance}")]
     public static AssertionResult IsCloseTo(this DateTime value, DateTime expected, TimeSpan tolerance)
     {
         EnsureToleranceIsNotNegative(tolerance);
@@ -29,7 +33,7 @@ internal static class TimeIsCloseToAssertionExtensions
     /// <summary>
     /// Asserts that a DateTime is not close to an expected value within an absolute tolerance.
     /// </summary>
-    [GenerateAssertion(ExpectationMessage = "to not be close to {expected} within tolerance {tolerance}")]
+    [GenerateAssertion(ExpectationMessage = "to not be close to {_expected:O} within tolerance {tolerance}")]
     public static AssertionResult IsNotCloseTo(this DateTime value, DateTime expected, TimeSpan tolerance)
     {
         EnsureToleranceIsNotNegative(tolerance);
@@ -46,7 +50,7 @@ internal static class TimeIsCloseToAssertionExtensions
     /// The subtraction compares the two instants, so values in different offsets that name the same
     /// instant are zero apart.
     /// </summary>
-    [GenerateAssertion(ExpectationMessage = "to be close to {expected} within tolerance {tolerance}")]
+    [GenerateAssertion(ExpectationMessage = "to be close to {_expected:O} within tolerance {tolerance}")]
     public static AssertionResult IsCloseTo(this DateTimeOffset value, DateTimeOffset expected, TimeSpan tolerance)
     {
         EnsureToleranceIsNotNegative(tolerance);
@@ -61,7 +65,7 @@ internal static class TimeIsCloseToAssertionExtensions
     /// <summary>
     /// Asserts that a DateTimeOffset is not close to an expected value within an absolute tolerance.
     /// </summary>
-    [GenerateAssertion(ExpectationMessage = "to not be close to {expected} within tolerance {tolerance}")]
+    [GenerateAssertion(ExpectationMessage = "to not be close to {_expected:O} within tolerance {tolerance}")]
     public static AssertionResult IsNotCloseTo(this DateTimeOffset value, DateTimeOffset expected, TimeSpan tolerance)
     {
         EnsureToleranceIsNotNegative(tolerance);
