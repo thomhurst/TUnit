@@ -456,7 +456,7 @@ public class ObjectInitializerTests
     {
         public bool IsInitialized => false;
         public override Task InitializeAsync() => throw new InvalidOperationException("The attempt initializer should run.");
-        public ValueTask InitializeForTestAttemptAsync(TestContext context, CancellationToken cancellationToken) => new(WaitForCancellationAsync(cancellationToken));
+        public ValueTask InitializeForTestAttemptAsync(TestContext context, AbstractExecutableTest? test, CancellationToken cancellationToken) => new(WaitForCancellationAsync(cancellationToken));
     }
 
     private class CancellableInitializer : IAsyncInitializer
