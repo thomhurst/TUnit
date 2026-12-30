@@ -309,8 +309,8 @@ internal sealed class SourceImpact
     private bool _changesBases;
     // The files whose new types have a base from a changed using directive.
     private readonly HashSet<FileChange> _newBases = [];
-    private readonly HashSet<string> _addedTypes = new(StringComparer.Ordinal);
-    private readonly HashSet<(string Type, string Base)> _addedBases = [];
+    // By the full path of the file, because another project or file can have a type of the same name.
+    private readonly Dictionary<string, TypeChanges> _changesByPath = new(Repository.PathsComparer);
     private HashSet<string>? _usersOfStaticState;
     private HashSet<string> UsersOfStaticState => _usersOfStaticState ??= _calls.Where(pair => pair.Value.Overlaps(_static))
         .Select(pair => TypeOf(pair.Key)).ToHashSet(StringComparer.Ordinal);
@@ -1240,8 +1240,7 @@ internal sealed class SourceImpact
         _file.Attributes.UnionWith(changes.Attributes);
         _file.BaseNames.UnionWith(changes.BaseNames);
         _changedNames.UnionWith(changes.Names);
-        _addedTypes.UnionWith(changes.AddedTypes);
-        _addedBases.UnionWith(changes.AddedBases);
+        _changesByPath[Path.GetFullPath(file)] = changes;
         if (changes.AddedImports.Count + changes.RemovedImports.Count > 0)
         {
             _imports.Add(file, changes);
@@ -1711,8 +1710,9 @@ internal sealed class SourceImpact
     /// The compilation of the project, which tells the types through which a changed static member binds. Without it, every file
     /// that mentions the name of one rebinds.
     /// </param>
+    /// <param name="path">The path of the file, which tells the types and bases that the edit added to it. Without it, the edit added none.</param>
     internal void MergeFile(string assembly, CallIndex index, IReadOnlyCollection<Reachability.Part> parts, IReadOnlySet<string>? files = null,
-        string? generated = null, Compilation? compilation = null)
+        string? generated = null, Compilation? compilation = null, string? path = null)
     {
         Merge(index);
         foreach (var part in parts)
@@ -1722,7 +1722,7 @@ internal sealed class SourceImpact
 
         if (_removedNames.Overlaps(index.ExtensionNames))
         {
-            Rebind(_rebound, _changedNames, parts);
+            Rebind(_rebound, _changedNames, parts, path);
         }
 
         foreach (var (file, change) in _files)
@@ -1745,7 +1745,7 @@ internal sealed class SourceImpact
                 }
                 else
                 {
-                    Rebind(change, names, parts);
+                    Rebind(change, names, parts, path);
                 }
             }
         }
@@ -1875,13 +1875,14 @@ internal sealed class SourceImpact
         _pendingRebinds.Clear();
     }
 
-    private void Rebind(FileChange change, HashSet<string> names, IReadOnlyCollection<Reachability.Part> parts)
+    private void Rebind(FileChange change, HashSet<string> names, IReadOnlyCollection<Reachability.Part> parts, string? path = null)
     {
+        var own = path == null ? null : _changesByPath.GetValueOrDefault(Path.GetFullPath(path));
         foreach (var part in parts)
         {
             // A base that the edit did not add can name an added type now, and nothing tells what it named before.
-            if (part.Types.Any(type => !_addedTypes.Contains(type.Key) && type.Value.Parents
-                    .Any(name => names.Contains(name.Split('`')[0]) && !_addedBases.Contains((type.Key, name)))))
+            if (part.Types.Any(type => own?.AddedTypes.Contains(type.Key) != true && type.Value.Parents
+                    .Any(name => names.Contains(name.Split('`')[0]) && own?.AddedBases.Contains((type.Key, name)) != true)))
             {
                 change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
             }

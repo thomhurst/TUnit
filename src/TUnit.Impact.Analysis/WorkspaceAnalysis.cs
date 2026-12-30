@@ -1609,7 +1609,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     foreach (var (path, part) in cached.Files)
                     {
                         source.MergeFile(spec.AssemblyName, part.Index, reachable ? (part.Reach ?? []) : [], visible,
-                            part.IsGenerated ? path : null, compilation: null);
+                            part.IsGenerated ? path : null, compilation: null, path: path);
                     }
 
                     continue;
@@ -1749,7 +1749,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 foreach (var (path, part) in index.Files)
                 {
                     source.MergeFile(compilation.AssemblyName!, part.Index, reachable ? (part.Reach ?? []) : [], visible,
-                        part.IsGenerated ? path : null, compilation);
+                        part.IsGenerated ? path : null, compilation, path: path);
                 }
 
                 if (source.PendingRebinds is { Count: > 0 } pending)
@@ -2166,7 +2166,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             foreach (var (path, part) in index.Files)
             {
                 source.MergeFile(compilation.AssemblyName!, part.Index, reachable ? (part.Reach ?? []) : [], visible,
-                    part.IsGenerated ? path : null, compilation);
+                    part.IsGenerated ? path : null, compilation, path: path);
             }
 
             if (source.PendingRebinds is { Count: > 0 } pending)

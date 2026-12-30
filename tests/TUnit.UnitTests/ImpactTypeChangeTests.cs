@@ -73,9 +73,9 @@ public class ImpactTypeChangeTests
         }
 
         var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
-        foreach (var part in index.Files.Values)
+        foreach (var (path, part) in index.Files)
         {
-            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation);
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation, path: path);
         }
 
         WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default);
@@ -513,6 +513,68 @@ public class ImpactTypeChangeTests
                 "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Anchor).Assembly); [Test] public void Other() { } }"
         };
         await Assert.That(Select(files, Edit(files, ("Code.cs", old, text)))).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a base with the same qualifier", "public class Existing { }", "public class Existing : Box.Cfg { }", "Box.Other", false)]
+    [Arguments("a base with the same name", "public class Existing { }", "public class Existing : Box.Other { }", "Box.Other", false)]
+    [Arguments("a new type", "", "public class Existing { }", "Box.Other", false)]
+    [Arguments("a base with the qualifier of an inherited type", "public class Existing { }", "public class Existing : Heir.Cfg { }", "Heir.Other", false)]
+    [Arguments("a base that names no added type", "public class Existing { }", "public class Existing : Box.Cfg { }", "Anchor", true)]
+    [Arguments("a new type and a base that names no added type", "", "public class Existing { }", "Anchor", true)]
+    public async Task A_Type_Of_Another_Project_Does_Not_Hide_A_Rebound_Base(string scenario, string old, string text, string kept, bool follows)
+    {
+        const string configuration = "{ public class Other : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<int> { public void Configure(int builder) { } } } ";
+        const string names = "public class Anchor { } public class Box " + configuration + "public class Heir " + configuration + "public class Holder { public class Cfg { } public class Other { } }";
+        const string added = names + " namespace Suite { public class Box { public class Cfg { } public class Other { } } public class Heir : Holder { } }";
+        var shared = Compile("Shared", ImpactReachabilityTests.References, ("Shared/Names.cs", added));
+        MetadataReference[] references = [.. ImpactReachabilityTests.References, shared.ToMetadataReference()];
+        var source = new SourceImpact();
+        source.Read("Shared/Names.cs", names, added, true);
+        source.Read("One/Code.cs", "namespace Suite { " + old + " }", "namespace Suite { " + text + " }", true);
+        foreach (var compilation in new[]
+                 {
+                     shared,
+                     Compile("One", references, ("One/Code.cs", "namespace Suite { " + text + " }")),
+                     Compile("Two", references, ("Two/Code.cs", "namespace Suite { public class Existing : " + kept + " { } }"),
+                         ("Two/Tests.cs", "public class Tests { [TUnit.Core.Test] public void Builds() => " +
+                             "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Tests).Assembly); }"))
+                 })
+        {
+            var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+            foreach (var (path, part) in index.Files)
+            {
+                source.MergeFile(compilation.AssemblyName!, part.Index, part.Reach ?? [], compilation: compilation, path: path);
+            }
+        }
+
+        await Assert.That(source.CanFollowTests).IsEqualTo(follows).Because(scenario);
+
+        static CSharpCompilation Compile(string name, IEnumerable<MetadataReference> references, params (string Path, string Code)[] files) => CSharpCompilation.Create(name,
+            files.Select(file => CSharpSyntaxTree.ParseText(file.Code, path: Path.GetFullPath(file.Path))),
+            references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+    }
+
+    [Test]
+    [Arguments("an existing type", "file class Existing { }", "file class Existing : Box.Cfg { }")]
+    [Arguments("a new type", "", "file class Existing { }")]
+    [Arguments("a new type with an imported base", "", "file class Existing : Imported { }")]
+    public async Task A_File_Type_Does_Not_Hide_A_Rebound_Base_Of_Its_Namesake(string scenario, string old, string text)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "public class Anchor { } public class Box { public class Other : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<int> { public void Configure(int builder) { } } }",
+            ["Far.cs"] = "namespace Far { public class Imported { } }",
+            ["Kept.cs"] = "namespace Suite { file class Existing : Box.Other { } }",
+            ["Code.cs"] = "namespace Suite { " + old + " }",
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Anchor).Assembly); [Test] public void Other() { } }"
+        };
+        var after = new Dictionary<string, string>(files)
+        {
+            ["Code.cs"] = "using Far; namespace Suite { public class Box { public class Cfg { } public class Other { } } " + text + " }"
+        };
+        await Assert.That(Select(files, after)).IsEqualTo("all").Because(scenario);
     }
 
     [Test]
@@ -1748,9 +1810,9 @@ public class ImpactTypeChangeTests
             ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
-        foreach (var part in index.Files.Values)
+        foreach (var (path, part) in index.Files)
         {
-            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation);
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation, path: path);
         }
 
         string[] changes = ["Messages.resx"];
@@ -2005,9 +2067,9 @@ public class ImpactTypeChangeTests
             [CSharpSyntaxTree.ParseText(Library, path: Path.GetFullPath("Lib.cs")), CSharpSyntaxTree.ParseText(Suite, path: Path.GetFullPath("Suite.cs"))],
             ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
-        foreach (var part in index.Files.Values)
+        foreach (var (path, part) in index.Files)
         {
-            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation);
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation, path: path);
         }
 
         string[] changes = ["BannedSymbols.txt"];
