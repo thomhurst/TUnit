@@ -310,4 +310,29 @@ public class ShadowedMemberEquivalencyTests
 
         await Assert.That(exception!.Message).Contains("Property Id did not match");
     }
+    /// <summary>
+    /// When the two sides have different runtime types, a member resolved on the actual side may
+    /// not exist on the expected side's type at all: here the actual element's field hides a base
+    /// property that is all the expected element has. Reading the actual side's FieldInfo from the
+    /// base instance would throw, so the comparison resolves the member by name on each side's own
+    /// runtime type and reports a mismatch instead of crashing.
+    /// </summary>
+    [Test]
+    public async Task MixedRuntimeTypes_InACollection_ReportAMismatch_InsteadOfThrowing()
+    {
+        var actual = new List<BaseWithStringProperty> { new DerivedWithFieldOverProperty { Name = 1 } };
+        var expected = new List<BaseWithStringProperty> { new() { Name = "expected" } };
+        ((BaseWithStringProperty)actual[0]).Name = "different base value";
+
+        await Assert.That(actual).IsNotEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task MixedRuntimeTypes_TheOtherWayAround_AlsoReportAMismatch()
+    {
+        var actual = new List<BaseWithStringProperty> { new() { Name = "expected" } };
+        var expected = new List<BaseWithStringProperty> { new DerivedWithFieldOverProperty { Name = 1 } };
+
+        await Assert.That(actual).IsNotEquivalentTo(expected);
+    }
 }

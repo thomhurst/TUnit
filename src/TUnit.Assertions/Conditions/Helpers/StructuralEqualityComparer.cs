@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 
 namespace TUnit.Assertions.Conditions.Helpers;
 
@@ -115,10 +116,30 @@ public sealed class StructuralEqualityComparer<T> : IEqualityComparer<T>
             return Equals(x, y);
         }
 
+        // A member resolved on x's runtime type cannot always be read from y: when the two sides
+        // have different runtime types, x's winning declaration (a hiding field, say) may not exist
+        // on y at all. Resolve the counterpart by name on y's own runtime type instead; a name that
+        // y's type does not expose is a mismatch, not a crash.
+        Dictionary<string, MemberInfo>? yMembersByName = null;
+        if (xType != yType)
+        {
+            yMembersByName = new Dictionary<string, MemberInfo>(StringComparer.Ordinal);
+            foreach (var yCandidate in ReflectionHelper.GetMembersToCompare(yType))
+            {
+                yMembersByName[yCandidate.Name] = yCandidate;
+            }
+        }
+
         foreach (var member in members)
         {
+            var yMember = member;
+            if (yMembersByName != null && !yMembersByName.TryGetValue(member.Name, out yMember!))
+            {
+                return false;
+            }
+
             var xValue = ReflectionHelper.GetMemberValue(x, member);
-            var yValue = ReflectionHelper.GetMemberValue(y, member);
+            var yValue = ReflectionHelper.GetMemberValue(y, yMember);
 
             if (!CompareStructurally(xValue, yValue, visited))
             {
