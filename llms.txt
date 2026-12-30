@@ -85,6 +85,7 @@
 - [Running your tests](/docs/getting-started/running-your-tests.md): As TUnit is built on-top of the newer Microsoft.Testing.Platform, and combined with the fact that TUnit tests are source generated, running your tests is available in a variety of ways.
 - [Writing your first test](/docs/getting-started/writing-your-first-test.md): Quick Start: Complete Example
 - [Tips & Pitfalls](/docs/guides/best-practices.md): TUnit-specific tips to avoid common mistakes.
+- [Build Performance](/docs/guides/build-performance.md): A TUnit test project usually takes longer to compile than the amount of test
 - [Distributed Tracing](/docs/guides/distributed-tracing.md): This page is for users wiring TUnit up to a tracing backend like Seq, Jaeger, Tempo, or the Aspire dashboard. If you just want a working setup, start with OpenTelemetry Tracing. If you're hitting problems, jump straight to its Troubleshooting section.
 - [HTML Test Report](/docs/guides/html-report.md): TUnit automatically generates a rich HTML test report after every test run. No configuration is needed — the report is always on by default.
 - [Performance Best Practices](/docs/guides/performance.md): This guide provides recommendations for optimizing test performance and ensuring your TUnit test suite runs efficiently.

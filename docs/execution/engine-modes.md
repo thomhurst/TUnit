@@ -207,13 +207,17 @@ public class CounterComponentTests : BunitContext
 
 With this property set to `false`, TUnit removes its source generator from the compilation entirely, so it does no work at all during builds or in the IDE. TUnit's analyzers still run.
 
+The property is also enough on its own to select reflection mode: with no generated registrations present, the engine falls back to reflection discovery without `[assembly: ReflectionMode]`. The attribute is still worth adding when you want the intent recorded in source, or when some builds of the project do use source generation.
+
 **Benefits:**
 
 * **Faster Builds**: Eliminates source generator execution at compile time
 * **Reduced Compiler Overhead**: Less work for the compiler to do
 * **Clear Intent**: Explicitly indicates the project uses reflection mode
 
-**Note:** This optimization is only beneficial when you're exclusively using reflection mode. If you're using source generation mode (the default), keep `EnableTUnitSourceGeneration` set to `true` (or omit it entirely, as `true` is the default).
+**Note:** This optimization is only beneficial when you're exclusively using reflection mode. If you're using source generation mode (the default), keep `EnableTUnitSourceGeneration` set to `true` (or omit it entirely, as `true` is the default). Never set it to `false` for a project you publish with Native AOT or trimming: those builds have no reflection fallback and discover no tests at all.
+
+For how much this saves, how it combines with disabling analyzers, and how to scope it to CI so local builds are unaffected, see [Build Performance](/docs/guides/build-performance.md).
 
 ## Native AOT Support[​](#native-aot-support "Direct link to Native AOT Support")
 
