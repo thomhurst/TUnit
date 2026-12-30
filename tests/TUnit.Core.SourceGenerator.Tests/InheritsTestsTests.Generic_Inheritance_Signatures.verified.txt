@@ -1293,20 +1293,11 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericHidesInheritedTest_
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest>[]
         {
-            __builder.CreateVoid(
-                methodName: "Example",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest.Example",
-                lineNumber: 138,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Overload",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest.Overload",
-                lineNumber: 141,
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("Example", "TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest.Example", 138, 0, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Overload", "TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest.Overload", 141, 1, 0, Columns_Scrubbed),
         };
     }
 }
@@ -1386,14 +1377,10 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericOverridesWithoutTes
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute>[]
         {
-            __builder.CreateVoid(
-                methodName: "DeclaredTest",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute.DeclaredTest",
-                lineNumber: 160,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("DeclaredTest", "TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute.DeclaredTest", 160, 0, 0, Columns_Scrubbed),
         };
     }
 }
@@ -1473,14 +1460,10 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericInheritsIntermediat
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride>[]
         {
-            __builder.CreateVoid(
-                methodName: "DeclaredTest",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride.DeclaredTest",
-                lineNumber: 180,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("DeclaredTest", "TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride.DeclaredTest", 180, 0, 0, Columns_Scrubbed),
         };
     }
 }
@@ -1560,14 +1543,10 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericOverridesHiddenInte
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest>[]
         {
-            __builder.CreateVoid(
-                methodName: "Example",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest.Example",
-                lineNumber: 230,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("Example", "TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest.Example", 230, 0, 0, Columns_Scrubbed),
         };
     }
 }

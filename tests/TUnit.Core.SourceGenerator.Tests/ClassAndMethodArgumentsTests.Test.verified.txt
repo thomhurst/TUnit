@@ -98,14 +98,10 @@ internal static class TUnit_TestProject_ClassAndMethodArgumentsTests__TestSource
                 new global::TUnit.Core.ArgumentsAttribute("2"),
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.ClassAndMethodArgumentsTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Simple",
-                fullyQualifiedName: "TUnit.TestProject.ClassAndMethodArgumentsTests.Simple",
-                lineNumber: 8,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Simple", "TUnit.TestProject.ClassAndMethodArgumentsTests.Simple", 8, 0, 0, Columns_Scrubbed),
             __builder.Create(
                 methodName: "WithMethodLevel",
                 fullyQualifiedName: "TUnit.TestProject.ClassAndMethodArgumentsTests.WithMethodLevel",

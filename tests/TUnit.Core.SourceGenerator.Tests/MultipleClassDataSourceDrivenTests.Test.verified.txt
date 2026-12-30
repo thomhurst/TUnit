@@ -89,20 +89,11 @@ internal static class TUnit_TestProject_MultipleClassDataSourceDrivenTests__Test
             {Shared = new global::TUnit.Core.SharedType[]{global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None},},
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests>[]
         {
-            __builder.CreateVoid(
-                methodName: "Test1",
-                fullyQualifiedName: "TUnit.TestProject.MultipleClassDataSourceDrivenTests.Test1",
-                lineNumber: 17,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.CreateVoid(
-                methodName: "Test2",
-                fullyQualifiedName: "TUnit.TestProject.MultipleClassDataSourceDrivenTests.Test2",
-                lineNumber: 23,
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("Test1", "TUnit.TestProject.MultipleClassDataSourceDrivenTests.Test1", 17, 0, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Test2", "TUnit.TestProject.MultipleClassDataSourceDrivenTests.Test2", 23, 1, 0, Columns_Scrubbed),
         };
     }
 }

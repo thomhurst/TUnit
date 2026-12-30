@@ -66,14 +66,10 @@ internal static class TUnit_TestProject_Bugs__2971_Tests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._2971.Tests>[]
         {
-            __builder.CreateVoid(
-                methodName: "SimpleTest",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._2971.Tests.SimpleTest",
-                lineNumber: 19,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("SimpleTest", "TUnit.TestProject.Bugs._2971.Tests.SimpleTest", 19, 0, 0, Columns_Scrubbed),
         };
     }
 }

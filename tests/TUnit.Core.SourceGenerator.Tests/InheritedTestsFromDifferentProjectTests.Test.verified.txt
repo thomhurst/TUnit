@@ -94,14 +94,10 @@ internal static class TUnit_TestProject_InheritedTestsFromDifferentProjectTests_
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests>[]
         {
-            __builder.CreateVoid(
-                methodName: "Test",
-                fullyQualifiedName: "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.Test",
-                lineNumber: 9,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("Test", "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.Test", 9, 0, 0, Columns_Scrubbed),
             __builder.Create(
                 methodName: "GenericMethodDataSource",
                 fullyQualifiedName: "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.GenericMethodDataSource",
@@ -132,12 +128,7 @@ internal static class TUnit_TestProject_InheritedTestsFromDifferentProjectTests_
                 parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests), "NonGenericMethodDataSource", false, __Sig0()),
                 methodIndex: 2,
                 attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "VerifyInheritedCategoriesAreAvailable",
-                fullyQualifiedName: "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.VerifyInheritedCategoriesAreAvailable",
-                lineNumber: 26,
-                methodIndex: 3,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("VerifyInheritedCategoriesAreAvailable", "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.VerifyInheritedCategoriesAreAvailable", 26, 3, 0, Columns_Scrubbed),
         };
     }
 }

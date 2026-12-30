@@ -180,20 +180,11 @@ internal static class TUnit_TestProject_CustomDisplayNameTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.CustomDisplayNameTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Test",
-                fullyQualifiedName: "TUnit.TestProject.CustomDisplayNameTests.Test",
-                lineNumber: 11,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Test2",
-                fullyQualifiedName: "TUnit.TestProject.CustomDisplayNameTests.Test2",
-                lineNumber: 18,
-                methodIndex: 1,
-                attributeGroupIndex: 1),
+            __builder.CreateTask("Test", "TUnit.TestProject.CustomDisplayNameTests.Test", 11, 0, 0, Columns_Scrubbed),
+            __builder.CreateTask("Test2", "TUnit.TestProject.CustomDisplayNameTests.Test2", 18, 1, 1, Columns_Scrubbed),
             __builder.Create(
                 methodName: "Test3",
                 fullyQualifiedName: "TUnit.TestProject.CustomDisplayNameTests.Test3",
@@ -259,24 +250,9 @@ internal static class TUnit_TestProject_CustomDisplayNameTests__TestSource
                 }),
                 methodIndex: 5,
                 attributeGroupIndex: 5),
-            __builder.CreateTask(
-                methodName: "SameClassConstantTest",
-                fullyQualifiedName: "TUnit.TestProject.CustomDisplayNameTests.SameClassConstantTest",
-                lineNumber: 72,
-                methodIndex: 6,
-                attributeGroupIndex: 6),
-            __builder.CreateTask(
-                methodName: "DifferentClassConstantTest",
-                fullyQualifiedName: "TUnit.TestProject.CustomDisplayNameTests.DifferentClassConstantTest",
-                lineNumber: 79,
-                methodIndex: 7,
-                attributeGroupIndex: 6),
-            __builder.CreateTask(
-                methodName: "NestedClassConstantTest",
-                fullyQualifiedName: "TUnit.TestProject.CustomDisplayNameTests.NestedClassConstantTest",
-                lineNumber: 86,
-                methodIndex: 8,
-                attributeGroupIndex: 6),
+            __builder.CreateTask("SameClassConstantTest", "TUnit.TestProject.CustomDisplayNameTests.SameClassConstantTest", 72, 6, 6, Columns_Scrubbed),
+            __builder.CreateTask("DifferentClassConstantTest", "TUnit.TestProject.CustomDisplayNameTests.DifferentClassConstantTest", 79, 7, 6, Columns_Scrubbed),
+            __builder.CreateTask("NestedClassConstantTest", "TUnit.TestProject.CustomDisplayNameTests.NestedClassConstantTest", 86, 8, 6, Columns_Scrubbed),
         };
     }
 }
