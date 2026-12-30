@@ -20,16 +20,12 @@ internal static class TUnit_TestProject_MethodDataSourceDrivenWithCancellationTo
                 case 0:
                 {
                     var context = global::TUnit.Core.TestContext.Current;
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.MyTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None);
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.MyTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None);
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));

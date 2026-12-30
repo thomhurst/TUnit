@@ -73,26 +73,12 @@ internal static class TUnit_TestProject_BasicTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.BasicTests>[]
         {
-            __builder.CreateVoid(
-                methodName: "SynchronousTest",
-                fullyQualifiedName: "TUnit.TestProject.BasicTests.SynchronousTest",
-                lineNumber: 5,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "AsynchronousTest",
-                fullyQualifiedName: "TUnit.TestProject.BasicTests.AsynchronousTest",
-                lineNumber: 11,
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.CreateValueTask(
-                methodName: "ValueTaskAsynchronousTest",
-                fullyQualifiedName: "TUnit.TestProject.BasicTests.ValueTaskAsynchronousTest",
-                lineNumber: 17,
-                methodIndex: 2,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("SynchronousTest", "TUnit.TestProject.BasicTests.SynchronousTest", 5, 0, 0, Columns_Scrubbed),
+            __builder.CreateTask("AsynchronousTest", "TUnit.TestProject.BasicTests.AsynchronousTest", 11, 1, 0, Columns_Scrubbed),
+            __builder.CreateValueTask("ValueTaskAsynchronousTest", "TUnit.TestProject.BasicTests.ValueTaskAsynchronousTest", 17, 2, 0, Columns_Scrubbed),
         };
     }
 }

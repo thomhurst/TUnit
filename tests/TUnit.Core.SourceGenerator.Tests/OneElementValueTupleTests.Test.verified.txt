@@ -378,6 +378,18 @@ internal static class TUnit_TestProject_OneElementValueTupleTests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<string>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<string>)), false)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig1() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object>)), false)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig2() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.OneElementValueTupleTests>[] Entries;
     static TUnit_TestProject_OneElementValueTupleTests__TestSource()
     {
@@ -410,10 +422,7 @@ internal static class TUnit_TestProject_OneElementValueTupleTests__TestSource
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.OneElementValueTupleTests)instance).InstanceRows() ?? global::System.Array.Empty<object>()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "SingleElementFromInstance", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<string>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<string>)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "SingleElementFromInstance", false, __Sig0()),
                 methodIndex: 0,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -427,10 +436,7 @@ internal static class TUnit_TestProject_OneElementValueTupleTests__TestSource
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.OneElementValueTupleTests.Rows()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "SingleElement", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<string>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<string>)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "SingleElement", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -444,10 +450,7 @@ internal static class TUnit_TestProject_OneElementValueTupleTests__TestSource
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.OneElementValueTupleTests.NestedRows()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "NestedElement", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object>)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "NestedElement", false, __Sig1()),
                 methodIndex: 2,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -461,10 +464,7 @@ internal static class TUnit_TestProject_OneElementValueTupleTests__TestSource
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.OneElementValueTupleTests)instance).InstanceNestedRows() ?? global::System.Array.Empty<object>()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "NestedElementFromInstance", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object>)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "NestedElementFromInstance", false, __Sig1()),
                 methodIndex: 3,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -478,10 +478,7 @@ internal static class TUnit_TestProject_OneElementValueTupleTests__TestSource
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.OneElementValueTupleTests.WrappedNestedRows()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedNestedElement", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object>)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedNestedElement", false, __Sig1()),
                 methodIndex: 4,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -495,10 +492,7 @@ internal static class TUnit_TestProject_OneElementValueTupleTests__TestSource
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.OneElementValueTupleTests)instance).InstanceWrappedNestedRows() ?? global::System.Array.Empty<object>()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedNestedElementFromInstance", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<object>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object>)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedNestedElementFromInstance", false, __Sig1()),
                 methodIndex: 5,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -512,10 +506,7 @@ internal static class TUnit_TestProject_OneElementValueTupleTests__TestSource
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.OneElementValueTupleTests.WrappedPairRows()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedPairExpandsOuterTuple", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedPairExpandsOuterTuple", false, __Sig2()),
                 methodIndex: 6,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -529,10 +520,7 @@ internal static class TUnit_TestProject_OneElementValueTupleTests__TestSource
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.OneElementValueTupleTests)instance).InstanceWrappedPairRows() ?? global::System.Array.Empty<object>()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedPairExpandsOuterTupleFromInstance", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "value", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.OneElementValueTupleTests), "WrappedPairExpandsOuterTupleFromInstance", false, __Sig2()),
                 methodIndex: 7,
                 attributeGroupIndex: 0),
         };
