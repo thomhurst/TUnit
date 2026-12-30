@@ -338,6 +338,58 @@ public class ShouldExtensionGeneratorIncrementalTests
     private static string GetSource(GeneratorDriver driver, string hintName) =>
         driver.GetRunResult().Results[0].GeneratedSources.Single(x => x.HintName == hintName).SourceText.ToString();
 
+    /// <summary>
+    /// The sense a method passes comes from the attribute on its return type, which can live in
+    /// another file than the method: editing only that attribute has to regenerate the pair.
+    /// </summary>
+    [Test]
+    public async Task SwapNegatedMethodNameInOtherFileShouldRegenerate()
+    {
+        const string assertion =
+            """
+            using System.Threading.Tasks;
+            using TUnit.Assertions.Attributes;
+            using TUnit.Assertions.Core;
+
+            [AssertionExtension("IsFoo", NegatedMethodName = "IsNotFoo")]
+            public class FooAssertion : Assertion<int>
+            {
+                public FooAssertion(AssertionContext<int> context, bool negated) : base(context) { }
+
+                protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<int> metadata)
+                    => Task.FromResult(AssertionResult.Passed);
+
+                protected override string GetExpectation() => "to be foo";
+            }
+            """;
+        var assertionTree = CSharpSyntaxTree.ParseText(assertion);
+        var compilation1 = Fixture.CreateLibrary(assertionTree, CSharpSyntaxTree.ParseText(
+            """
+            using TUnit.Assertions.Core;
+
+            public static class FooExtensions
+            {
+                public static FooAssertion IsFoo(this IAssertionSource<int> source) => new(source.Context, negated: false);
+            }
+            """));
+        var driver1 = TestHelper.GenerateTracked<ShouldExtensionGenerator>(compilation1);
+        await Assert.That(GetFooExtensions(driver1)).Contains("new global::FooAssertion(innerContext, negated: false)");
+
+        var driver2 = driver1.RunGenerators(compilation1.AddSyntaxTrees(CSharpSyntaxTree.ParseText("struct MyValue {}")));
+        await TestHelper.AssertAllRunReasons(driver2.GetRunResult().Results[0], ShouldExtensionGenerator.PayloadStep,
+            IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged);
+        await TestHelper.AssertSourceOutputsCached(driver2.GetRunResult().Results[0]);
+
+        var compilation3 = compilation1.ReplaceSyntaxTree(assertionTree, CSharpSyntaxTree.ParseText(
+            assertion.Replace("(\"IsFoo\", NegatedMethodName = \"IsNotFoo\")", "(\"IsNotFoo\", NegatedMethodName = \"IsFoo\")")));
+        var driver3 = driver1.RunGenerators(compilation3);
+        await TestHelper.AssertAllRunReasons(driver3.GetRunResult().Results[0], ShouldExtensionGenerator.PayloadStep, IncrementalStepRunReason.Modified);
+        await Assert.That(GetFooExtensions(driver3)).Contains("new global::FooAssertion(innerContext, negated: true)");
+
+        static string GetFooExtensions(GeneratorDriver driver)
+            => driver.GetRunResult().Results[0].GeneratedSources.Single(x => x.HintName == "ShouldFooExtensions.g.cs").SourceText.ToString();
+    }
+
     private static async Task AssertUnchanged(GeneratorRunResult runResult)
     {
         await TestHelper.AssertAllRunReasons(runResult, ShouldExtensionGenerator.LocalContainersStep,

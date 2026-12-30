@@ -26,15 +26,6 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
 {
     public const string AssertionExtensionStep = "AssertionExtensionData";
 
-    /// <summary>
-    /// The name of the trailing <c>bool</c> constructor parameter through which a negatable assertion
-    /// receives its sense. The generated methods pass it themselves (<c>false</c> for the positive
-    /// name, <c>true</c> for <c>NegatedMethodName</c>) and never expose it to the caller, so the two
-    /// methods differ in behaviour and not only in name. It mirrors the <c>negated</c> parameter that
-    /// <see cref="AssertionMethodGenerator"/> emits on the assertion classes it writes itself.
-    /// </summary>
-    private const string NegationParameterName = "negated";
-
     private static readonly DiagnosticDescriptor NegationParameterMissingRule = new(
         id: GeneratorDiagnosticIds.AssertionExtensionNegationParameterMissing,
         title: "Negatable assertion needs a negation parameter",
@@ -202,7 +193,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         var validConstructors = new List<IMethodSymbol>();
         foreach (var constructor in constructors)
         {
-            if (IsValidConstructor(constructor))
+            if (NegationConvention.IsAssertionConstructor(constructor))
             {
                 validConstructors.Add(constructor);
             }
@@ -218,7 +209,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         {
             foreach (var constructor in validConstructors)
             {
-                if (AcceptsNegation(constructor))
+                if (NegationConvention.AcceptsNegation(constructor))
                 {
                     continue;
                 }
@@ -232,7 +223,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
                     GetAttributeLocation(context, attributeData),
                     classSymbol.Name,
                     negatedMethodName!,
-                    NegationParameterName);
+                    NegationConvention.ParameterName);
                 negatedMethodName = null;
                 wantsNegation = false;
                 break;
@@ -242,7 +233,6 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         var constructorData = new List<ConstructorData>();
         foreach (var constructor in validConstructors)
         {
-
             // The pinned overload only earns its place when a non-inferable own type parameter forces
             // the caller to name type arguments; otherwise it is redundant with the covariant overload.
             var emitPinned = receiverIsCovariantCandidate
@@ -286,25 +276,6 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
             constructorData.ToImmutableEquatableArray(),
             classDocumentationId
         ), diagnostic);
-    }
-
-    /// <summary>
-    /// Whether the constructor ends with the <c>bool negated</c> parameter that lets the assertion
-    /// invert itself, so the generator can supply the sense instead of only changing the name.
-    /// </summary>
-    private static bool AcceptsNegation(IMethodSymbol constructor)
-    {
-        // Parameter 0 is the AssertionContext<T>, so a negation parameter needs a second parameter.
-        if (constructor.Parameters.Length < 2)
-        {
-            return false;
-        }
-
-        var last = constructor.Parameters[constructor.Parameters.Length - 1];
-        return last.Type.SpecialType == SpecialType.System_Boolean
-            && last.RefKind == RefKind.None
-            && !last.IsParams
-            && string.Equals(last.Name, NegationParameterName, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -515,26 +486,6 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         }
     }
 
-    private static bool IsValidConstructor(IMethodSymbol constructor)
-    {
-        // Must have at least one parameter
-        if (constructor.Parameters.Length == 0)
-        {
-            return false;
-        }
-
-        // First parameter must be AssertionContext<T>
-        var firstParam = constructor.Parameters[0];
-        if (firstParam.Type is not INamedTypeSymbol firstParamType)
-        {
-            return false;
-        }
-
-        return firstParamType.Name == "AssertionContext" &&
-               firstParamType.ContainingNamespace?.ToDisplayString() == "TUnit.Assertions.Core" &&
-               firstParamType.TypeArguments.Length == 1;
-    }
-
     private static void GenerateExtensionMethod(
         StringBuilder sourceBuilder,
         AssertionExtensionData data,
@@ -567,7 +518,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
                 // The negation parameter is not a parameter of the generated method either, so its
                 // <param> docs are excluded alongside the context's.
                 var excludedParameters = constructor.AcceptsNegation
-                    ? $"not(@name='{constructor.ContextParameterName}') and not(@name='{NegationParameterName}')"
+                    ? $"not(@name='{constructor.ContextParameterName}') and not(@name='{NegationConvention.ParameterName}')"
                     : $"not(@name='{constructor.ContextParameterName}')";
                 sourceBuilder.AppendLine($"    /// <inheritdoc cref=\"{constructorDocumentationId}\" path=\"/*[(self::param and {excludedParameters}) or self::exception]\"/>");
             }
@@ -762,7 +713,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         // negated method assert the opposite of the positive one rather than merely rename it.
         if (constructor.AcceptsNegation)
         {
-            sourceBuilder.Append($", {NegationParameterName}: {(negated ? "true" : "false")}");
+            sourceBuilder.Append($", {NegationConvention.ParameterName}: {(negated ? "true" : "false")}");
         }
 
         sourceBuilder.AppendLine(");");

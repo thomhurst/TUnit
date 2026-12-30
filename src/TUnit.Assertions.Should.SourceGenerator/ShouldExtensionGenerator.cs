@@ -10,6 +10,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using TUnit.Core.SourceGenerator.Models;
+using TUnit.SourceGen.Shared;
 
 namespace TUnit.Assertions.Should.SourceGenerator;
 
@@ -19,7 +20,10 @@ namespace TUnit.Assertions.Should.SourceGenerator;
 /// from <c>Assertion&lt;TReturn&gt;</c> and whose body is a "simple factory" — meaning the
 /// non-CAE method parameters map 1-to-1 (by name and type) onto a public constructor of
 /// the return type, after the leading <c>AssertionContext&lt;T&gt;</c> parameter. For each
-/// match, emits a Should-flavored counterpart on <c>IShouldSource&lt;T&gt;</c>.
+/// match, emits a Should-flavored counterpart on <c>IShouldSource&lt;T&gt;</c>. The one constructor
+/// argument that is not a method parameter is the sense of an
+/// <c>[AssertionExtension(NegatedMethodName = "...")]</c> pair, which the attribute gives away
+/// (see <see cref="NegationConvention"/>).
 /// <para>
 /// This unifies four assertion sources: classes with <c>[AssertionExtension]</c>, methods
 /// with <c>[GenerateAssertion]</c>, types decorated with <c>[AssertionFrom&lt;T&gt;]</c>,
@@ -1046,7 +1050,10 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
 
         // Find a public ctor on the return type whose param list (after the leading
         // AssertionContext<assertionTypeArg>) matches our ctor candidates by type.
-        var matchedCtor = TryFindMatchingConstructor(returnType, assertionTypeArg, ctx.AssertionContext, ctorCandidates);
+        var sense = NegationConvention.GetSense(returnType, method.Name);
+        var suppliedSense = sense is not null && NegationConvention.AllConstructorsAcceptNegation(returnType) ? sense : null;
+        var matchedCtor = TryFindMatchingConstructor(
+            returnType, assertionTypeArg, ctx.AssertionContext, ctorCandidates, suppliesNegation: suppliedSense is not null);
         if (matchedCtor is null)
         {
             return;
@@ -1066,7 +1073,13 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
 
         var forwardedAttributes = CollectForwardedAttributes(method.GetAttributes());
 
-        var overrideName = TryGetShouldNameOverride(returnType, ctx.ShouldNameAttribute);
+        // [ShouldName] names the positive method. Applying it to the negated one as well would emit
+        // both under one name and signature (CS0111).
+        var overrideName = sense == true ? null : TryGetShouldNameOverride(returnType, ctx.ShouldNameAttribute);
+
+        // Libraries built before the sense was supplied by the generated methods expose `negated` as a
+        // method parameter; it is then forwarded like any other argument.
+        var negated = matchedCtor.Parameters.Length > ctorCandidates.Count + 1 ? suppliedSense : null;
 
         ctx.Builder.Add(new MethodData(
             ContainerName: container.Name,
@@ -1077,6 +1090,7 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
             ReturnTypeFullName: returnType.ConstructedFrom.ToDisplayString(NameWithoutTypeArgsFormat),
             ReturnTypeGenericArgs: new EquatableArray<string>(returnType.TypeArguments.Select(a => a.ToDisplayString(NoGlobalFormat)).ToList()),
             Parameters: new EquatableArray<ParameterData>(paramData),
+            Negated: negated,
             ShouldNameOverride: overrideName,
             RequiresUnreferencedCodeMessage: rucMessage,
             SuppressedTrimWarnings: new EquatableArray<string>(suppressedTrimWarnings),
@@ -1140,11 +1154,16 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
     /// "simple factory" template against extension methods that map context or otherwise
     /// transform before construction.
     /// </summary>
+    /// <param name="suppliesNegation">
+    /// The method is one of a negatable pair, so the emitted code passes the constructor's trailing
+    /// <c>bool negated</c> itself: it may be left unmatched, and no other method parameter may fill it.
+    /// </param>
     private static IMethodSymbol? TryFindMatchingConstructor(
         INamedTypeSymbol returnType,
         ITypeSymbol assertionTypeArg,
         INamedTypeSymbol assertionContextSymbol,
-        List<IParameterSymbol> ctorCandidates)
+        List<IParameterSymbol> ctorCandidates,
+        bool suppliesNegation = false)
     {
         var minimumParameterCount = ctorCandidates.Count + 1;
         foreach (var ctor in returnType.Constructors)
@@ -1175,11 +1194,28 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
                 }
             }
 
+            // Types alone would let C(context, expected, bool negated) claim the method generated from
+            // C(context, expected, bool ignoreCase, bool negated), turning the caller's ignoreCase
+            // into the sense of the assertion.
+            if (suppliesNegation
+                && ctor.Parameters.Length == minimumParameterCount
+                && ctorCandidates.Count > 0
+                && ctorCandidates[ctorCandidates.Count - 1].Name != NegationConvention.ParameterName)
+            {
+                allMatch = false;
+            }
+
             // Source overloads may intentionally omit simple constructor defaults, such as
             // StringComparison or comparer parameters. Do not infer hidden boolean/string state:
-            // generated negation and expression parameters require body knowledge to forward.
+            // expression parameters and booleans require body knowledge to forward. The exception is
+            // the negation parameter of a negatable pair, whose value follows from the method's name.
             for (var i = minimumParameterCount; allMatch && i < ctor.Parameters.Length; i++)
             {
+                if (suppliesNegation && i == ctor.Parameters.Length - 1)
+                {
+                    continue;
+                }
+
                 if (!CanOmitConstructorParameter(ctor.Parameters[i]))
                 {
                     allMatch = false;
@@ -1573,6 +1609,11 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
 
         var ctorArgs = new List<string> { "innerContext" };
         ctorArgs.AddRange(m.Parameters.Where(p => p.CallerArgumentExpressionTarget is null).Select(p => p.Name));
+        if (m.Negated is { } negated)
+        {
+            // Named, because optional constructor parameters before it may have been left out.
+            ctorArgs.Add($"{NegationConvention.ParameterName}: {(negated ? "true" : "false")}");
+        }
 
         sb.AppendLine($"        var inner = new global::{m.ReturnTypeFullName}{FormatGenericArgs(m.ReturnTypeGenericArgs)}({string.Join(", ", ctorArgs)});");
         sb.AppendLine("        var __tunit_should_because = source.ConsumeBecauseMessage();");
@@ -2170,6 +2211,7 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         string ReturnTypeFullName,
         EquatableArray<string> ReturnTypeGenericArgs,
         EquatableArray<ParameterData> Parameters,
+        bool? Negated,
         string? ShouldNameOverride,
         string? RequiresUnreferencedCodeMessage,
         EquatableArray<string> SuppressedTrimWarnings,

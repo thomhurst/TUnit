@@ -54,16 +54,12 @@ public class ShouldExtensionGeneratorTests
     }
 
     [Test]
-    public async Task Negatable_assertion_pair_is_skipped_rather_than_wrapped_with_the_wrong_sense()
+    public async Task Hidden_negation_without_NegatedMethodName_is_skipped()
     {
-        // What TUnit.Assertions.SourceGenerator emits for
-        // [AssertionExtension("Contains", NegatedMethodName = "DoesNotContain")]: the assertion takes
-        // its sense through a trailing `bool negated` and each extension method passes the literal
-        // itself. From metadata alone this generator cannot tell which literal a method passes, so
-        // CanOmitConstructorParameter refuses the boolean and both methods are skipped. That leaves
-        // the Should-flavored negation missing rather than asserting the positive condition under a
-        // negative name. Pinned here so a future change that teaches the generator to read the sense
-        // (from the [AssertionExtension] attribute on the return type) has to update this test.
+        // Hand-written methods that pass a literal for a boolean the caller never sees. The class
+        // has no [AssertionExtension(NegatedMethodName = "...")] to say which name carries which
+        // sense, so both are skipped: a missing NotContain beats one that asserts the positive.
+        // Pairs that do declare it are covered by NegatableAssertionTests.
         var output = await RunGenerator("""
             using TUnit.Assertions.Core;
             using System.Runtime.CompilerServices;
