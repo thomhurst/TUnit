@@ -164,14 +164,10 @@ internal static class TUnit_TestProject_Bugs__7367_NonGenericSingleTuple__TestSo
                 },
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7367.NonGenericSingleTuple>[]
         {
-            __builder.CreateTask(
-                methodName: "Test",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7367.NonGenericSingleTuple.Test",
-                lineNumber: 14,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Test", "TUnit.TestProject.Bugs._7367.NonGenericSingleTuple.Test", 14, 0, 0, Columns_Scrubbed),
         };
     }
 }
@@ -265,14 +261,10 @@ internal static class TUnit_TestProject_Bugs__7367_WrappedReferenceTuple__TestSo
                 },
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7367.WrappedReferenceTuple>[]
         {
-            __builder.CreateTask(
-                methodName: "Test",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7367.WrappedReferenceTuple.Test",
-                lineNumber: 44,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Test", "TUnit.TestProject.Bugs._7367.WrappedReferenceTuple.Test", 44, 0, 0, Columns_Scrubbed),
         };
     }
 }
@@ -367,14 +359,10 @@ internal static class TUnit_TestProject_Bugs__7367_SpreadTuple__TestSource
                 },
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7367.SpreadTuple>[]
         {
-            __builder.CreateTask(
-                methodName: "Test",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7367.SpreadTuple.Test",
-                lineNumber: 55,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Test", "TUnit.TestProject.Bugs._7367.SpreadTuple.Test", 55, 0, 0, Columns_Scrubbed),
         };
     }
 }

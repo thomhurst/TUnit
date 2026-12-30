@@ -171,6 +171,7 @@ const sidebars: SidebarsConfig = {
         'execution/engine-modes',
         'writing-tests/aot',
         'guides/performance',
+        'guides/build-performance',
       ],
     },
     {

@@ -84,8 +84,8 @@ internal sealed class TypeChanges
     internal HashSet<string> BaseNames { get; } = new(StringComparer.Ordinal);
     // Why the versions cannot be compared, when Compare returns null.
     private string? _reason;
-    // Types that only the new version has, and base types that the edit added, as the type and the name of the base. Another
-    // file can declare more of a partial type, so these leave it out.
+    // Types that only the new version has, and base types that the edit added, as the type and each name that the base is written
+    // with. Another file can declare more of a partial type, so these leave it out.
     internal HashSet<string> AddedTypes { get; } = new(StringComparer.Ordinal);
     internal HashSet<(string Type, string Base)> AddedBases { get; } = [];
     internal List<Import> AddedImports { get; } = [];
@@ -268,8 +268,8 @@ internal sealed class TypeChanges
         var oldBases = Bases(old).Select(Text).ToHashSet(StringComparer.Ordinal);
         if (!after.OfType<BaseTypeDeclarationSyntax>().Any(type => type.Modifiers.Any(SyntaxKind.PartialKeyword)))
         {
-            var kept = Bases(current).Where(type => oldBases.Contains(Text(type))).Select(BaseName).ToHashSet(StringComparer.Ordinal);
-            AddedBases.UnionWith(Bases(current).Select(BaseName).Where(name => !kept.Contains(name)).Select(name => (key, name)));
+            var kept = Bases(current).Where(type => oldBases.Contains(Text(type))).SelectMany(WrittenNames).ToHashSet(StringComparer.Ordinal);
+            AddedBases.UnionWith(Bases(current).SelectMany(WrittenNames).Where(name => !kept.Contains(name)).Select(name => (key, name)));
             if (before.Length == 0)
             {
                 AddedTypes.Add(key);
@@ -430,9 +430,40 @@ internal sealed class TypeChanges
     private static IEnumerable<TypeSyntax> Bases(SyntaxNode[] parts) =>
         parts.OfType<BaseTypeDeclarationSyntax>().SelectMany(part => part.BaseList?.Types.Select(type => type.Type) ?? []);
 
+    /// <summary>Whether a type gains or loses a base, other than a type that is new as a whole. A new part can belong to an existing type.</summary>
+    internal static bool ChangesBases(SyntaxNode before, SyntaxNode after)
+    {
+        var (old, current) = (Declarations(before), Declarations(after));
+        return current.Where(pair => pair.Value.OfType<BaseTypeDeclarationSyntax>().Any(type => type.Modifiers.Any(SyntaxKind.PartialKeyword)))
+            .Select(pair => pair.Key).Concat(old.Keys).Any(key => !Listed(old, key).SetEquals(Listed(current, key)));
+
+        static HashSet<string> Listed(Dictionary<string, SyntaxNode[]> types, string key) =>
+            Bases(types.GetValueOrDefault(key) ?? []).Select(Text).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The same for a generated file, whose changed using directives nothing resolves: one can change what a base in the file names, and
+    /// a global one what a base in another file names.
+    /// </summary>
+    internal static bool ChangesGeneratedBases(SyntaxNode before, SyntaxNode after)
+    {
+        return ChangesBases(before, after) || !Same(true) || Declarations(before).Values.Any(parts => Bases(parts).Any()) && !Same(false);
+
+        bool Same(bool global) => Usings(before, global).SequenceEqual(Usings(after, global), StringComparer.Ordinal);
+
+        static IEnumerable<string> Usings(SyntaxNode root, bool global) => root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+            .OfType<UsingDirectiveSyntax>().Where(directive => directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) == global).Select(Text);
+    }
+
     /// <summary>The name of a base type as written, without its namespace but with its number of type arguments.</summary>
-    internal static string BaseName(TypeSyntax type) => type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>().LastOrDefault() is { } name
-        ? name.Identifier.ValueText + (name is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : "") : "";
+    internal static string BaseName(TypeSyntax type) => WrittenNames(type).LastOrDefault() ?? "";
+
+    /// <summary>
+    /// The names in a base type as written, with their number of type arguments. A new type can take the name of Outer in Outer.Base,
+    /// which then names another base.
+    /// </summary>
+    internal static IEnumerable<string> WrittenNames(TypeSyntax type) => type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>()
+        .Select(name => name.Identifier.ValueText + (name is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : ""));
 
     private static string Header(SyntaxNode node) => node switch
     {

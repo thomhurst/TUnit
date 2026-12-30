@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace TUnit.Engine.Scheduling;
 
 /// <summary>
@@ -14,6 +16,14 @@ internal sealed class WaitingTest
     /// When the test queued: a lower number queued earlier. Set by the gate.
     /// </summary>
     public long Sequence { get; set; }
+
+    /// <summary>
+    /// Distinguishes two instances that somehow share a <see cref="Sequence"/>, so that the
+    /// order WaitingTestIndex keys its per-key sets by is total and no waiter is ever dropped.
+    /// Assigned by <see cref="WaitingTestIndex.Add"/>, under the gate's lock, so a test that
+    /// takes its keys straight away and never queues pays nothing for it.
+    /// </summary>
+    public long IndexOrder { get; set; }
 
     private string? _blocker;
     private long _started;
@@ -45,11 +55,31 @@ internal sealed class WaitingTest
 /// </summary>
 internal sealed class WaitingTestIndex
 {
-    // Maps each constraint key to the set of tests waiting on that key
-    private readonly Dictionary<string, HashSet<WaitingTest>> _keyToTests = new();
+    // Orders a key's waiters by when they queued. ConstraintKeyGate assigns Sequence from a
+    // counter under its lock before it adds the waiter, so no two waiters in the index share one.
+    // IndexOrder only breaks a tie that should not arise: a comparer that called two waiters
+    // equal would drop one from its key's set, and the dropped one would wait for a start that
+    // never comes.
+    private sealed class BySequence : IComparer<WaitingTest>
+    {
+        public static readonly BySequence Instance = new();
+
+        public int Compare(WaitingTest? x, WaitingTest? y)
+        {
+            var bySequence = x!.Sequence.CompareTo(y!.Sequence);
+
+            return bySequence != 0 ? bySequence : x.IndexOrder.CompareTo(y.IndexOrder);
+        }
+    }
+
+    // Maps each constraint key to the tests waiting on that key, earliest first
+    private readonly Dictionary<string, SortedSet<WaitingTest>> _keyToTests = new();
 
     // Master set of all waiting tests (for fast membership checks and count)
     private readonly HashSet<WaitingTest> _allTests = new();
+
+    // Only ever read under the caller's lock, as every operation on this index is.
+    private long _nextIndexOrder;
 
     /// <summary>
     /// Gets the number of waiting tests currently in the index.
@@ -71,23 +101,7 @@ internal sealed class WaitingTestIndex
     /// or <c>null</c>.
     /// </summary>
     public WaitingTest? EarliestWaiterFor(string key)
-    {
-        if (!_keyToTests.TryGetValue(key, out var tests))
-        {
-            return null;
-        }
-
-        WaitingTest? earliest = null;
-        foreach (var test in tests)
-        {
-            if (earliest is null || test.Sequence < earliest.Sequence)
-            {
-                earliest = test;
-            }
-        }
-
-        return earliest;
-    }
+        => _keyToTests.TryGetValue(key, out var tests) ? tests.Min : null;
 
     /// <summary>
     /// Adds a waiting test to all key indexes.
@@ -95,6 +109,7 @@ internal sealed class WaitingTestIndex
     public void Add(WaitingTest waitingTest)
     {
         _allTests.Add(waitingTest);
+        waitingTest.IndexOrder = ++_nextIndexOrder;
 
         var keys = waitingTest.ConstraintKeys;
         var keyCount = keys.Count;
@@ -103,10 +118,14 @@ internal sealed class WaitingTestIndex
             var key = keys[i];
             if (!_keyToTests.TryGetValue(key, out var tests))
             {
-                tests = new HashSet<WaitingTest>();
+                tests = new SortedSet<WaitingTest>(BySequence.Instance);
                 _keyToTests[key] = tests;
             }
-            tests.Add(waitingTest);
+
+            var added = tests.Add(waitingTest);
+            // The order is total, so this can only fire if the same waiter is added twice, or
+            // names one key twice — not for two distinct waiters compared equal.
+            Debug.Assert(added, "This waiting test is already in the queue for this key.");
         }
     }
 
@@ -152,6 +171,31 @@ internal sealed class WaitingTestIndex
             {
                 // HashSet.UnionWith handles deduplication
                 candidates.UnionWith(tests);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Populates the supplied set with the only waiting tests that releasing
+    /// <paramref name="releasedKeys"/> can start: the earliest waiter for each released key.
+    /// </summary>
+    /// <remarks>
+    /// This rests on the admission rule in ConstraintKeyGate.StartCandidates: a waiting test may
+    /// start only if it is the earliest waiter for every key it wants. A later waiter for a
+    /// released key is therefore rejected, because the earliest waiter for that key wants it too;
+    /// and a waiter that is earliest for none of the released keys is rejected on a key it is not
+    /// earliest for, which this release did not change. So the tests left out are exactly the
+    /// ones that rule would have rejected, and a release costs a pass over the keys rather than a
+    /// pass over all their waiters. Changing that rule means changing this.
+    /// </remarks>
+    public void GetEarliestCandidatesForReleasedKeys(IReadOnlyList<string> releasedKeys, HashSet<WaitingTest> candidates)
+    {
+        var keyCount = releasedKeys.Count;
+        for (var i = 0; i < keyCount; i++)
+        {
+            if (_keyToTests.TryGetValue(releasedKeys[i], out var tests) && tests.Min is { } earliest)
+            {
+                candidates.Add(earliest);
             }
         }
     }

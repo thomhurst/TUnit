@@ -19,6 +19,28 @@ public class TestEntryBuilderTests
     private static TestEntryBuilder<object> Builder(Func<IDataSourceAttribute[]>? sources = null) =>
         new(Metadata, static (_, _) => new object(), static (_, _, _, _) => default, static _ => [], "main.cs", sources);
 
+    // The generator calls these three factories with positional arguments, so their parameter
+    // order is part of the contract between TUnit.Core and TUnit.Core.SourceGenerator. Six of the
+    // eight parameters are int: reordering them would not break the build, it would silently move
+    // line numbers into column numbers. Changing this list means changing
+    // TestMetadataGenerator.WritePlainTestEntryFactoryCall and its snapshots as well.
+    private static readonly string[] PlainFactoryParameterOrder =
+    [
+        "methodName", "fullyQualifiedName", "lineNumber", "methodIndex", "attributeGroupIndex",
+        "startColumnNumber", "endLineNumber", "endColumnNumber"
+    ];
+
+    [Test]
+    [Arguments(nameof(TestEntryBuilder<object>.CreateVoid))]
+    [Arguments(nameof(TestEntryBuilder<object>.CreateTask))]
+    [Arguments(nameof(TestEntryBuilder<object>.CreateValueTask))]
+    public async Task PlainFactoryParameterOrderMatchesGeneratedCall(string factoryName)
+    {
+        var parameters = typeof(TestEntryBuilder<object>).GetMethod(factoryName)!.GetParameters();
+        await Assert.That(string.Join(", ", parameters.Select(p => p.Name)))
+            .IsEqualTo(string.Join(", ", PlainFactoryParameterOrder));
+    }
+
     [Test]
     public async Task PlainEntriesMatchFactory()
     {

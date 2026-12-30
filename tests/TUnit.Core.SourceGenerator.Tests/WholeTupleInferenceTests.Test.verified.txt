@@ -50,7 +50,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                         return default(global::System.Threading.Tasks.ValueTask);
                     }
                 default:
-                    throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
             }
         }
         catch (global::System.Exception ex)
@@ -177,7 +177,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                 default:
                     if (args.Length < 1)
                     {
-                        throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                     }
                     instance.ValueParams<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                     return default(global::System.Threading.Tasks.ValueTask);
@@ -280,7 +280,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                         return default(global::System.Threading.Tasks.ValueTask);
                     }
                 default:
-                    throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
             }
         }
         catch (global::System.Exception ex)
@@ -407,7 +407,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                 default:
                     if (args.Length < 1)
                     {
-                        throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                     }
                     instance.ReferenceParams<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                     return default(global::System.Threading.Tasks.ValueTask);
@@ -510,7 +510,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTu
                         return default(global::System.Threading.Tasks.ValueTask);
                     }
                 default:
-                    throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
             }
         }
         catch (global::System.Exception ex)
@@ -610,7 +610,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                         return default(global::System.Threading.Tasks.ValueTask);
                     }
                 default:
-                    throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
             }
         }
         catch (global::System.Exception ex)
@@ -710,7 +710,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<i
                         return default(global::System.Threading.Tasks.ValueTask);
                     }
                 default:
-                    throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
             }
         }
         catch (global::System.Exception ex)
@@ -895,16 +895,12 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                switch (args.Length)
+                if (args.Length != 1)
                 {
-                    case 1:
-                        {
-                            instance.WholeRow<global::System.Tuple<int, string>>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }));
-                            return default(global::System.Threading.Tasks.ValueTask);
-                        }
-                    default:
-                        throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                 }
+                instance.WholeRow<global::System.Tuple<int, string>>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }));
+                return default(global::System.Threading.Tasks.ValueTask);
             }
         }
         catch (global::System.Exception ex)
@@ -1086,7 +1082,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                         return default(global::System.Threading.Tasks.ValueTask);
                     }
                 default:
-                    throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
             }
         }
         catch (global::System.Exception ex)
@@ -1213,7 +1209,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                 default:
                     if (args.Length < 1)
                     {
-                        throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                     }
                     instance.ValueParams<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                     return default(global::System.Threading.Tasks.ValueTask);
@@ -1343,7 +1339,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                 default:
                     if (args.Length < 1)
                     {
-                        throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                     }
                     instance.ValueArray<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                     return default(global::System.Threading.Tasks.ValueTask);
@@ -1446,7 +1442,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                         return default(global::System.Threading.Tasks.ValueTask);
                     }
                 default:
-                    throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
             }
         }
         catch (global::System.Exception ex)
@@ -1573,7 +1569,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                 default:
                     if (args.Length < 1)
                     {
-                        throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                     }
                     instance.ReferenceParams<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                     return default(global::System.Threading.Tasks.ValueTask);
@@ -1703,7 +1699,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                 default:
                     if (args.Length < 1)
                     {
-                        throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                     }
                     instance.ReferenceArray<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                     return default(global::System.Threading.Tasks.ValueTask);
@@ -1810,7 +1806,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -1840,7 +1836,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -2013,7 +2009,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                         default:
                             if (args.Length < 1)
                             {
-                                throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             instance.Params<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                             return default(global::System.Threading.Tasks.ValueTask);
@@ -2073,7 +2069,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                         default:
                             if (args.Length < 1)
                             {
-                                throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             instance.Params<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<long, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<long, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<long, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                             return default(global::System.Threading.Tasks.ValueTask);
@@ -2249,7 +2245,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                         default:
                             if (args.Length < 1)
                             {
-                                throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             instance.Array<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                             return default(global::System.Threading.Tasks.ValueTask);
@@ -2309,7 +2305,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                         default:
                             if (args.Length < 1)
                             {
-                                throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             instance.Array<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<long, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<long, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<long, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                             return default(global::System.Threading.Tasks.ValueTask);
@@ -2458,7 +2454,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -2488,7 +2484,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -2619,16 +2615,12 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                switch (args.Length)
+                if (args.Length != 1)
                 {
-                    case 1:
-                        {
-                            instance.WholeRow<global::System.Tuple<int, string>>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }));
-                            return default(global::System.Threading.Tasks.ValueTask);
-                        }
-                    default:
-                        throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                 }
+                instance.WholeRow<global::System.Tuple<int, string>>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }));
+                return default(global::System.Threading.Tasks.ValueTask);
             }
         }
         catch (global::System.Exception ex)
@@ -2891,16 +2883,12 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
                     }
                     else
                     {
-                        switch (args.Length)
+                        if (args.Length != 1)
                         {
-                            case 1:
-                                {
-                                    instance.Reference<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }));
-                                    return default(global::System.Threading.Tasks.ValueTask);
-                                }
-                            default:
-                                throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                         }
+                        instance.Reference<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }));
+                        return default(global::System.Threading.Tasks.ValueTask);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -2920,16 +2908,12 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
                     }
                     else
                     {
-                        switch (args.Length)
+                        if (args.Length != 1)
                         {
-                            case 1:
-                                {
-                                    instance.Reference<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<long, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<long, string>)new global::System.Tuple<long, string>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<long, string>>(__tupleFallback0) }));
-                                    return default(global::System.Threading.Tasks.ValueTask);
-                                }
-                            default:
-                                throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                         }
+                        instance.Reference<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<long, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<long, string>)new global::System.Tuple<long, string>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<long, string>>(__tupleFallback0) }));
+                        return default(global::System.Threading.Tasks.ValueTask);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -3075,7 +3059,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -3105,7 +3089,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -3251,7 +3235,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -3281,7 +3265,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -3427,7 +3411,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -3457,7 +3441,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -3621,7 +3605,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "extra", new 
                 default:
                     if (args.Length < 1)
                     {
-                        throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                     }
                     instance.Array<long>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[i]))) : global::System.Array.Empty<long>()));
                     return default(global::System.Threading.Tasks.ValueTask);
@@ -3981,7 +3965,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -4011,7 +3995,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -4157,7 +4141,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -4187,7 +4171,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -4333,7 +4317,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -4363,7 +4347,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                                 return default(global::System.Threading.Tasks.ValueTask);
                             }
                         default:
-                            throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
                     }
                 }
                 catch (global::System.Exception ex)
@@ -4505,7 +4489,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                         return default(global::System.Threading.Tasks.ValueTask);
                     }
                 default:
-                    throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
             }
         }
         catch (global::System.Exception ex)
@@ -4632,7 +4616,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                 default:
                     if (args.Length < 1)
                     {
-                        throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                     }
                     instance.ValueParams<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                     return default(global::System.Threading.Tasks.ValueTask);
@@ -4762,7 +4746,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                 default:
                     if (args.Length < 1)
                     {
-                        throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                     }
                     instance.ValueArray<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                     return default(global::System.Threading.Tasks.ValueTask);
@@ -4865,7 +4849,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                         return default(global::System.Threading.Tasks.ValueTask);
                     }
                 default:
-                    throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
             }
         }
         catch (global::System.Exception ex)
@@ -4992,7 +4976,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                 default:
                     if (args.Length < 1)
                     {
-                        throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                     }
                     instance.ReferenceParams<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                     return default(global::System.Threading.Tasks.ValueTask);
@@ -5122,7 +5106,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "extra", new g
                 default:
                     if (args.Length < 1)
                     {
-                        throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                     }
                     instance.ReferenceArray<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()));
                     return default(global::System.Threading.Tasks.ValueTask);
@@ -5225,7 +5209,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                         return default(global::System.Threading.Tasks.ValueTask);
                     }
                 default:
-                    throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
             }
         }
         catch (global::System.Exception ex)
@@ -5325,7 +5309,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new glo
                         return default(global::System.Threading.Tasks.ValueTask);
                     }
                 default:
-                    throw new global::System.ArgumentException($"Expected between 1 and 2 arguments, but got {args.Length}");
+                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween(1, 2, args.Length);
             }
         }
         catch (global::System.Exception ex)

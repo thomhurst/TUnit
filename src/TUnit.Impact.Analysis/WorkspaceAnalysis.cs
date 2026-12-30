@@ -520,8 +520,10 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         // Run even without candidates: a generator can stop writing a file, which only the merge base then has.
         if (before?.GetProject(project.Id) is not { } old)
         {
-            // Nothing to compare with: an initializer of the output may have dropped a registration.
+            // Nothing to compare with: an initializer of the output may have dropped a registration, or a type a base. The output with
+            // that base can be gone, so this does not depend on the current output.
             source.Touched.MayHaveDropped |= candidates.Count > 0;
+            source.RecordBases(true);
             return candidates;
         }
 
@@ -585,6 +587,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                     // New output can declare a constructor of a partial type that existed already.
                     source.RecordInitialization(earlierRoot, currentRoot);
+                    source.RecordBases(TypeChanges.ChangesGeneratedBases(earlierRoot, currentRoot));
                     source.CompareGenerated(tree.FilePath, earlier, tree, token);
                 }
             }
@@ -599,7 +602,9 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
             foreach (var (_, tree) in removed)
             {
-                source.RecordInitialization(tree.GetRoot(token), CSharpSyntaxTree.ParseText("").GetRoot(token));
+                var gone = CSharpSyntaxTree.ParseText("").GetRoot(token);
+                source.RecordInitialization(tree.GetRoot(token), gone);
+                source.RecordBases(TypeChanges.ChangesGeneratedBases(tree.GetRoot(token), gone));
             }
 
             if (removed.Length > 0 && await GetOldCompilationAsync() is { } compilation)
@@ -631,6 +636,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         {
             Console.Error.WriteLine($"Cannot run the source generators of {project.Name} on the merge base. Counting their output as changed. {error.Message}");
             source.Touched.MayHaveDropped |= candidates.Count > 0;
+            source.RecordBases(true);
             return candidates;
         }
     }
@@ -830,8 +836,13 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     private static IEnumerable<IGrouping<string, SyntaxTree>> Files(Compilation compilation) =>
         compilation.SyntaxTrees.GroupBy(tree => tree.FilePath, StringComparer.Ordinal);
 
+    // The workspace references projects as source, so the compiler knows which of their methods are async and reports CS4014 for calls
+    // that a build against their assemblies accepts. The warning does not change what a call binds to.
+    private static bool IsError(Diagnostic diagnostic) =>
+        diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsSuppressed && diagnostic.Id != "CS4014";
+
     // With an unchanged surface (or scoped symbol-level invalidation), only changed or symbol-invalidated files can introduce errors.
-    private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, ProjectIndex cached,
+    internal static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, ProjectIndex cached,
         IReadOnlyDictionary<string, string> hashes, CancellationToken token, string? root = null,
         IReadOnlySet<string>? invalidatedNames = null, IReadOnlySet<string>? invalidatedBaseTypes = null,
         IReadOnlyDictionary<string, string>? generatedPathMap = null)
@@ -851,7 +862,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             foreach (var tree in file)
             {
                 var error = compilation.GetSemanticModel(tree).GetDiagnostics(cancellationToken: token)
-                    .FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsSuppressed);
+                    .FirstOrDefault(IsError);
                 if (error != null)
                 {
                     // Suppressors run on the whole compilation.
@@ -939,10 +950,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         }
     }
 
-    private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, CancellationToken token)
+    internal static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, CancellationToken token)
     {
-        static bool IsError(Diagnostic diagnostic) => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsSuppressed;
-
         var error = compilation.GetDiagnostics(token).FirstOrDefault(IsError);
         if (error is not { IsWarningAsError: true })
         {
@@ -1604,7 +1613,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     foreach (var (path, part) in cached.Files)
                     {
                         source.MergeFile(spec.AssemblyName, part.Index, reachable ? (part.Reach ?? []) : [], visible,
-                            part.IsGenerated ? path : null, compilation: null);
+                            part.IsGenerated ? path : null, compilation: null, path: path);
                     }
 
                     continue;
@@ -1744,7 +1753,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 foreach (var (path, part) in index.Files)
                 {
                     source.MergeFile(compilation.AssemblyName!, part.Index, reachable ? (part.Reach ?? []) : [], visible,
-                        part.IsGenerated ? path : null, compilation);
+                        part.IsGenerated ? path : null, compilation, path: path);
                 }
 
                 if (source.PendingRebinds is { Count: > 0 } pending)
@@ -2161,7 +2170,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             foreach (var (path, part) in index.Files)
             {
                 source.MergeFile(compilation.AssemblyName!, part.Index, reachable ? (part.Reach ?? []) : [], visible,
-                    part.IsGenerated ? path : null, compilation);
+                    part.IsGenerated ? path : null, compilation, path: path);
             }
 
             if (source.PendingRebinds is { Count: > 0 } pending)

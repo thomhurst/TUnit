@@ -901,7 +901,10 @@ def mixed_edits(temp):
     (repo / "web/app.ts").write_text("1")
     (repo / "web/old.ts").write_text("1")
     (repo / "Library/Library.csproj").write_text(
-        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>')
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>'
+        '<ItemGroup><Compile Update="Template.cs" CopyToOutputDirectory="PreserveNewest"/></ItemGroup></Project>')
+    template = repo / "Library/Template.cs"
+    template.write_text("// one\nnamespace Library;\npublic static class Template { }\n")
     code = repo / "Library/Code.cs"
     # Not "Add": collection initializers call that name, so --semantic alone keeps the suite.
     code.write_text("""
@@ -949,6 +952,8 @@ public class SuiteTests
         ("a body and an unused import", [add, (report, "namespace Library;", "using System.Text;\nnamespace Library;")], {"Adds"}),
         ("a body and new members", [add, (report, "public string", "private int _count; public int Count() => _count; public string")], {"Adds", "Title"}),
         ("an initializer", [(report, '"report"', '"summary"')], {"Title"}),
+        # A test can read the text of the copy.
+        ("a comment in a copied file", [(template, "// one", "// two")], {"Adds", "Greets", "Title", "Unrelated"}),
     ]
 
     def select(*options):
