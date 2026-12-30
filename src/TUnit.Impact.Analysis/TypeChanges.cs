@@ -84,8 +84,8 @@ internal sealed class TypeChanges
     internal HashSet<string> BaseNames { get; } = new(StringComparer.Ordinal);
     // Why the versions cannot be compared, when Compare returns null.
     private string? _reason;
-    // Types that only the new version has, and base types that the edit added, as the type and the name of the base. Another
-    // file can declare more of a partial type, so these leave it out.
+    // Types that only the new version has, and base types that the edit added, as the type and each name that the base is written
+    // with. Another file can declare more of a partial type, so these leave it out.
     internal HashSet<string> AddedTypes { get; } = new(StringComparer.Ordinal);
     internal HashSet<(string Type, string Base)> AddedBases { get; } = [];
     internal List<Import> AddedImports { get; } = [];
@@ -444,7 +444,10 @@ internal sealed class TypeChanges
     /// <summary>The name of a base type as written, without its namespace but with its number of type arguments.</summary>
     internal static string BaseName(TypeSyntax type) => WrittenNames(type).LastOrDefault() ?? "";
 
-    /// <summary>The same name after the names that qualify it. A new type can take the name of Outer in Outer.Base, which then names another base.</summary>
+    /// <summary>
+    /// The names in a base type as written, with their number of type arguments. A new type can take the name of Outer in Outer.Base,
+    /// which then names another base.
+    /// </summary>
     internal static IEnumerable<string> WrittenNames(TypeSyntax type) => type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>()
         .Select(name => name.Identifier.ValueText + (name is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : ""));
 

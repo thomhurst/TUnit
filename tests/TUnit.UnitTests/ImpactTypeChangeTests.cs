@@ -75,7 +75,8 @@ public class ImpactTypeChangeTests
         var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
         foreach (var (path, part) in index.Files)
         {
-            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation, path: path);
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation,
+                path: WorkspaceCache.NormalizePath(path, Directory.GetCurrentDirectory()));
         }
 
         WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default);

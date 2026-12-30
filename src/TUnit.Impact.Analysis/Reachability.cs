@@ -82,7 +82,7 @@ internal sealed class Reachability
         public HashSet<string> Callbacks { get; set; } = [];
         // Types of properties and serializable fields. A serializer that receives this type creates them too.
         public HashSet<string> ValueTypes { get; set; } = [];
-        // The names in the base list, as TypeChanges.BaseName writes them, and the names that they stand for behind an alias.
+        // The names in the base list, as TypeChanges.WrittenNames writes them, and the names that they stand for behind an alias.
         public HashSet<string> Parents { get; set; } = [];
         // Types in the declaration, such as base types and constraints. A change to one of them changes this type too.
         public HashSet<string> Uses { get; set; } = [];
