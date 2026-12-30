@@ -29,7 +29,7 @@ internal static class RetryHelper
                 }
 
                 // The run is over, so another attempt would be cancelled in the same place.
-                if (attempt >= maxRetries || ex is ParallelSlotWaitCanceledException)
+                if (attempt >= maxRetries || ex is RunCanceledException)
                 {
                     throw;
                 }

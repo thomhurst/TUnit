@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using TUnit.Core;
 using TUnit.Core.Interfaces;
 using TUnit.Core.Tracking;
@@ -80,13 +81,18 @@ internal sealed class PlaywrightFixtureLifecycle
             test?.HasRunInitializers = true;
 
             // Cache failures within an attempt, just like ordinary fixture initialization.
-            _initialization = InvokeAsync(fixture, context.ClassContext.AssemblyContext.TestSessionContext.RunCancellationToken);
+            _initialization = InvokeAsync(fixture, context.ClassContext.AssemblyContext.TestSessionContext);
             return _initialization;
         }
     }
 
-    private static async Task InvokeAsync(IAsyncInitializer fixture, CancellationToken cancellationToken)
-        => await ObjectInitializer.InvokeAsync(fixture, cancellationToken).ConfigureAwait(false);
+    private static async Task InvokeAsync(IAsyncInitializer fixture, TestSessionContext session)
+    {
+        if (await ObjectInitializer.InvokeAndRecordAsync(fixture, session).ConfigureAwait(false) is { } exception)
+        {
+            ExceptionDispatchInfo.Capture(exception).Throw();
+        }
+    }
 
     /// <summary>
     /// Waits for setup to finish. Cancellation can stop the caller waiting while asynchronous

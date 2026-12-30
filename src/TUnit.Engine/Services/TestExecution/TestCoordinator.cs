@@ -256,7 +256,7 @@ internal sealed class TestCoordinator : ITestCoordinator
 
             await _eventReceiverOrchestrator.InvokeTestSkippedEventReceiversAsync(test.Context, cancellationToken).ConfigureAwait(false);
         }
-        catch (ParallelSlotWaitCanceledException)
+        catch (RunCanceledException)
         {
             test.SetResult(TestState.Cancelled);
         }

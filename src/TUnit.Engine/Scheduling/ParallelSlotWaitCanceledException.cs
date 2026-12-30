@@ -7,4 +7,4 @@ namespace TUnit.Engine.Scheduling;
 /// here, and none of them has failed.
 /// </summary>
 internal sealed class ParallelSlotWaitCanceledException(CancellationToken cancellationToken)
-    : OperationCanceledException(cancellationToken);
+    : RunCanceledException(cancellationToken);

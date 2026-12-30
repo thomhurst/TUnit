@@ -295,6 +295,21 @@ internal sealed class DataRowScopeCollection
             });
         }
 
+        private List<object> GetScopedObjects()
+        {
+            lock (_ownershipLock)
+            {
+                List<object> objects = [.. _roots];
+#if NET
+                foreach (var owned in _ownedObjects) objects.Add(owned.Key);
+#else
+                // The table cannot be enumerated here. The pins are those of its objects that are disposable.
+                objects.AddRange(_pinnedObjects);
+#endif
+                return objects;
+            }
+        }
+
         internal void RetainDiscoveryReference() => Interlocked.Increment(ref _references);
 
         internal ValueTask DisposeAsync()
@@ -303,6 +318,11 @@ internal sealed class DataRowScopeCollection
         internal async ValueTask ReleaseReferenceAsync()
         {
             if (Interlocked.Decrement(ref _references) != 0) return;
+            if (_scope is not (IAsyncDisposable or IDisposable)) return;
+
+            // The scope disposes these itself, without the tracker, so wait here for those still initializing.
+            foreach (var instance in GetScopedObjects())
+                await ObjectInitializer.WaitBeforeDisposalAsync(instance).ConfigureAwait(false);
 
             if (_scope is IAsyncDisposable asyncDisposable)
             {

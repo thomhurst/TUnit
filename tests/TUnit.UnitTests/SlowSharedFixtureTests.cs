@@ -6,8 +6,11 @@ using TUnit.Core;
 using TUnit.Core.Enums;
 using TUnit.Core.Interfaces;
 using TUnit.Core.Tracking;
+using TUnit.Engine;
 using TUnit.Engine.Scheduling;
 using TUnit.Engine.Services;
+using TUnit.Engine.Services.TestExecution;
+using TUnit.Playwright;
 
 namespace TUnit.UnitTests;
 
@@ -185,6 +188,104 @@ public class SlowSharedFixtureTests
         await Assert.That(fixture.IsDisposed).IsTrue();
     }
 
+    // A fixture can own resources that a fixture inside it still uses while that one stops.
+    [Test]
+    public async Task CancellingTheRun_KeepsTheEagerParent_UntilItsChildHasStopped()
+    {
+        await using var engine = new EngineSlice();
+        var parent = await ResolveAsync<ParentFixture>(SharedType.Keyed, eager: true);
+        var test = engine.CreateTest(parent);
+        engine.Eager.Start([test]);
+        await parent.Inner.Started.WaitAsync(HangTimeout);
+
+        engine.Run.Cancel();
+        await parent.Inner.Cancelled.WaitAsync(HangTimeout);
+
+        var cleanup = engine.CleanupAsync(test);
+        await Assert.That(engine.Eager.WaitAsync().IsCompleted).IsFalse();
+        await Assert.That(cleanup.IsCompleted).IsFalse();
+        await Assert.That(parent.IsDisposed).IsFalse();
+
+        parent.Inner.Unwind.SetResult();
+        await cleanup.WaitAsync(HangTimeout);
+        await Assert.That(parent.IsDisposed).IsTrue();
+        await Assert.That(parent.Inner.IsDisposed).IsTrue();
+    }
+
+    [Test]
+    public async Task CleanupThatBeginsBeforeAnEagerFixtureStarts_WaitsUntilItHasStopped()
+    {
+        await using var engine = new EngineSlice();
+        var outer = await ResolveAsync<CancellableOuterFixture>(SharedType.Keyed, eager: true);
+        var test = engine.CreateTest(outer);
+        engine.Eager.Start([test]);
+        await outer.Inner.Started.WaitAsync(HangTimeout);
+
+        var cleanup = engine.CleanupAsync(test);
+        await Assert.That(outer.Started.IsCompleted).IsFalse();
+
+        outer.Inner.Gate.SetResult();
+        await outer.Started.WaitAsync(HangTimeout);
+        engine.Run.Cancel();
+        await outer.Cancelled.WaitAsync(HangTimeout);
+        await Assert.That(cleanup.IsCompleted).IsFalse();
+        await Assert.That(outer.IsDisposed).IsFalse();
+
+        outer.Unwind.SetResult();
+        await cleanup.WaitAsync(HangTimeout);
+        await Assert.That(outer.IsDisposed).IsTrue();
+    }
+
+    [Test]
+    public async Task TestClassThatInitializesItself_IsDisposedOnceItHasStopped()
+    {
+        await using var engine = new EngineSlice();
+        var instance = new CancellableFixture();
+        var test = engine.CreateTest();
+        test.Context.Metadata.TestDetails.ClassInstance = instance;
+        var consumer = engine.InitializeAsync(test);
+        await instance.Started.WaitAsync(HangTimeout);
+
+        engine.Run.Cancel();
+        await Assert.That(await CatchAsync(consumer)).IsAssignableTo<OperationCanceledException>();
+
+        var disposal = TestExecutor.DisposeTestInstance(test);
+        await Assert.That(disposal.IsCompleted).IsFalse();
+        await Assert.That(instance.IsDisposed).IsFalse();
+
+        instance.Unwind.SetResult();
+        await disposal.WaitAsync(HangTimeout);
+        await Assert.That(instance.IsDisposed).IsTrue();
+    }
+
+    // The scope disposes the fixture itself, so the tracker cannot hold that back.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ScopeOfADataRow_IsDisposedOnceItsFixtureHasStopped(bool nested)
+    {
+        await using var engine = new EngineSlice();
+        var parent = new ParentFixture();
+        var scopes = new DataRowScopeCollection();
+        var scope = new Scope();
+        scopes.RegisterObject(scopes.Register(scope), nested ? parent : parent.Inner);
+        scopes.CaptureOwnership();
+        var test = engine.CreateTest();
+        var consumer = engine.Lifecycle.InitializeObjectForExecutionAsync(parent.Inner, test.Context);
+        await parent.Inner.Started.WaitAsync(HangTimeout);
+
+        engine.Run.Cancel();
+        await Assert.That(await CatchAsync(consumer)).IsAssignableTo<OperationCanceledException>();
+
+        var release = scopes.CompleteAsync().AsTask();
+        await Assert.That(release.IsCompleted).IsFalse();
+        await Assert.That(scope.IsDisposed).IsFalse();
+
+        parent.Inner.Unwind.SetResult();
+        await release.WaitAsync(HangTimeout);
+        await Assert.That(scope.IsDisposed).IsTrue();
+    }
+
     // Nothing can stop such an initializer, so cancelling the run must not depend on it.
     [Test]
     public async Task CancellingTheRun_DoesNotWaitForAnEagerFixtureThatTakesNoToken()
@@ -237,6 +338,49 @@ public class SlowSharedFixtureTests
 
         await Assert.That(await CatchAsync(consumer)).IsAssignableTo<OperationCanceledException>();
         fixture.Gate.SetResult();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CancellingTheRun_DoesNotFailOrRetryTheTestThatStartsAConstructorArgument(bool cancellable)
+    {
+        await using var engine = new EngineSlice();
+        var gated = await ResolveAsync<GatedFixture<Uncancellable>>(SharedType.Keyed, eager: false);
+        var stopping = await ResolveAsync<CancellableFixture>(SharedType.Keyed, eager: false);
+        stopping.Unwind.SetResult();
+        object fixture = cancellable ? stopping : gated;
+        var test = engine.CreateTest(fixture);
+        test.Context.Metadata.TestDetails.RetryLimit = 3;
+        var attempts = 0;
+
+        var execution = RetryHelper.ExecuteWithRetry(test.Context, async () =>
+        {
+            attempts++;
+            await engine.Lifecycle.InitializeObjectForExecutionAsync(fixture, test.Context);
+        });
+        await (cancellable ? stopping.Started : gated.Started).WaitAsync(HangTimeout);
+        await Assert.That(test.HasRunInitializers).IsTrue();
+
+        engine.Run.Cancel();
+
+        await Assert.That(await CatchAsync(execution)).IsTypeOf<RunCanceledException>();
+        await Assert.That(attempts).IsEqualTo(1);
+        gated.Gate.SetResult();
+    }
+
+    [Test]
+    public async Task CancellingTheRun_DoesNotHideThatAConstructorArgumentFailed()
+    {
+        await using var engine = new EngineSlice();
+        var fixture = await ResolveAsync<GatedFixture<Uncancellable>>(SharedType.Keyed, eager: false);
+        var failure = new InvalidOperationException("the fixture did not start");
+        fixture.Gate.SetException(failure);
+        engine.Run.Cancel();
+
+        var consumer = engine.Lifecycle.InitializeObjectForExecutionAsync(fixture, engine.CreateTest(fixture).Context);
+
+        await Assert.That(await CatchAsync(consumer)).IsSameReferenceAs(failure);
     }
 
     // Other tests can share the fixture, so it must outlive the test that started it.
@@ -311,6 +455,43 @@ public class SlowSharedFixtureTests
         await Assert.That(messages.Single()).IsEqualTo($"Fixture GatedFixture<Recorded> (Keyed) {outcome} {milliseconds} ms");
     }
 
+    // Such a fixture caches its initialization itself.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task SharedAttemptFixture_IsRecordedOnce(bool succeeds)
+    {
+        await using var engine = new EngineSlice();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fixture = new GatedContextFixture(gate.Task) { BrowserFixture = null! };
+        SharedFixtureRegistry.Register(fixture, SharedType.PerClass, eager: false);
+        var tests = new[] { engine.CreateTest(), engine.CreateTest() };
+
+        var consumers = tests.Select(test =>
+            ((ITestAttemptInitializer) fixture).InitializeForTestAttemptAsync(test.Context, test, CancellationToken.None).AsTask()).ToArray();
+        await Assert.That(engine.Session.FixtureInitializations).IsEmpty();
+        var failure = succeeds ? null : new InvalidOperationException("the fixture did not start");
+        if (failure is null)
+        {
+            gate.SetResult();
+        }
+        else
+        {
+            gate.SetException(failure);
+        }
+
+        foreach (var consumer in consumers)
+        {
+            await Assert.That(await CatchAsync(consumer)).IsSameReferenceAs(failure);
+        }
+
+        var initialization = engine.Session.FixtureInitializations.Single();
+        await Assert.That(initialization.FixtureType).IsEqualTo(typeof(GatedContextFixture));
+        await Assert.That(initialization.Shared).IsEqualTo(SharedType.PerClass);
+        await Assert.That(initialization.IsEager).IsFalse();
+        await Assert.That(initialization.Exception).IsSameReferenceAs(failure);
+    }
+
     [Test]
     public async Task OnlySharedFixtures_AreRecorded()
     {
@@ -349,6 +530,18 @@ public class SlowSharedFixtureTests
             var row = await GetRowAsync(source);
             await Assert.That(row.Select(x => SharedFixtureRegistry.IsEager(x!))).IsEquivalentTo(row.Select((_, i) => shared[i] != SharedType.None));
         }
+    }
+
+    // The analyzer rejects a struct as a type argument, which is copied for each test. This one is not.
+    [Test]
+    public async Task EagerStruct_IsSharedWhenItsTypeIsAnArgument()
+    {
+        var source = new ClassDataSourceAttribute(typeof(PlainStruct)) { Shared = [SharedType.PerClass], Eager = true };
+
+        var fixture = (await GetRowAsync(source)).Single()!;
+
+        await Assert.That(SharedFixtureRegistry.IsEager(fixture)).IsTrue();
+        await Assert.That((await GetRowAsync(source)).Single()).IsSameReferenceAs(fixture);
     }
 
     private static async Task<T> ResolveAsync<T>(SharedType shared, bool eager, string? key = null)
@@ -401,6 +594,7 @@ public class SlowSharedFixtureTests
     private sealed class Uncancellable;
     private sealed class Recorded;
     private sealed class Plain;
+    private struct PlainStruct;
 
     private sealed class GatedFixture<TMarker> : IAsyncInitializer, IDisposable
     {
@@ -442,7 +636,7 @@ public class SlowSharedFixtureTests
         public void Dispose() => IsDisposed = true;
     }
 
-    private sealed class CancellableFixture : ICancellableAsyncInitializer, IDisposable
+    private class CancellableFixture : ICancellableAsyncInitializer, IDisposable
     {
         private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -465,6 +659,36 @@ public class SlowSharedFixtureTests
         }
 
         public void Dispose() => IsDisposed = true;
+    }
+
+    private sealed class CancellableOuterFixture : CancellableFixture
+    {
+        public GatedFixture<CancellableOuterFixture> Inner { get; } = new();
+    }
+
+    private sealed class ParentFixture : IAsyncInitializer, IDisposable
+    {
+        public CancellableFixture Inner { get; } = new();
+
+        public bool IsDisposed { get; private set; }
+
+        public Task InitializeAsync() => Task.CompletedTask;
+
+        public void Dispose() => IsDisposed = true;
+    }
+
+    private sealed class Scope : IDisposable
+    {
+        public bool IsDisposed { get; private set; }
+
+        public void Dispose() => IsDisposed = true;
+    }
+
+    private sealed class GatedContextFixture(Task gate) : ContextFixture
+    {
+        public override Task InitializeAsync() => gate;
+
+        public override ValueTask DisposeAsync() => default;
     }
 
     private sealed class BothInitializers : IAsyncInitializer, ICancellableAsyncInitializer
@@ -499,7 +723,7 @@ public class SlowSharedFixtureTests
             return Task.CompletedTask;
         }
 
-        public ValueTask InitializeForTestAttemptAsync(TestContext context, CancellationToken cancellationToken) => new(InitializeAsync());
+        public ValueTask InitializeForTestAttemptAsync(TestContext context, AbstractExecutableTest? test, CancellationToken cancellationToken) => new(InitializeAsync());
     }
 
     /// <summary>

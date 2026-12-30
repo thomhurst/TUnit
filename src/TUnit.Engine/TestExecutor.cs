@@ -449,7 +449,7 @@ internal class TestExecutor
         {
             executableTest.SetResult(TestState.Cancelled);
         }
-        catch (ParallelSlotWaitCanceledException)
+        catch (RunCanceledException)
         {
             executableTest.SetResult(TestState.Cancelled);
         }
@@ -885,6 +885,9 @@ internal class TestExecutor
             try
             {
                 var instance = test.Context.Metadata.TestDetails.ClassInstance;
+
+                // Cancelling the run ends the test before a class that initializes itself has stopped.
+                await ObjectInitializer.WaitBeforeDisposalAsync(instance).ConfigureAwait(false);
 
                 if (test.Context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
                 {

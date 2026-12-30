@@ -121,28 +121,35 @@ internal static class ObjectInitializer
         var eager = SharedFixtureRegistry.GetEagerInitialization(obj) is { IsCompleted: false } eagerInitialization
             ? eagerInitialization
             : null;
-        var cancellable = obj is ICancellableAsyncInitializer
-            && InitializationTasks.TryGetValue(obj, out var initialization)
-            && !initialization.IsCompleted
-                ? initialization
-                : null;
 
-        return eager is null && cancellable is null ? default : WaitAsync(eager, cancellable);
+        return eager is null && PendingCancellableInitialization(obj) is null ? default : WaitAsync(obj, eager);
 
-        static async ValueTask WaitAsync(Task? eager, Task? cancellable)
+        static async ValueTask WaitAsync(object obj, Task? eager)
         {
             if (eager is not null)
             {
                 await eager.ConfigureAwait(false);
             }
 
-            if (cancellable is not null)
-            {
-                // WhenAny does not throw: the tests that needed the object report the failure.
-                await Task.WhenAny(cancellable).ConfigureAwait(false);
-            }
+            // Only now: the object can have started while the eager initialization was running.
+            await WaitForCancellableInitializationAsync(obj).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Waits until an <see cref="ICancellableAsyncInitializer"/> that was started has returned, which can be
+    /// after those that wait for it were cancelled. Never fails.
+    /// </summary>
+    internal static Task WaitForCancellableInitializationAsync(object obj)
+        // WhenAny does not throw: the tests that needed the object report the failure.
+        => PendingCancellableInitialization(obj) is { } initialization ? Task.WhenAny(initialization) : Task.CompletedTask;
+
+    private static Task? PendingCancellableInitialization(object obj)
+        => obj is ICancellableAsyncInitializer
+            && InitializationTasks.TryGetValue(obj, out var initialization)
+            && !initialization.IsCompleted
+                ? initialization
+                : null;
 
     /// <summary>
     /// Checks if an object has been successfully initialized by ObjectInitializer.
@@ -224,6 +231,33 @@ internal static class ObjectInitializer
         CancellationToken ownerToken,
         bool isEager)
     {
+        var exception = await InvokeAndRecordAsync(asyncInitializer, session, ownerToken, isEager).ConfigureAwait(false);
+
+        if (exception is null)
+        {
+            completionSource.SetResult(true);
+            return;
+        }
+
+        // SetException rather than SetCanceled, so callers get the original exception object -
+        // including an OperationCanceledException thrown by InitializeAsync.
+        completionSource.SetException(exception);
+
+        // Cancelled callers have stopped waiting, so nothing else may observe the failure.
+        _ = completionSource.Task.Exception;
+    }
+
+    /// <summary>
+    /// Calls the initializer with the run's token, and records how long it took if the instance is shared.
+    /// Use this where an initialization starts, not where a test waits for it, so it is recorded once.
+    /// </summary>
+    /// <returns>The exception that the initializer threw, if any.</returns>
+    internal static async Task<Exception?> InvokeAndRecordAsync(
+        IAsyncInitializer asyncInitializer,
+        TestSessionContext? session,
+        CancellationToken ownerToken = default,
+        bool isEager = false)
+    {
         var shared = session is null ? null : SharedFixtureRegistry.GetSharedType(asyncInitializer);
         var startTime = shared is null ? default : DateTimeOffset.UtcNow;
         var stopwatch = shared is null ? null : Stopwatch.StartNew();
@@ -245,18 +279,7 @@ internal static class ObjectInitializer
                 asyncInitializer.GetType(), sharedType, isEager, startTime, stopwatch!.Elapsed, exception)).ConfigureAwait(false);
         }
 
-        if (exception is null)
-        {
-            completionSource.SetResult(true);
-            return;
-        }
-
-        // SetException rather than SetCanceled, so callers get the original exception object -
-        // including an OperationCanceledException thrown by InitializeAsync.
-        completionSource.SetException(exception);
-
-        // Cancelled callers have stopped waiting, so nothing else may observe the failure.
-        _ = completionSource.Task.Exception;
+        return exception;
     }
 
     private static async Task InvokeWithRunTokenAsync(IAsyncInitializer asyncInitializer, TestSessionContext? session, CancellationToken ownerToken)

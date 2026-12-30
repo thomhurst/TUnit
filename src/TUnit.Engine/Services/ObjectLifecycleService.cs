@@ -252,13 +252,20 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         // There is no per-test token yet: the test's own cancellation starts with its class instance.
         var cancellationToken = testContext.ClassContext.AssemblyContext.TestSessionContext.RunCancellationToken;
 
-        if (ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
+        try
         {
-            await InitializeNestedObjectsForExecutionAsync(obj, test, cancellationToken);
-        }
+            if (ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
+            {
+                await InitializeNestedObjectsForExecutionAsync(obj, test, cancellationToken);
+            }
 
-        var initialization = ObjectInitializer.InitializeAsync(obj, cancellationToken, test);
-        await (initialization.IsCompleted ? initialization : AwaitInitializationAsync(initialization.AsTask(), test));
+            var initialization = ObjectInitializer.InitializeAsync(obj, cancellationToken, test);
+            await (initialization.IsCompleted ? initialization : AwaitInitializationAsync(initialization.AsTask(), test));
+        }
+        catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested && exception is not RunCanceledException)
+        {
+            throw new RunCanceledException(cancellationToken);
+        }
     }
 
     /// <summary>

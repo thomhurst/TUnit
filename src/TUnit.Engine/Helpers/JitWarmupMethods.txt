@@ -742,6 +742,7 @@ TUnit.Engine.Services.HookExecutor::.ctor
 TUnit.Engine.Services.TestLifecycleCoordinator::.ctor
 TUnit.Core.Helpers.Counter::.ctor
 TUnit.Engine.Services.BeforeHookTaskCache::.ctor
+TUnit.Engine.Services.BeforeHookTaskCache+HookRun::.ctor
 TUnit.Engine.Services.AfterHookPairTracker::.ctor
 TUnit.Engine.Services.DispatchedFixtureCleanup::.ctor
 TUnit.Engine.TestExecutor::.ctor
@@ -772,6 +773,8 @@ TUnit.Engine.Services.TestFinder::.ctor
 TUnit.Engine.TestInitializer::.ctor
 TUnit.Engine.Services.TestExecution.TestCoordinator::.ctor
 TUnit.Engine.Framework.TUnitServiceProvider::get_FailFastCancellationSource
+TUnit.Core.TestSessionContext::set_RunCancellationToken
+TUnit.Core.TestSessionContext::set_EngineLogger
 TUnit.Engine.Services.ImpactSession::set_FailFast
 TUnit.Engine.Scheduling.NotInParallelLock::.ctor
 TUnit.Engine.Scheduling.MaxParallelismLimiter::.ctor
@@ -835,6 +838,7 @@ TUnit.Core.AmbientContexts::Set
 TUnit.Core.AmbientContexts::.ctor
 TUnit.Core.TestSessionContext::set_Id
 TUnit.Core.TestSessionContext::set_TestFilter
+TUnit.Engine.Services.EagerFixtureInitializer::.ctor
 TUnit.Engine.Services.StaticPropertyHandler::.ctor
 TUnit.Core.TestSessionContext::get_StaticPropertyContext
 TUnit.Engine.Services.DynamicTestQueue::.ctor
@@ -1403,6 +1407,8 @@ TUnit.Core.TestDetails::get_UnreceivedDataRowObjects
 TUnit.Core.Tracking.ObjectTracker::TrackObject
 TUnit.Core.Tracking.ObjectTracker::ShouldSkipTracking
 TUnit.Core.TestContext::InvalidateDisplayNameCache
+TUnit.Engine.Services.EagerFixtureInitializer::Start
+TUnit.Core.SharedFixtureRegistry::get_HasEagerFixtures
 TUnit.Engine.TestDiscoveryResult::.ctor
 TUnit.Engine.TestDiscoveryResult::get_ExecutionContext
 TUnit.Engine.Framework.TUnitServiceProvider::get_TestSessionCoordinator
@@ -1531,6 +1537,8 @@ TUnit.Engine.Scheduling.TestScheduler::RunPhasesConcurrentlyAsync
 TUnit.Engine.Scheduling.ParallelLimiterLanes::WaitForSlotAsync
 TUnit.Engine.Scheduling.MaxParallelismLimiter::WaitAsync
 TUnit.Core.ResizableSemaphore::WaitAsync
+TUnit.Engine.Scheduling.MaxParallelismLimiter::BeginWait
+TUnit.Engine.Scheduling.MaxParallelismLimiter::EndWait
 TUnit.Core.AbstractExecutableTest::set_HoldsParallelSlot
 TUnit.Engine.Scheduling.TestScheduler::ExecuteScheduledTestAsync
 TUnit.Core.AbstractExecutableTest::get_RequiresExecutionDedup
@@ -1545,11 +1553,15 @@ TUnit.Core.AbstractExecutableTest::set_State
 TUnit.Core.AbstractExecutableTest::set_StartTime
 TUnit.Core.TestContext::set_TestStart
 TUnit.Core.AbstractExecutableTest::set_BeforeHookTicks
+TUnit.Core.AbstractExecutableTest::set_SharedWorkWaitTicks
 TUnit.Engine.Scheduling.TestExecutionTelemetry::get_IsObserved
 TUnit.Engine.Scheduling.TestExecutionTelemetry::get_RecordPerTestDurations
 TUnit.Engine.Services.TestExecution.TestCoordinator::ExecuteTestAsync
 TUnit.Core.TestContext::get_InternalDiscoveredTest
 TUnit.Core.DiscoveredTest::get_TestExecutor
+TUnit.Core.AbstractExecutableTest::set_SlotOwner
+TUnit.Core.AbstractExecutableTest::set_SlotCancellationToken
+TUnit.Core.AbstractExecutableTest::set_ObserveSlotWait
 TUnit.Engine.Services.TestExecution.TestCoordinator::ExecuteTestCoreAsync
 TUnit.Engine.Services.TestExecution.TestStateManager::MarkRunning
 TUnit.Engine.TUnitMessageBus::InProgress
@@ -1663,7 +1675,9 @@ Microsoft.Testing.Platform.OutputDevice.Terminal.TestProgressState::GetOrCreateT
 Microsoft.Testing.Platform.OutputDevice.Terminal.TestNodeResultsState::.ctor
 Microsoft.Testing.Platform.OutputDevice.Terminal.TestDetailState::.ctor
 Microsoft.Testing.Platform.OutputDevice.Terminal.TerminalTestReporter::MakeControlCharactersVisible
+TUnit.Engine.Services.BeforeHookTaskCache::GetOrCreateBeforeTestSessionTask
 Microsoft.Testing.Platform.OutputDevice.Terminal.TerminalTestReporter::CreateControlCharSearchValues
+TUnit.Engine.TestExecutor::AwaitBeforeHooksAsync
 TUnit.Core.DefaultExecutor::ExecuteAsync
 Microsoft.Testing.Platform.OutputDevice.Terminal.TestNodeResultsState::AddRunningTestNode
 TUnit.Core.Hooks.HookBodyInvoker::InvokeAsync
@@ -1740,11 +1754,20 @@ TUnit.Engine.Services.ObjectLifecycleService::InitializeNestedObjectsAsync
 TUnit.Core.Discovery.ObjectGraphDiscoverer::GetFlattenedInitializerProperties
 TUnit.Core.TraceScopeRegistry::GetSharedType
 TUnit.Core.TUnitActivitySource::GetSourceForSharedType
+TUnit.Engine.Services.ObjectLifecycleService::TryClaimSpan
 TUnit.Core.Discovery.InitializerPropertyRegistry::GetProperties
 TUnit.Engine.Services.ObjectLifecycleService::InitializeInstanceOrObjectAsync
+TUnit.Engine.Services.ObjectLifecycleService::AwaitInitializationAsync
 TUnit.Core.ObjectInitializer::InitializeAsync
 TUnit.Core.Discovery.PropertyCacheManager::GetCachedProperties
 TUnit.Core.Discovery.PropertyCacheManager::CreatePropertyArray
+TUnit.Core.ObjectInitializer::InitializeCoreAsync
+TUnit.Core.ObjectInitializer::RunInitializerAsync
+TUnit.Core.ObjectInitializer::InvokeAndRecordAsync
+TUnit.Core.SharedFixtureRegistry::GetSharedType
+TUnit.Core.ObjectInitializer::InvokeWithRunTokenAsync
+TUnit.Core.TestSessionContext::get_RunCancellationToken
+TUnit.Core.ObjectInitializer::InvokeAsync
 TUnit.Engine.Services.EventReceiverOrchestrator::InvokeTestStartEventReceiversAsync
 TUnit.Engine.Events.EventReceiverRegistry::HasTestStartReceivers
 TUnit.Core.TestContext::get_TestCancellationToken
@@ -1910,6 +1933,7 @@ TUnit.Engine.Scheduling.AdaptiveLimiterTrials::AddNewLimiters
 TUnit.Engine.Scheduling.TestExecutionTelemetry::SetSessionLatencyBaselineFrozen
 TUnit.Engine.Scheduling.ThreadPoolStarvationMonitor::Dispose
 TUnit.Engine.TestSessionCoordinator::ReportDeferredPlaceholderResultsAsync
+TUnit.Engine.Services.EagerFixtureInitializer::WaitAsync
 TUnit.Engine.TestExecutor::get_FixtureCleanup
 TUnit.Engine.TestSessionCoordinator::ReleaseSessionResourcesAsync
 TUnit.Engine.Services.TestExecution.TestOnDisposeRaiser::RaiseDeferredForSessionAsync
@@ -2333,6 +2357,8 @@ TUnit.Core.MethodDataSourceAttribute::get_Factory
 TUnit.Core.Helpers.DataSourceFactories::FromEnumerable
 TUnit.Core.Helpers.DataSourceFactories::GetTupleRowBinding
 TUnit.Core.DataGeneratorMetadata::get_MembersToGenerate
+TUnit.Core.ClassDataSources::Get
+TUnit.Core.SharedFixtureRegistry::Register
 TUnit.Core.Helpers.ArgumentFormatter::FormatEnumerable
 TUnit.Core.Helpers.DataSourceFactories+TupleRowBinding::.ctor
 TUnit.Core.Helpers.DataSourceFactories::FromEnumerableCore

@@ -132,5 +132,15 @@ internal sealed class EagerFixtureInitializer(
         {
             // The failure is cached with the fixture, and thrown to every test that needs it.
         }
+
+        // Cancelling the run ends the wait above at once, while these are still stopping. Until they have,
+        // nothing in the graph may be disposed: a fixture can hold resources that its dependencies use.
+        foreach (var objects in deepestFirst)
+        {
+            foreach (var obj in objects)
+            {
+                await ObjectInitializer.WaitForCancellableInitializationAsync(obj).ConfigureAwait(false);
+            }
+        }
     }
 }
