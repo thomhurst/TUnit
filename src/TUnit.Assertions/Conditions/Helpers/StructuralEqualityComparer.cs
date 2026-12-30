@@ -120,15 +120,9 @@ public sealed class StructuralEqualityComparer<T> : IEqualityComparer<T>
         // have different runtime types, x's winning declaration (a hiding field, say) may not exist
         // on y at all. Resolve the counterpart by name on y's own runtime type instead - through
         // the cached lookup, since this runs once per node pair - and treat a name y's type does
-        // not expose as a mismatch, not a crash. Member names are unique after hiding resolution,
-        // so equal counts plus every name of x resolving on y means the two name sets are equal:
-        // without the count check, a y with extra members would compare equal to x but not the
-        // other way around, and an equality comparer must be symmetric.
+        // not expose as a mismatch, not a crash. Only x's members are compared: a y with extra
+        // public members still matches, as it always has.
         var differingTypes = xType != yType;
-        if (differingTypes && ReflectionHelper.GetMembersToCompare(yType).Length != members.Length)
-        {
-            return false;
-        }
 
         foreach (var member in members)
         {
