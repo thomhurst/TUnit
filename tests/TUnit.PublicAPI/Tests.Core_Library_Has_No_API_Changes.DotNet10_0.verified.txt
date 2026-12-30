@@ -2557,6 +2557,12 @@ namespace .Helpers
     {
         public static decimal ParseDecimalWithCultureFallback(string value) { }
     }
+    public static class GeneratedThrowHelper
+    {
+        public static  ArgumentCount(int expected, int actual) { }
+        public static  ArgumentCountAtLeast(int minimum, int actual) { }
+        public static  ArgumentCountBetween(int minimum, int maximum, int actual) { }
+    }
     public static class GenericTypeHelper
     {
         public static  GetGenericTypeDefinition( type) { }

@@ -52,7 +52,7 @@ internal sealed record ProjectInfo
     // and the .editorconfig files above the project) and AdditionalFiles. A file can have both. Restoring a deleted file uses these.
     public HashSet<string> AnalyzerConfigs { get; } = new(Repository.PathsComparer);
     public HashSet<string> AdditionalFiles { get; } = new(Repository.PathsComparer);
-    // Inputs that can be read at run time (EmbeddedResource, Content, RepositoryInput, CopyToOutputDirectory None, custom inputItems).
+    // Inputs that can be read at run time (EmbeddedResource, Content, RepositoryInput, copied None or Compile, custom inputItems).
     public HashSet<string> RuntimeInputs { get; } = new(Repository.PathsComparer);
     // Embedded .resx files mapped to their neutral resource base names (e.g. "Lib.Messages"). A file can have several: one per
     // target framework that names it differently, or the names of both naming conventions when the evaluation cannot tell which applies.

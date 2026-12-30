@@ -10,6 +10,13 @@ public sealed record TestMethodSourceCode
     public int MethodIndex { get; init; }
     public int AttributeGroupIndex { get; init; }
 
+    /// <summary>
+    /// Index into <see cref="ClassTestGroup.ParameterSignatures"/> of the <c>__SigN()</c> factory that builds this
+    /// method's <see cref="ParametersArrayCode"/>, or -1 when the array expression is written inline because no
+    /// other method in the class shares the signature. Assigned when methods are grouped by class.
+    /// </summary>
+    public int ParameterSignatureIndex { get; init; } = -1;
+
     public required string MethodName { get; init; }
     public required string FullyQualifiedName { get; init; }
     public required string FilePath { get; init; }
@@ -21,7 +28,17 @@ public sealed record TestMethodSourceCode
     public required string FilterDataArgumentsCode { get; init; }
     internal StandardReturnType ReturnType { get; init; }
     public string? CustomReturnTypeCode { get; init; }
-    public string? ParametersCode { get; init; }
+    /// <summary>
+    /// The <c>ParameterMetadataFactory.For*(...)</c> call up to its last comma, which names this method. Null when
+    /// the method has no parameters.
+    /// </summary>
+    public string? ParametersAttachCode { get; init; }
+
+    /// <summary>
+    /// The <c>new ParameterMetadata[] { ... }</c> expression this method's attach call closes over. Depends only on
+    /// the signature, so methods that share a signature share the text. Null when the method has no parameters.
+    /// </summary>
+    public string? ParametersArrayCode { get; init; }
     public string? TestDataSourcesCode { get; init; }
     public string? DependenciesCode { get; init; }
 }

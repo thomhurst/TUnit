@@ -3280,27 +3280,19 @@ internal static class TUnit_TestProject_Bugs__7108_GenericMethodNonTupleMethodDa
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.Private_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.Private_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
                 }
                 case 1:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.Private_Object_Property_Holding_An_Array_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.Private_Object_Property_Holding_An_Array_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
                 }
                 case 2:
                 {
@@ -3345,6 +3337,10 @@ internal static class TUnit_TestProject_Bugs__7108_GenericMethodNonTupleMethodDa
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests>[] Entries;
     static TUnit_TestProject_Bugs__7108_GenericMethodNonTupleMethodDataSourceTests__TestSource()
     {
@@ -3377,10 +3373,7 @@ internal static class TUnit_TestProject_Bugs__7108_GenericMethodNonTupleMethodDa
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue(dataGeneratorMetadata, static () => typeof(global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests).GetField("PrivateObjectFieldRows", global::System.Reflection.BindingFlags.Static | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.DeclaredOnly)!.GetValue(null)),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests), "Private_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests), "Private_Object_Field_Holding_An_Array_Yields_A_Row_Per_Element", false, __Sig0()),
                 methodIndex: 0,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -3394,10 +3387,7 @@ internal static class TUnit_TestProject_Bugs__7108_GenericMethodNonTupleMethodDa
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue(dataGeneratorMetadata, static () => typeof(global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests).GetProperty("PrivateObjectPropertyRows", global::System.Reflection.BindingFlags.Static | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.DeclaredOnly)!.GetValue(null)),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests), "Private_Object_Property_Holding_An_Array_Yields_A_Row_Per_Element", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.GenericMethodNonTupleMethodDataSourceTests), "Private_Object_Property_Holding_An_Array_Yields_A_Row_Per_Element", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 0),
             __builder.Create(

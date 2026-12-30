@@ -837,14 +837,10 @@ internal static class TUnit_TestProject_LookalikeDataSourceTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.LookalikeDataSourceTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Custom_property_source_is_used",
-                fullyQualifiedName: "TUnit.TestProject.LookalikeDataSourceTests.Custom_property_source_is_used",
-                lineNumber: 133,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Custom_property_source_is_used", "TUnit.TestProject.LookalikeDataSourceTests.Custom_property_source_is_used", 133, 0, 0, Columns_Scrubbed),
         };
     }
 }

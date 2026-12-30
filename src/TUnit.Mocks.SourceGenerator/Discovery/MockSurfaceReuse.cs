@@ -101,7 +101,7 @@ internal static class MockSurfaceFingerprint
             entries.Add((method.MemberId, FormattableString.Invariant($"M{method.MemberId}:{GetMethodKey(method)}")));
         }
 
-        foreach (var property in model.Properties.Where(MockMembersBuilder.IsEmittedOnMemberSurface))
+        foreach (var property in MockMembersBuilder.SurfaceProperties(model))
         {
             entries.Add((property.MemberId, FormattableString.Invariant($"P{property.MemberId}:{GetPropertyKey(property)}")));
             if (property.HasSetter)
@@ -418,7 +418,7 @@ internal static class MockSurfaceReuse
             return false;
         }
 
-        return TryRemapMemberIds(model, parsed, ownerTypeIndex: null, out remapped);
+        return TryRemapMemberIds(model, parsed, isUnion: false, out remapped);
     }
 
     /// <summary>
@@ -427,9 +427,8 @@ internal static class MockSurfaceReuse
     /// remap its ids match the primary model's pre-remap (natural) ids — but the primary's setup
     /// surface is the reused referenced class, whose extensions carry the referenced ids, and the
     /// combo's implementation (the union) must dispatch those same ids or the primary's setups
-    /// retarget. Members of the additional interfaces (<c>OwnerTypeIndex &gt; 0</c>) are untouched:
-    /// their slots are only ever addressed through the pair surfaces, whose runtime id maps
-    /// translate into whatever union ids the combo assigned.
+    /// retarget. The other members can have any id that none of those takes: their slots are only ever
+    /// addressed through the pair surfaces, whose runtime id maps translate into the union's ids.
     /// </summary>
     public static MockTypeModel RemapUnionForReusedPrimary(
         MockTypeModel multiModel, MockTypeModel primaryModel, Compilation compilation)
@@ -448,38 +447,111 @@ internal static class MockSurfaceReuse
             return multiModel;
         }
 
-        // Cannot happen when the primary was remapped (the union's primary-part members are a
-        // first-wins superset of the primary model's members, same walk), but an unmapped member
-        // keeps its natural id rather than corrupting the model.
-        if (!TryRemapMemberIds(multiModel, parsed, ownerTypeIndex: 0, out var remapped))
+        // False only when no member of the primary is on the referenced surface.
+        if (!TryRemapMemberIds(multiModel, parsed, isUnion: true, out var remapped))
         {
             return multiModel;
         }
 
-        if (primaryModel.MemberSurfacePolyfillsMissing)
-        {
-            remapped = OmitRefStructArguments(remapped);
-        }
-
-        return DeconflictSecondaryMemberIds(remapped);
+        return primaryModel.MemberSurfacePolyfillsMissing ? OmitRefStructArguments(remapped) : remapped;
     }
 
     /// <summary>
-    /// Switches the primary type's methods (all of them, on a single-type model) to the matcher
-    /// layout of a reused pre-net9.0 surface. The additional interfaces of a multi-type mock are
-    /// configured through locally emitted pair surfaces and keep this compilation's layout.
+    /// Switches the primary type's methods to the matcher layout of a reused pre-net9.0 surface, with
+    /// every slot that shares their ids. The additional interfaces of a multi-type mock are configured
+    /// through locally emitted pair surfaces and keep this compilation's layout.
     /// </summary>
     private static MockTypeModel OmitRefStructArguments(MockTypeModel model)
-        => model with
+    {
+        var surfaceIds = new HashSet<int>(PrimarySurfaceMethods(model).Select(static method => method.MemberId));
+        return model with
         {
             Methods = new EquatableArray<MockMemberModel>(model.Methods
-                .Select(static method => method.OwnerTypeIndex == 0 && method.HasRefStructParams
+                .Select(method => method.HasRefStructParams && surfaceIds.Contains(method.MemberId)
                     ? method with { OmitsRefStructArguments = true }
                     : method)
                 .ToImmutableArray()),
         };
+    }
 
-    /// <summary>Every id a property's surface occupies: the getter's, plus the setter's when present.</summary>
+    private static IEnumerable<MockMemberModel> PrimarySurfaceMethods(MockTypeModel model)
+        => model.Methods.Where(static method => method.OwnerTypeIndex == 0 && MockMembersBuilder.IsConfigurableMethod(method));
+
+    /// <summary>
+    /// Moves member ids onto those of the referenced surface. All slots of one member share its id, so
+    /// the move is decided once per id and then applied to every slot that has it.
+    /// </summary>
+    /// <param name="isUnion">
+    /// Whether <paramref name="model"/> is a multi-type mock, of which only the primary type's members
+    /// are on the referenced surface. The other ids then stay, or move above the highest id where a
+    /// referenced id takes theirs: two members with one id would answer to each other's setups. For a
+    /// single type, an id without a counterpart refuses the reuse.
+    /// </param>
+    private static bool TryRemapMemberIds(MockTypeModel model, MockSurfaceFingerprint.Parsed parsed, bool isUnion, out MockTypeModel remapped)
+    {
+        remapped = model;
+        var moves = new Dictionary<int, int>();
+
+        foreach (var method in PrimarySurfaceMethods(model))
+        {
+            if (parsed.TryGetMemberId('M', MockSurfaceFingerprint.GetMethodKey(method), out var id))
+            {
+                moves[method.MemberId] = id;
+            }
+        }
+
+        foreach (var property in MockMembersBuilder.SurfaceProperties(model).Where(static property => property.OwnerTypeIndex == 0))
+        {
+            var key = MockSurfaceFingerprint.GetPropertyKey(property);
+            if (parsed.TryGetMemberId('P', key, out var id))
+            {
+                moves[property.MemberId] = id;
+            }
+            if (property.HasSetter && parsed.TryGetMemberId('S', key, out var setterId))
+            {
+                moves[property.SetterMemberId] = setterId;
+            }
+        }
+
+        if (moves.Count == 0)
+        {
+            return false;
+        }
+
+        var ownIds = model.Methods.Select(static method => method.MemberId)
+            .Concat(model.Properties.SelectMany(PropertyIds))
+            .Distinct()
+            .Where(id => !moves.ContainsKey(id))
+            .ToList();
+        if (ownIds.Count > 0 && !isUnion)
+        {
+            return false;
+        }
+
+        var referencedIds = new HashSet<int>(moves.Values);
+        var nextId = Math.Max(referencedIds.Max(), Math.Max(moves.Keys.Max(), ownIds.DefaultIfEmpty(-1).Max())) + 1;
+        foreach (var id in ownIds)
+        {
+            moves[id] = referencedIds.Contains(id) ? nextId++ : id;
+        }
+
+        remapped = model with
+        {
+            Methods = new EquatableArray<MockMemberModel>(model.Methods
+                .Select(method => method with { MemberId = moves[method.MemberId] })
+                .ToImmutableArray()),
+            Properties = new EquatableArray<MockMemberModel>(model.Properties
+                .Select(property => property with
+                {
+                    MemberId = moves[property.MemberId],
+                    SetterMemberId = property.HasSetter ? moves[property.SetterMemberId] : property.SetterMemberId
+                })
+                .ToImmutableArray()),
+        };
+        return true;
+    }
+
+    /// <summary>Every id a property slot occupies: the getter's, plus the setter's when present.</summary>
     private static IEnumerable<int> PropertyIds(MockMemberModel property)
     {
         yield return property.MemberId;
@@ -487,273 +559,6 @@ internal static class MockSurfaceReuse
         {
             yield return property.SetterMemberId;
         }
-    }
-
-    /// <summary>
-    /// Remapping the primary's slots onto the referenced surface's ids can park a secondary
-    /// member's natural union id on an id the primary now occupies (secondary ids were assigned
-    /// against the pre-remap primary ids). Two members sharing one engine slot let the last setup
-    /// control both, so secondary ids that collide with a primary id — or with an earlier
-    /// secondary's — move above the model's highest id. Explicit slot aliases deliberately share
-    /// their partner's id, so they are not renumbered themselves: an alias of a secondary partner
-    /// follows the partner's move through the old→new map, while an alias of a primary partner
-    /// stays put — the primary kept its (remapped) id, and the map is keyed by value alone, so a
-    /// same-valued secondary move must not drag the alias off it. Runs before the pair models and
-    /// their standalone→union id maps are computed, so renumbering stays consistent everywhere.
-    /// </summary>
-    private static MockTypeModel DeconflictSecondaryMemberIds(MockTypeModel model)
-    {
-        var used = new HashSet<int>();
-        var maxId = -1;
-
-        foreach (var id in model.Methods.Select(m => m.MemberId)
-                     .Concat(model.Properties.SelectMany(PropertyIds)))
-        {
-            used.Add(id);
-            maxId = Math.Max(maxId, id);
-        }
-
-        var nextId = maxId + 1;
-        var changed = false;
-        // Explicit slot aliases share their partner's OLD id; when the partner moves, the alias
-        // follows through this map. It must never be applied to members by id value alone — the
-        // primary's remapped id can equal a moved secondary's old id, and rewriting the primary
-        // again would recreate the very collision this pass removes.
-        var movedIds = new Dictionary<int, int>();
-
-        var methods = new List<MockMemberModel>(model.Methods.Length);
-        foreach (var loopMethod in model.Methods)
-        {
-            var method = loopMethod;
-            if (method.OwnerTypeIndex != 0
-                && !method.IsSharedSlotAlias
-                && !used.Add(method.MemberId))
-            {
-                movedIds[method.MemberId] = nextId;
-                method = method with { MemberId = nextId };
-                used.Add(nextId);
-                nextId++;
-                changed = true;
-            }
-            else if (method.OwnerTypeIndex != 0
-                && method.IsSharedSlotAlias
-                && method.SharedSlotPartnerOwnerTypeIndex != 0
-                && movedIds.TryGetValue(method.MemberId, out var movedMethodId))
-            {
-                method = method with { MemberId = movedMethodId };
-            }
-            methods.Add(method);
-        }
-
-        var properties = new List<MockMemberModel>(model.Properties.Length);
-        foreach (var loopProperty in model.Properties)
-        {
-            var property = loopProperty;
-            if (property.OwnerTypeIndex != 0 && !property.IsSharedSlotAlias)
-            {
-                var getterId = property.MemberId;
-                var setterId = property.SetterMemberId;
-
-                if (!used.Add(getterId))
-                {
-                    movedIds[getterId] = nextId;
-                    used.Add(nextId);
-                    getterId = nextId;
-                    nextId++;
-                    changed = true;
-                }
-
-                if (property.HasSetter && !used.Add(setterId))
-                {
-                    movedIds[setterId] = nextId;
-                    used.Add(nextId);
-                    setterId = nextId;
-                    nextId++;
-                    changed = true;
-                }
-
-                if (getterId != property.MemberId || setterId != property.SetterMemberId)
-                {
-                    property = property with { MemberId = getterId, SetterMemberId = setterId };
-                }
-            }
-            else if (property.OwnerTypeIndex != 0 && property.IsSharedSlotAlias)
-            {
-                // movedIds is keyed by value alone: a secondary member whose natural id equals a
-                // primary's remapped id records its move against that id too. An alias riding a
-                // PRIMARY partner must not follow it — the primary kept the id, and following
-                // would strand the alias on a slot the primary's setups never configure (#7974
-                // review). Only aliases of secondary partners ride their partner's move.
-                if (property.SharedSlotPartnerOwnerTypeIndex != 0)
-                {
-                    var aliasGetter = movedIds.TryGetValue(property.MemberId, out var movedGetter)
-                        ? movedGetter
-                        : property.MemberId;
-                    var aliasSetter = property.HasSetter
-                        && movedIds.TryGetValue(property.SetterMemberId, out var movedSetter)
-                            ? movedSetter
-                            : property.SetterMemberId;
-
-                    if (aliasGetter != property.MemberId || aliasSetter != property.SetterMemberId)
-                    {
-                        property = property with { MemberId = aliasGetter, SetterMemberId = aliasSetter };
-                    }
-                }
-            }
-            properties.Add(property);
-        }
-
-        if (!changed)
-        {
-            return model;
-        }
-
-        return model with
-        {
-            Methods = new EquatableArray<MockMemberModel>(methods.ToImmutableArray()),
-            Properties = new EquatableArray<MockMemberModel>(properties.ToImmutableArray()),
-        };
-    }
-
-    private static bool TryRemapMemberIds(MockTypeModel model, MockSurfaceFingerprint.Parsed parsed, int? ownerTypeIndex, out MockTypeModel remapped)
-    {
-        // Strict for whole models (ownerTypeIndex null): every id-bearing member must remap, or
-        // reuse is refused. Lenient for union models (ownerTypeIndex 0): only the primary's
-        // members are addressable through the reused surface, and a primary-part member without a
-        // counterpart keeps its natural id rather than corrupting the model.
-        var requireAll = ownerTypeIndex is null;
-        remapped = model;
-        var remappedAny = false;
-
-        // The union's secondary walk copies the shared member's natural ids onto a shared-slot
-        // alias, so when a primary member's id moves onto the referenced surface's, an alias that
-        // copied the natural id must follow its partner's move — one left behind no longer
-        // dispatches to the slot the primary's setups configure, and the pair surface omits the
-        // shared property, so no setup could repair it. Keyed by the natural id the alias copied;
-        // applied to aliases after the walk, before DeconflictSecondaryMemberIds runs its own
-        // (secondary-only) move map.
-        Dictionary<int, int>? primaryMoves = ownerTypeIndex == 0 ? [] : null;
-
-        var methods = new List<MockMemberModel>(model.Methods.Length);
-        foreach (var method in model.Methods)
-        {
-            if ((ownerTypeIndex is null || method.OwnerTypeIndex == ownerTypeIndex)
-                && parsed.TryGetMemberId('M', MockSurfaceFingerprint.GetMethodKey(method), out var id))
-            {
-                if (id != method.MemberId)
-                {
-                    primaryMoves?.TryAdd(method.MemberId, id);
-                }
-                methods.Add(method with { MemberId = id });
-                remappedAny = true;
-            }
-            else
-            {
-                if (requireAll && (ownerTypeIndex is null || method.OwnerTypeIndex == ownerTypeIndex))
-                {
-                    return false;
-                }
-                methods.Add(method);
-            }
-        }
-
-        var properties = new List<MockMemberModel>(model.Properties.Length);
-        foreach (var property in model.Properties)
-        {
-            if (ownerTypeIndex is not null && property.OwnerTypeIndex != ownerTypeIndex)
-            {
-                properties.Add(property);
-                continue;
-            }
-
-            if (!parsed.TryGetMemberId('P', MockSurfaceFingerprint.GetPropertyKey(property), out var id))
-            {
-                if (requireAll)
-                {
-                    return false;
-                }
-                properties.Add(property);
-                continue;
-            }
-
-            var setterId = property.SetterMemberId;
-            if (property.HasSetter
-                && !parsed.TryGetMemberId('S', MockSurfaceFingerprint.GetPropertyKey(property), out setterId))
-            {
-                if (requireAll)
-                {
-                    return false;
-                }
-
-                // The union widened this property with an additional interface's setter the
-                // primary's surface has no id for; the pair surface addresses it through the id
-                // map, so keep the union's own id for the setter and remap the getter only.
-                setterId = property.SetterMemberId;
-            }
-
-            if (id != property.MemberId)
-            {
-                primaryMoves?.TryAdd(property.MemberId, id);
-            }
-            if (property.HasSetter && setterId != property.SetterMemberId)
-            {
-                primaryMoves?.TryAdd(property.SetterMemberId, setterId);
-            }
-
-            properties.Add(property with { MemberId = id, SetterMemberId = setterId });
-            remappedAny = true;
-        }
-
-        if (!remappedAny)
-        {
-            return false;
-        }
-
-        // Shared-slot aliases ride their partner: an alias whose copied ids moved with the
-        // primary's remap follows them here. Aliases of secondary members are untouched — their
-        // partners only ever move in DeconflictSecondaryMemberIds, which carries its own move map.
-        if (primaryMoves is { Count: > 0 })
-        {
-            for (var i = 0; i < methods.Count; i++)
-            {
-                var method = methods[i];
-                if (method.OwnerTypeIndex != 0
-                    && method.IsSharedSlotAlias
-                    && primaryMoves.TryGetValue(method.MemberId, out var methodId))
-                {
-                    methods[i] = method with { MemberId = methodId };
-                }
-            }
-
-            for (var i = 0; i < properties.Count; i++)
-            {
-                var property = properties[i];
-                if (property.OwnerTypeIndex == 0 || !property.IsSharedSlotAlias)
-                {
-                    continue;
-                }
-
-                var memberId = primaryMoves.TryGetValue(property.MemberId, out var movedMember)
-                    ? movedMember
-                    : property.MemberId;
-                var setterMemberId = property.HasSetter
-                    && primaryMoves.TryGetValue(property.SetterMemberId, out var movedSetter)
-                        ? movedSetter
-                        : property.SetterMemberId;
-
-                if (memberId != property.MemberId || setterMemberId != property.SetterMemberId)
-                {
-                    properties[i] = property with { MemberId = memberId, SetterMemberId = setterMemberId };
-                }
-            }
-        }
-
-        remapped = model with
-        {
-            Methods = new EquatableArray<MockMemberModel>(methods.ToImmutableArray()),
-            Properties = new EquatableArray<MockMemberModel>(properties.ToImmutableArray()),
-        };
-        return true;
     }
 
     private static bool EventsMatch(string producerFingerprint, MockTypeModel model)

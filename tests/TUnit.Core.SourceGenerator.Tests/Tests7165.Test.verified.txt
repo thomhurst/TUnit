@@ -30,15 +30,11 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.Dynamic_Parameter_Receives_Argument(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0])));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.Dynamic_Parameter_Receives_Argument(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0])));
                 }
                 case 1:
                 {
@@ -75,7 +71,7 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
                         default:
                             if (args.Length < 1)
                             {
-                                throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             return new global::System.Threading.Tasks.ValueTask(instance.Dynamic_Params_Array_Receives_Arguments(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[i]))) : global::System.Array.Empty<object>())));
                     }
@@ -115,7 +111,7 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
                         default:
                             if (args.Length < 1)
                             {
-                                throw new global::System.ArgumentException($"Expected at least 1 argument, but got {args.Length}");
+                                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             return new global::System.Threading.Tasks.ValueTask(instance.Dynamic_Generic_And_Array_Parameters_Receive_Data(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<dynamic>>(args[0]), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[i]))) : global::System.Array.Empty<object>())));
                     }
@@ -189,6 +185,7 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
                 new global::TUnit.Core.ArgumentsAttribute("ctor"),
             },
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>[]
         {
             __builder.Create(
@@ -239,12 +236,7 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
                 }),
                 methodIndex: 2,
                 attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Dynamic_Constructor_Parameter_And_Property_Are_Set",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Constructor_Parameter_And_Property_Are_Set",
-                lineNumber: 48,
-                methodIndex: 3,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Dynamic_Constructor_Parameter_And_Property_Are_Set", "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Constructor_Parameter_And_Property_Are_Set", 48, 3, 0, Columns_Scrubbed),
         };
     }
 }
