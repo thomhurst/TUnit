@@ -179,4 +179,56 @@ public class AsyncDataSourceReflectiveEnumerationTests
         await Assert.That(await ReadReflectively(new StructEnumerated())).IsEquivalentTo(new object?[] { 1, 2 }, CollectionOrdering.Matching);
         await Assert.That(await ReadReflectively(Iterator())).IsEquivalentTo(new object?[] { 1, 2 }, CollectionOrdering.Matching);
     }
+
+    // The row assertions above cannot observe the walk's finally block: the rows are the same
+    // whether or not the enumerator is disposed, and the delegate-path disposal tests never reach
+    // the reflective walk on a JIT runtime. This source counts DisposeAsync calls instead, through
+    // one enumerator shape for both a full enumeration and an early break.
+    private sealed class DisposalRecording : IAsyncEnumerable<int>
+    {
+        public int Disposals;
+
+        public IAsyncEnumerator<int> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+            => new Enumerator(this);
+
+        private sealed class Enumerator(DisposalRecording owner) : IAsyncEnumerator<int>
+        {
+            private int _index;
+
+            public int Current { get; private set; }
+
+            public ValueTask<bool> MoveNextAsync()
+            {
+                if (_index++ >= 2)
+                {
+                    return new ValueTask<bool>(false);
+                }
+
+                Current = _index;
+                return new ValueTask<bool>(true);
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                owner.Disposals++;
+                return default;
+            }
+        }
+    }
+
+    [Test]
+    public async Task ReflectiveWalkDisposesTheEnumerator_AfterFullEnumerationAndAfterAnEarlyBreak()
+    {
+        var source = new DisposalRecording();
+
+        await Assert.That(await ReadReflectively(source)).IsEquivalentTo(new object?[] { 1, 2 }, CollectionOrdering.Matching);
+        await Assert.That(source.Disposals).IsEqualTo(1);
+
+        await foreach (var _ in MethodDataSourceAttribute.EnumerateReflectively(source, CancellationToken.None))
+        {
+            break;
+        }
+
+        await Assert.That(source.Disposals).IsEqualTo(2);
+    }
 }
