@@ -300,13 +300,14 @@ internal sealed class DataRowScopeCollection
             });
         }
 
-        // Every object of the scope whose initialization can still be running, disposable or not: an
-        // initializer that has not returned is kept alive by its task, so its weak reference is too.
-        private List<object> GetScopedInitializers()
+        // Every object of the scope that disposal may have to wait for. A root counts even if it has no
+        // initializer, because a fixture outside the scope can use it while that fixture initializes.
+        // An initializer that has not returned is kept alive by its task, so its weak reference is too.
+        private List<object> GetObjectsToWaitFor()
         {
             lock (_ownershipLock)
             {
-                List<object> objects = [.. _roots.Where(static root => root is IAsyncInitializer)];
+                List<object> objects = [.. _roots];
                 foreach (var reference in _ownedInitializers)
                 {
                     // An object that turned out to be injected is no longer owned.
@@ -327,8 +328,8 @@ internal sealed class DataRowScopeCollection
             if (Interlocked.Decrement(ref _references) != 0) return;
             if (_scope is not (IAsyncDisposable or IDisposable)) return;
 
-            // The scope disposes these itself, without the tracker, so wait here for those still initializing.
-            foreach (var instance in GetScopedInitializers())
+            // The scope disposes these itself, without the tracker, so wait here for those still in use.
+            foreach (var instance in GetObjectsToWaitFor())
                 await ObjectInitializer.WaitBeforeDisposalAsync(instance).ConfigureAwait(false);
 
             if (_scope is IAsyncDisposable asyncDisposable)
