@@ -902,14 +902,6 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
     // Current, twice for every row the source yields.
     private static readonly ConcurrentDictionary<Type, Func<object, CancellationToken, IAsyncEnumerable<object?>>> AsyncEnumerableAdapters = new();
 
-    private static readonly MethodInfo EnumerateAsObjectsMethod =
-        typeof(MethodDataSourceAttribute).GetMethod(nameof(EnumerateAsObjects), BindingFlags.NonPublic | BindingFlags.Static)
-        ?? throw new InvalidOperationException($"{nameof(EnumerateAsObjects)} is missing.");
-
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
-    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
-    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
-    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Dynamic code usage is documented. AOT-safe path available via Factory property")]
     private static IAsyncEnumerable<object?> ConvertToAsyncEnumerable(object asyncEnumerable, CancellationToken cancellationToken = default)
     {
 #if NET
@@ -923,30 +915,73 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         }
 #endif
 
-        var adapter = AsyncEnumerableAdapters.GetOrAdd(asyncEnumerable.GetType(), static type =>
-        {
-            Type? elementType = null;
-
-            foreach (var candidate in type.GetInterfaces())
-            {
-                if (candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>))
-                {
-                    elementType = candidate.GetGenericArguments()[0];
-                    break;
-                }
-            }
-
-            if (elementType is null)
-            {
-                throw new InvalidOperationException($"Type {type.Name} does not implement IAsyncEnumerable<T>");
-            }
-
-            return (Func<object, CancellationToken, IAsyncEnumerable<object?>>)EnumerateAsObjectsMethod
-                .MakeGenericMethod(elementType)
-                .CreateDelegate(typeof(Func<object, CancellationToken, IAsyncEnumerable<object?>>));
-        });
+        var adapter = AsyncEnumerableAdapters.GetOrAdd(
+            asyncEnumerable.GetType(),
+            static type => CreateAdapterOrFallBack(type, CreateDelegateAdapter));
 
         return adapter(asyncEnumerable, cancellationToken);
+    }
+
+    // The netstandard2.0 asset cannot ask RuntimeFeature whether dynamic code is supported, so on an
+    // AOT-only runtime that consumes it (IL2CPP, Mono full AOT) the attempt itself is the probe. The
+    // result is cached per source type and not once for the process, because such a runtime shares
+    // code between reference-type elements and fails only for value types it did not precompile.
+    internal static Func<object, CancellationToken, IAsyncEnumerable<object?>> CreateAdapterOrFallBack(
+        Type sourceType,
+        Func<Type, Func<object, CancellationToken, IAsyncEnumerable<object?>>> createAdapter)
+    {
+        try
+        {
+            var adapter = createAdapter(sourceType);
+
+            // Missing code can also surface at the first call instead of at creation. Calling an
+            // async iterator only allocates it, so this never reads the null source.
+            _ = adapter(null!, CancellationToken.None);
+
+            return adapter;
+        }
+        catch (Exception)
+        {
+            // Runtimes report missing code with different exception types. Nothing in the try runs
+            // user code, so no failure of the data source itself can be swallowed here, and a type
+            // that is not an IAsyncEnumerable<T> is reported by the walk as well.
+            return EnumerateReflectively;
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Reflection usage is documented. AOT-safe path available via Factory property")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Dynamic code usage is documented. AOT-safe path available via Factory property")]
+    internal static Func<object, CancellationToken, IAsyncEnumerable<object?>> CreateDelegateAdapter(Type type)
+    {
+        Type? elementType = null;
+
+        foreach (var candidate in type.GetInterfaces())
+        {
+            if (candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>))
+            {
+                elementType = candidate.GetGenericArguments()[0];
+                break;
+            }
+        }
+
+        if (elementType is null)
+        {
+            throw new InvalidOperationException($"Type {type.Name} does not implement IAsyncEnumerable<T>");
+        }
+
+        // The trimmer resolves GetMethod with a constant name on a typeof and keeps the method, so the
+        // lookup must stay in this form. It is made here rather than in a static field so that a
+        // failure falls back to the reflective walk instead of failing this type's initializer, which
+        // data sources that are not async run as well.
+        var enumerateAsObjects = typeof(MethodDataSourceAttribute)
+            .GetMethod(nameof(EnumerateAsObjects), BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new InvalidOperationException($"{nameof(EnumerateAsObjects)} is missing.");
+
+        return (Func<object, CancellationToken, IAsyncEnumerable<object?>>)enumerateAsObjects
+            .MakeGenericMethod(elementType)
+            .CreateDelegate(typeof(Func<object, CancellationToken, IAsyncEnumerable<object?>>));
     }
 
     // The reflective walk, for platforms that cannot construct a generic method at run time.

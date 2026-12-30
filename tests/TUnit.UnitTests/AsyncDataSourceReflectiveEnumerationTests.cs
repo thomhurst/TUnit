@@ -231,4 +231,54 @@ public class AsyncDataSourceReflectiveEnumerationTests
 
         await Assert.That(source.Disposals).IsEqualTo(2);
     }
+
+    // An AOT-only runtime cannot be simulated here, so the failing factory is injected. The two
+    // failures are the two moments at which such a runtime reports that code for an element type
+    // was never compiled: while creating the delegate, or at its first call.
+    [Test]
+    public async Task AdapterThatCannotBeCreatedFallsBackToTheReflectiveWalk()
+    {
+        var adapter = MethodDataSourceAttribute.CreateAdapterOrFallBack(
+            typeof(StructEnumerated),
+            static _ => throw new NotSupportedException("no code was generated"));
+
+        await Assert.That(await Read(adapter, new StructEnumerated())).IsEquivalentTo(new object?[] { 1, 2 }, CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task AdapterThatCannotBeCalledFallsBackToTheReflectiveWalk()
+    {
+        var adapter = MethodDataSourceAttribute.CreateAdapterOrFallBack(
+            typeof(StructEnumerated),
+            static _ => static (_, _) => throw new NotSupportedException("no code was generated"));
+
+        await Assert.That(await Read(adapter, new StructEnumerated())).IsEquivalentTo(new object?[] { 1, 2 }, CollectionOrdering.Matching);
+    }
+
+    // The fallback yields the same rows, so a delegate path that stopped working would otherwise
+    // go unnoticed and only cost the speed it exists for.
+    [Test]
+    public async Task AdapterIsTheDelegateWhereDynamicCodeIsSupported()
+    {
+        var adapter = MethodDataSourceAttribute.CreateAdapterOrFallBack(
+            typeof(StructEnumerated),
+            MethodDataSourceAttribute.CreateDelegateAdapter);
+
+        await Assert.That(adapter.Method.Name).IsEqualTo("EnumerateAsObjects");
+        await Assert.That(await Read(adapter, new StructEnumerated())).IsEquivalentTo(new object?[] { 1, 2 }, CollectionOrdering.Matching);
+    }
+
+    private static async Task<List<object?>> Read(
+        Func<object, CancellationToken, IAsyncEnumerable<object?>> adapter,
+        object source)
+    {
+        var rows = new List<object?>();
+
+        await foreach (var row in adapter(source, CancellationToken.None))
+        {
+            rows.Add(row);
+        }
+
+        return rows;
+    }
 }
