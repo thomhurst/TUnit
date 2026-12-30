@@ -182,7 +182,17 @@ internal sealed class ConstraintKeyGate
         var candidates = _hashSetPool.Rent<WaitingTest>();
         try
         {
-            _waiting.GetCandidatesForReleasedKeys(keys, candidates);
+            // Only the earliest waiter for each released key can start. The full set is still
+            // walked while the run is observed, so every waiter's reported blocker stays current.
+            if (IsObserved)
+            {
+                _waiting.GetCandidatesForReleasedKeys(keys, candidates);
+            }
+            else
+            {
+                _waiting.GetEarliestCandidatesForReleasedKeys(keys, candidates);
+            }
+
             if (candidates.Count == 0)
             {
                 return null;

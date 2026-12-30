@@ -3437,6 +3437,12 @@ namespace .Extensions
         [.(2)]
         public static . IsEqualTo(this .<> source,  expected, [.("expected")] string? expectedExpression = null) { }
     }
+    public sealed class DateTimeOffset_IsCloseTo_DateTimeOffset_TimeSpan_Assertion : .<>
+    {
+        public DateTimeOffset_IsCloseTo_DateTimeOffset_TimeSpan_Assertion(.<> context,  expected,  tolerance) { }
+        protected override .<.> CheckAsync(.<> metadata) { }
+        protected override string GetExpectation() { }
+    }
     public sealed class DateTimeOffset_IsInFutureUtc_Assertion : .<>
     {
         public DateTimeOffset_IsInFutureUtc_Assertion(.<> context) { }
@@ -3464,6 +3470,12 @@ namespace .Extensions
     public sealed class DateTimeOffset_IsLeapYear_Assertion : .<>
     {
         public DateTimeOffset_IsLeapYear_Assertion(.<> context) { }
+        protected override .<.> CheckAsync(.<> metadata) { }
+        protected override string GetExpectation() { }
+    }
+    public sealed class DateTimeOffset_IsNotCloseTo_DateTimeOffset_TimeSpan_Assertion : .<>
+    {
+        public DateTimeOffset_IsNotCloseTo_DateTimeOffset_TimeSpan_Assertion(.<> context,  expected,  tolerance) { }
         protected override .<.> CheckAsync(.<> metadata) { }
         protected override string GetExpectation() { }
     }
@@ -3509,6 +3521,12 @@ namespace .Extensions
         protected override .<.> CheckAsync(.<> metadata) { }
         protected override string GetExpectation() { }
     }
+    public sealed class DateTime_IsCloseTo_DateTime_TimeSpan_Assertion : .<>
+    {
+        public DateTime_IsCloseTo_DateTime_TimeSpan_Assertion(.<> context,  expected,  tolerance) { }
+        protected override .<.> CheckAsync(.<> metadata) { }
+        protected override string GetExpectation() { }
+    }
     public sealed class DateTime_IsInFutureUtc_Assertion : .<>
     {
         public DateTime_IsInFutureUtc_Assertion(.<> context) { }
@@ -3536,6 +3554,12 @@ namespace .Extensions
     public sealed class DateTime_IsLeapYear_Assertion : .<>
     {
         public DateTime_IsLeapYear_Assertion(.<> context) { }
+        protected override .<.> CheckAsync(.<> metadata) { }
+        protected override string GetExpectation() { }
+    }
+    public sealed class DateTime_IsNotCloseTo_DateTime_TimeSpan_Assertion : .<>
+    {
+        public DateTime_IsNotCloseTo_DateTime_TimeSpan_Assertion(.<> context,  expected,  tolerance) { }
         protected override .<.> CheckAsync(.<> metadata) { }
         protected override string GetExpectation() { }
     }
@@ -6599,6 +6623,15 @@ namespace .Extensions
         protected override .<.> CheckAsync(.<.Thread> metadata) { }
         protected override string GetExpectation() { }
     }
+    public static class TimeIsCloseToAssertionExtensions
+    {
+        public static ._IsCloseTo_DateTime_TimeSpan_Assertion IsCloseTo(this .<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ._IsCloseTo_DateTimeOffset_TimeSpan_Assertion IsCloseTo(this .<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ._IsCloseTo_TimeSpan_TimeSpan_Assertion IsCloseTo(this .<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ._IsNotCloseTo_DateTime_TimeSpan_Assertion IsNotCloseTo(this .<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ._IsNotCloseTo_DateTimeOffset_TimeSpan_Assertion IsNotCloseTo(this .<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ._IsNotCloseTo_TimeSpan_TimeSpan_Assertion IsNotCloseTo(this .<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+    }
     public static class TimeOnlyAssertionExtensions
     {
         public static ._IsAM_Assertion IsAM(this .<> source) { }
@@ -6670,6 +6703,12 @@ namespace .Extensions
         [.(2)]
         public static . IsEqualTo(this .<> source,  expected, [.("expected")] string? expectedExpression = null) { }
     }
+    public sealed class TimeSpan_IsCloseTo_TimeSpan_TimeSpan_Assertion : .<>
+    {
+        public TimeSpan_IsCloseTo_TimeSpan_TimeSpan_Assertion(.<> context,  expected,  tolerance) { }
+        protected override .<.> CheckAsync(.<> metadata) { }
+        protected override string GetExpectation() { }
+    }
     public sealed class TimeSpan_IsNegative_Assertion : .<>
     {
         public TimeSpan_IsNegative_Assertion(.<> context) { }
@@ -6685,6 +6724,12 @@ namespace .Extensions
     public sealed class TimeSpan_IsNonPositive_Assertion : .<>
     {
         public TimeSpan_IsNonPositive_Assertion(.<> context) { }
+        protected override .<.> CheckAsync(.<> metadata) { }
+        protected override string GetExpectation() { }
+    }
+    public sealed class TimeSpan_IsNotCloseTo_TimeSpan_TimeSpan_Assertion : .<>
+    {
+        public TimeSpan_IsNotCloseTo_TimeSpan_TimeSpan_Assertion(.<> context,  expected,  tolerance) { }
         protected override .<.> CheckAsync(.<> metadata) { }
         protected override string GetExpectation() { }
     }

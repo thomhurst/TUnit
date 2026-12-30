@@ -2,6 +2,7 @@ extern alias analysis;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using TUnit.Core.Enums;
 using analysis::TUnit.ImpactAnalysis;
 using ProjectInfo = analysis::TUnit.ImpactAnalysis.ProjectInfo;
@@ -188,6 +189,99 @@ public class ImpactAnalysisTests
             """;
         const string failure = "Msbuild failed when processing the file '/repo/App.csproj' with message: Will not be pruned.";
         await Assert.That(WorkspaceAnalysis.IsRestoreWarning(failure, "/repo/App.csproj", assets)).IsEqualTo(ignored);
+    }
+
+    private const string UnawaitedCall = "public class Caller { public System.Action Start() => () => Job.RunAsync(); }";
+
+    // A build reports this call too. Impact still ignores it, because the call binds to the same method.
+    private const string UnawaitedCallInAsyncMethod =
+        "public class Caller { public async System.Threading.Tasks.Task Start() { Job.RunAsync(); await System.Threading.Tasks.Task.Yield(); } }";
+
+    private static readonly MetadataReference JobSource = CreateJob().ToMetadataReference();
+
+    private static CSharpCompilation CreateJob() => CSharpCompilation.Create("Jobs",
+        [SourceFile("Job.cs", "public static class Job { public static async System.Threading.Tasks.Task RunAsync() => await System.Threading.Tasks.Task.Yield(); }")],
+        ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+    private static async Task<string?> FirstError(string[] files, bool cached, params DiagnosticAnalyzer[] analyzers)
+    {
+        using var workspace = new AdhocWorkspace();
+        var project = workspace.AddProject("Tests", LanguageNames.CSharp)
+            .WithCompilationOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+                generalDiagnosticOption: ReportDiagnostic.Error, nullableContextOptions: NullableContextOptions.Enable))
+            .WithMetadataReferences(ImpactReachabilityTests.References.Append(JobSource))
+            .WithAnalyzerReferences([new AnalyzerImageReference([.. analyzers])]);
+        for (var i = 0; i < files.Length; i++)
+        {
+            project = project.AddDocument($"File{i}.cs", files[i], filePath: $"File{i}.cs").Project;
+        }
+
+        var compilation = (await project.GetCompilationAsync())!;
+        var error = cached
+            ? await WorkspaceAnalysis.FirstErrorAsync(project, compilation, new WorkspaceAnalysis.ProjectIndex([]),
+                WorkspaceAnalysis.HashFiles(compilation, default), default)
+            : await WorkspaceAnalysis.FirstErrorAsync(project, compilation, default);
+        return error?.Id;
+    }
+
+    [Test]
+    public async Task An_Unawaited_Call_Is_Only_Reported_For_A_Source_Reference()
+    {
+        using var assembly = new MemoryStream();
+        await Assert.That(CreateJob().Emit(assembly).Success).IsTrue();
+
+        await Assert.That(Reported(MetadataReference.CreateFromImage(assembly.ToArray()))).IsEmpty();
+        await Assert.That(Reported(JobSource)).IsEquivalentTo(["CS4014"]);
+
+        static string[] Reported(MetadataReference job) => CSharpCompilation.Create("Tests", [SourceFile("Caller.cs", UnawaitedCall)],
+                [.. ImpactReachabilityTests.References, job], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
+            .GetDiagnostics().Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning).Select(diagnostic => diagnostic.Id).ToArray();
+    }
+
+    [Test]
+    [Arguments(UnawaitedCall, false)]
+    [Arguments(UnawaitedCall, true)]
+    [Arguments(UnawaitedCallInAsyncMethod, false)]
+    [Arguments(UnawaitedCallInAsyncMethod, true)]
+    public async Task Semantic_Workspace_Ignores_A_Promoted_Warning_For_An_Unawaited_Call(string code, bool cached)
+    {
+        await Assert.That(await FirstError([code], cached)).IsNull();
+    }
+
+    [Test]
+    [Arguments("class Broken { int Value = \"text\"; public int Read() => Value; }", "CS0029", false)]
+    [Arguments("class Broken { int Value = \"text\"; public int Read() => Value; }", "CS0029", true)]
+    [Arguments("class Broken { public int Read() => ((string?)null).Length; }", "CS8602", false)]
+    [Arguments("class Broken { public int Read() => ((string?)null).Length; }", "CS8602", true)]
+    public async Task Semantic_Workspace_Keeps_Other_Errors_Beside_An_Unawaited_Call(string broken, string id, bool cached)
+    {
+        await Assert.That(await FirstError([UnawaitedCall + broken], cached)).IsEqualTo(id);
+        await Assert.That(await FirstError([UnawaitedCall, broken], cached)).IsEqualTo(id);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Semantic_Workspace_Applies_Suppressors_Beside_An_Unawaited_Call(bool cached)
+    {
+        const string code = UnawaitedCall + "public class Context { public string Rows { get; set; } }";
+        await Assert.That(await FirstError([code], cached)).IsEqualTo("CS8618");
+        await Assert.That(await FirstError([code], cached, new UninitializedPropertySuppressor())).IsNull();
+    }
+
+    private sealed class UninitializedPropertySuppressor : DiagnosticSuppressor
+    {
+        private static readonly SuppressionDescriptor Descriptor = new("TEST0001", "CS8618", "The framework sets the property.");
+
+        public override System.Collections.Immutable.ImmutableArray<SuppressionDescriptor> SupportedSuppressions => [Descriptor];
+
+        public override void ReportSuppressions(SuppressionAnalysisContext context)
+        {
+            foreach (var diagnostic in context.ReportedDiagnostics)
+            {
+                context.ReportSuppression(Suppression.Create(Descriptor, diagnostic));
+            }
+        }
     }
 
     [Test]
@@ -1275,6 +1369,63 @@ public class ImpactAnalysisTests
         plain.Compare(app, app.Replace("=> 1", "=> 2"));
         Index(plain, TestStubs + app + hooked.Replace("[TUnit.Core.Before] public void Start() => Host.Run();", ""));
         await Assert.That(plain.SetupMayReachChange(project, confined: false)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("only a comment", "", "", false)]
+    [Arguments("a comment and a changed method", "class Other { void Run() { } }", "class Other { void Run() { Run(); } }", true)]
+    [Arguments("a comment and a removed type", "class Other { }", "", true)]
+    [Arguments("a comment and an added type", "", "class Other { }", true)]
+    [Arguments("a comment and a file that cannot be compared", "#if A\nclass Other { }\n#endif", "#if B\nclass Other { }\n#endif", true)]
+    [Arguments("a comment and a changed #nullable directive", "#nullable enable\nclass Other { }", "#nullable disable\nclass Other { }", true)]
+    [Arguments("a comment and an analyzer input", null, null, true)]
+    public async Task Hooks_That_Make_Unresolved_Calls_Only_Count_When_Something_Changed(string scenario, string? before, string? after, bool reaches)
+    {
+        const string app = "namespace Shop { class Pricing { public static int Price() => 1; } }";
+        const string hooked = """
+            namespace Shop
+            {
+                class OrderTests
+                {
+                    [TUnit.Core.Before] public void Start() => Host.Run();
+                    [TUnit.Core.Test] public void Totals() { }
+                }
+            }
+            """;
+        var source = new SourceImpact();
+        source.Read("Pricing.cs", app, "// note\n" + app, false);
+        if (before == null)
+        {
+            source.ReadAnalyzerFile(".editorconfig", "");
+        }
+        else if (before != after)
+        {
+            source.Read("Other.cs", before, after, false);
+        }
+
+        Index(source, TestStubs + app + hooked + "\n" + after);
+        // The comment keeps the whole edit precise, so the hook alone decides.
+        await Assert.That(source.Precise).IsTrue().Because(scenario);
+        await Assert.That(source.SetupMayReachChange(new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } }, confined: false)).IsEqualTo(reaches).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a comment above the call", "    static int Price()", true)]
+    [Arguments("a comment below the call", "    static int Log(", false)]
+    public async Task A_Hook_Reaches_A_Call_Whose_Passed_Line_A_Comment_Moved(string scenario, string member, bool reaches)
+    {
+        const string app = "class Pricing\n{\n    static int Price() => Log();\n" +
+            "    static int Log([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;\n" +
+            "    [TUnit.Core.Before] void Start() => Price();\n}\n";
+        var after = app.Replace(member, "    // note\n" + member);
+        var source = new SourceImpact();
+        source.Read("Pricing.cs", app, after, false);
+        Index(source, after + TestStubs);
+        var tree = CSharpSyntaxTree.ParseText(after + TestStubs);
+        var compilation = CSharpCompilation.Create("Fixture", [tree], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        source.ResolveCallerLines("Pricing.cs", compilation.GetSemanticModel(tree));
+        // Confined, so that only a followed call counts.
+        await Assert.That(source.SetupMayReachChange(new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } })).IsEqualTo(reaches).Because(scenario);
     }
 
     [Test]

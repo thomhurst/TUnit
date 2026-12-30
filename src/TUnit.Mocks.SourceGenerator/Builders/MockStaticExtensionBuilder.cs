@@ -186,7 +186,7 @@ internal static class MockStaticExtensionBuilder
         {
             using (writer.Block($"{model.Visibility} static class {extensionClassName}_MockStaticExtension"))
             {
-                var typeParams = MockImplBuilder.GetTypeParameterList(model);
+                var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
                 var constraints = MockImplBuilder.GetConstraintClauses(model);
                 using (writer.Block($"extension{typeParams}({model.FullyQualifiedName} _){constraints}"))
                 {

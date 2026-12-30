@@ -20,6 +20,15 @@ internal static class ProjectReader
         "RepositoryInput", "Content", "EmbeddedResource", "Protobuf", "OpenApiReference", "OpenApiProjectReference"
     };
 
+    /// <summary>Whether the build copies an item that it otherwise only compiles or lists, so code can read the file at run time.</summary>
+    internal static bool IsCopied(string itemType, string copyToOutput, string copyToPublish)
+    {
+        return (itemType.Equals("None", StringComparison.OrdinalIgnoreCase) || itemType.Equals("Compile", StringComparison.OrdinalIgnoreCase)) &&
+            (Copies(copyToOutput) || Copies(copyToPublish));
+
+        static bool Copies(string value) => value.Length > 0 && !value.Equals("Never", StringComparison.OrdinalIgnoreCase);
+    }
+
     // Called only after MSBuildLocator registers the SDK. Evaluate without executing build targets.
     internal static void Evaluate(Repository repository, ProjectInfo[] result, List<int> pending,
         string configuration, string? runtime, int workers, string[] inputItems, CancellationToken token)
@@ -189,18 +198,12 @@ internal static class ProjectReader
                                     info.NonEmbeddedResx.Add(relative);
                                 }
                             }
-                            else if (item.ItemType.Equals("None", StringComparison.OrdinalIgnoreCase))
+                            else if (IsCopied(item.ItemType, item.GetMetadataValue("CopyToOutputDirectory"), item.GetMetadataValue("CopyToPublishDirectory")))
                             {
-                                var copyOutput = item.GetMetadataValue("CopyToOutputDirectory");
-                                var copyPublish = item.GetMetadataValue("CopyToPublishDirectory");
-                                if ((!string.IsNullOrEmpty(copyOutput) && !copyOutput.Equals("Never", StringComparison.OrdinalIgnoreCase)) ||
-                                    (!string.IsNullOrEmpty(copyPublish) && !copyPublish.Equals("Never", StringComparison.OrdinalIgnoreCase)))
+                                info.RuntimeInputs.Add(relative);
+                                if (fullItemPath.EndsWith(".resx", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    info.RuntimeInputs.Add(relative);
-                                    if (fullItemPath.EndsWith(".resx", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        info.NonEmbeddedResx.Add(relative);
-                                    }
+                                    info.NonEmbeddedResx.Add(relative);
                                 }
                             }
                         }
