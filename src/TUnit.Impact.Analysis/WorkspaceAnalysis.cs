@@ -830,8 +830,13 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     private static IEnumerable<IGrouping<string, SyntaxTree>> Files(Compilation compilation) =>
         compilation.SyntaxTrees.GroupBy(tree => tree.FilePath, StringComparer.Ordinal);
 
+    // The workspace references projects as source, so the compiler knows which of their methods are async and reports CS4014 for calls
+    // that a build against their assemblies accepts. The warning does not change what a call binds to.
+    private static bool IsError(Diagnostic diagnostic) =>
+        diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsSuppressed && diagnostic.Id != "CS4014";
+
     // With an unchanged surface (or scoped symbol-level invalidation), only changed or symbol-invalidated files can introduce errors.
-    private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, ProjectIndex cached,
+    internal static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, ProjectIndex cached,
         IReadOnlyDictionary<string, string> hashes, CancellationToken token, string? root = null,
         IReadOnlySet<string>? invalidatedNames = null, IReadOnlySet<string>? invalidatedBaseTypes = null,
         IReadOnlyDictionary<string, string>? generatedPathMap = null)
@@ -851,7 +856,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             foreach (var tree in file)
             {
                 var error = compilation.GetSemanticModel(tree).GetDiagnostics(cancellationToken: token)
-                    .FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsSuppressed);
+                    .FirstOrDefault(IsError);
                 if (error != null)
                 {
                     // Suppressors run on the whole compilation.
@@ -939,10 +944,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         }
     }
 
-    private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, CancellationToken token)
+    internal static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, CancellationToken token)
     {
-        static bool IsError(Diagnostic diagnostic) => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsSuppressed;
-
         var error = compilation.GetDiagnostics(token).FirstOrDefault(IsError);
         if (error is not { IsWarningAsError: true })
         {
