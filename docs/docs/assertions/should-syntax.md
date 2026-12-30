@@ -61,7 +61,7 @@ For irregulars or when the conjugation produces an unwanted name, decorate the a
 public abstract class OddAssertion(AssertionContext<int> context) : Assertion<int>(context) { }
 ```
 
-`[AssertionExtension(NegatedMethodName = "...")]` produces a second extension method for the negated form, which the Should generator picks up and conjugates independently — `Contains` → `Contain` and `DoesNotContain` → `NotContain` come out automatically, each passing the matching `negated` value to the assertion's constructor. `[ShouldName]` on such a class renames the positive form only. When TUnit's pattern uses **separate classes** for positive and negated forms (e.g. `EqualsAssertion` + `NotEqualsAssertion`), place a separate `[ShouldName]` on each:
+`[AssertionExtension(NegatedMethodName = "...")]` produces a second extension method for the negated form, which the Should generator picks up and conjugates independently — `Contains` → `Contain` and `DoesNotContain` → `NotContain` come out automatically, each passing the matching `negated` value to the assertion's constructor. This requires a library built with a TUnit version that generates the pair that way: the methods of an older library take `negated` as an optional parameter, and their `Should()` counterparts forward it unchanged, so `NotContain(x)` only negates when the caller passes `negated: true`. Rebuild the library to fix that. `[ShouldName]` on such a class renames the positive form only. When TUnit's pattern uses **separate classes** for positive and negated forms (e.g. `EqualsAssertion` + `NotEqualsAssertion`), place a separate `[ShouldName]` on each:
 
 ```csharp
 [AssertionExtension("IsBetween")]

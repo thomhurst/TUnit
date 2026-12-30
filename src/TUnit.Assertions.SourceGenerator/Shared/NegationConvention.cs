@@ -34,17 +34,18 @@ internal static class NegationConvention
     public static bool AcceptsNegation(IMethodSymbol constructor)
     {
         // Parameter 0 is the AssertionContext<T>, so a negation parameter needs a second parameter.
-        if (constructor.Parameters.Length < 2)
-        {
-            return false;
-        }
-
-        var last = constructor.Parameters[constructor.Parameters.Length - 1];
-        return last.Type.SpecialType == SpecialType.System_Boolean
-            && last.RefKind == RefKind.None
-            && !last.IsParams
-            && string.Equals(last.Name, ParameterName, StringComparison.Ordinal);
+        return constructor.Parameters.Length >= 2
+            && IsNegationParameter(constructor.Parameters[constructor.Parameters.Length - 1]);
     }
+
+    /// <summary>
+    /// Whether the parameter is the <c>bool negated</c> of the convention, by type and name.
+    /// </summary>
+    public static bool IsNegationParameter(IParameterSymbol parameter)
+        => parameter.Type.SpecialType == SpecialType.System_Boolean
+           && parameter.RefKind == RefKind.None
+           && !parameter.IsParams
+           && string.Equals(parameter.Name, ParameterName, StringComparison.Ordinal);
 
     /// <summary>
     /// The sense that <paramref name="methodName"/> stands for on <paramref name="assertionType"/>:

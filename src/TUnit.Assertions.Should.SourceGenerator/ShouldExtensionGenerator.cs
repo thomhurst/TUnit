@@ -1051,9 +1051,15 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         // Find a public ctor on the return type whose param list (after the leading
         // AssertionContext<assertionTypeArg>) matches our ctor candidates by type.
         var sense = NegationConvention.GetSense(returnType, method.Name);
-        var suppliedSense = sense is not null && NegationConvention.AllConstructorsAcceptNegation(returnType) ? sense : null;
+        // Libraries built before the sense was supplied by the generated methods expose `negated` as a
+        // method parameter; it is then forwarded like any other argument, and nothing is supplied.
+        var forwardsNegation = sense is not null
+            && ctorCandidates.Count > 0
+            && NegationConvention.IsNegationParameter(ctorCandidates[ctorCandidates.Count - 1]);
+        var suppliedSense = !forwardsNegation && NegationConvention.AllConstructorsAcceptNegation(returnType) ? sense : null;
         var matchedCtor = TryFindMatchingConstructor(
-            returnType, assertionTypeArg, ctx.AssertionContext, ctorCandidates, suppliesNegation: suppliedSense is not null);
+            returnType, assertionTypeArg, ctx.AssertionContext, ctorCandidates,
+            suppliesNegation: suppliedSense is not null, forwardsNegation: forwardsNegation);
         if (matchedCtor is null)
         {
             return;
@@ -1077,10 +1083,6 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         // both under one name and signature (CS0111).
         var overrideName = sense == true ? null : TryGetShouldNameOverride(returnType, ctx.ShouldNameAttribute);
 
-        // Libraries built before the sense was supplied by the generated methods expose `negated` as a
-        // method parameter; it is then forwarded like any other argument.
-        var negated = matchedCtor.Parameters.Length > ctorCandidates.Count + 1 ? suppliedSense : null;
-
         ctx.Builder.Add(new MethodData(
             ContainerName: container.Name,
             MethodName: method.Name,
@@ -1090,7 +1092,7 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
             ReturnTypeFullName: returnType.ConstructedFrom.ToDisplayString(NameWithoutTypeArgsFormat),
             ReturnTypeGenericArgs: new EquatableArray<string>(returnType.TypeArguments.Select(a => a.ToDisplayString(NoGlobalFormat)).ToList()),
             Parameters: new EquatableArray<ParameterData>(paramData),
-            Negated: negated,
+            Negated: suppliedSense,
             ShouldNameOverride: overrideName,
             RequiresUnreferencedCodeMessage: rucMessage,
             SuppressedTrimWarnings: new EquatableArray<string>(suppressedTrimWarnings),
@@ -1156,14 +1158,19 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
     /// </summary>
     /// <param name="suppliesNegation">
     /// The method is one of a negatable pair, so the emitted code passes the constructor's trailing
-    /// <c>bool negated</c> itself: it may be left unmatched, and no other method parameter may fill it.
+    /// <c>bool negated</c> itself: it must be left unmatched, so no method parameter can fill it.
+    /// </param>
+    /// <param name="forwardsNegation">
+    /// The method is one of a negatable pair and ends with <c>bool negated</c> itself, so that argument
+    /// must reach the constructor's own negation parameter.
     /// </param>
     private static IMethodSymbol? TryFindMatchingConstructor(
         INamedTypeSymbol returnType,
         ITypeSymbol assertionTypeArg,
         INamedTypeSymbol assertionContextSymbol,
         List<IParameterSymbol> ctorCandidates,
-        bool suppliesNegation = false)
+        bool suppliesNegation = false,
+        bool forwardsNegation = false)
     {
         var minimumParameterCount = ctorCandidates.Count + 1;
         foreach (var ctor in returnType.Constructors)
@@ -1196,11 +1203,10 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
 
             // Types alone would let C(context, expected, bool negated) claim the method generated from
             // C(context, expected, bool ignoreCase, bool negated), turning the caller's ignoreCase
-            // into the sense of the assertion.
-            if (suppliesNegation
-                && ctor.Parameters.Length == minimumParameterCount
-                && ctorCandidates.Count > 0
-                && ctorCandidates[ctorCandidates.Count - 1].Name != NegationConvention.ParameterName)
+            // into the sense of the assertion. The other way around, C(context, expected, bool ignoreCase,
+            // bool negated) would claim a method that forwards `negated` and take it for ignoreCase.
+            if ((suppliesNegation && ctor.Parameters.Length == minimumParameterCount)
+                || (forwardsNegation && !NegationConvention.IsNegationParameter(ctor.Parameters[ctorCandidates.Count])))
             {
                 allMatch = false;
             }

@@ -160,6 +160,56 @@ public class NegatableAssertionTests
         await Assert.That(output).DoesNotContain("negated: ");
     }
 
+    /// <summary>
+    /// The longer constructor is declared first and matches the shorter method by types, with its own
+    /// <c>negated</c> left over. Choosing it would hand the caller's <c>negated</c> to <c>ignoreCase</c>.
+    /// </summary>
+    [Test]
+    public async Task Negated_parameter_exposed_by_an_older_library_is_never_taken_for_another_boolean()
+    {
+        var library = Compile("Lib", Mentions("""
+            public MentionsAssertion(AssertionContext<string> context, string expected, bool ignoreCase, bool negated) : base(context)
+            {
+                _expected = expected;
+                _comparison = ignoreCase ? System.StringComparison.OrdinalIgnoreCase : System.StringComparison.Ordinal;
+                _negated = negated;
+            }
+
+            public MentionsAssertion(AssertionContext<string> context, string expected, bool negated = false) : this(context, expected, false, negated)
+            {
+            }
+            """) + """
+
+            public static class MentionsAssertionExtensions
+            {
+                public static MentionsAssertion Mentions(this IAssertionSource<string> source, string expected, bool ignoreCase, bool negated)
+                    => new(source.Context, expected, ignoreCase, negated);
+
+                public static MentionsAssertion DoesNotMention(this IAssertionSource<string> source, string expected, bool ignoreCase, bool negated)
+                    => new(source.Context, expected, ignoreCase, negated);
+
+                public static MentionsAssertion Mentions(this IAssertionSource<string> source, string expected, bool negated = false)
+                    => new(source.Context, expected, negated);
+
+                public static MentionsAssertion DoesNotMention(this IAssertionSource<string> source, string expected, bool negated = false)
+                    => new(source.Context, expected, negated);
+            }
+            """, [], generator: null).Image;
+
+        var (output, consumer) = await BuildConsumer(library, """
+            public static async Task Negative(string value) => await value.Should().NotMention("b", negated: true);
+            public static async Task IgnoringCase(string value) => await value.Should().Mention("b", ignoreCase: true, negated: false);
+            """);
+
+        await Assert.That(output).Contains("new global::Lib.MentionsAssertion(innerContext, expected, negated);");
+        await Assert.That(output).Contains("new global::Lib.MentionsAssertion(innerContext, expected, ignoreCase, negated);");
+        await Assert.That(output).DoesNotContain("negated: ");
+
+        await Invoke(library, consumer, "Negative", "xyz");
+        await Invoke(library, consumer, "IgnoringCase", "ABC");
+        await Assert.That(() => Invoke(library, consumer, "Negative", "abc")).ThrowsException();
+    }
+
     private static string Mentions(string constructors, string attributes = "") => $$"""
         using System.Threading.Tasks;
         using TUnit.Assertions.Attributes;
