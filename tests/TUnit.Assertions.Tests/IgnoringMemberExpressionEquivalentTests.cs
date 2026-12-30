@@ -709,7 +709,7 @@ public class IgnoringMemberExpressionEquivalentTests
             .Throws<ArgumentException>();
 
         await TUnitAssert.That(exception!.Message).Contains("The member selector");
-        await TUnitAssert.That(exception.Message).Contains("walks by index");
+        await TUnitAssert.That(exception.Message).Contains("implements explicitly");
         await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
     }
 
@@ -742,50 +742,237 @@ public class IgnoringMemberExpressionEquivalentTests
         await TUnitAssert.That(exception.Message).Contains("Select 'x.Order.Customer.CreatedAt' itself to ignore it.");
     }
 
+    /// <summary>
+    /// Two collections are walked by index, but a collection compared with an object that is not one
+    /// is compared by its members, so a selector for one of them does exclude something.
+    /// </summary>
     [Test]
-    public async Task Member_Of_A_Collection_Is_Rejected()
+    public async Task Member_Of_A_Collection_Compared_With_A_Non_Collection_Is_Ignored()
     {
-        var exception = await GetRejection(x => x.Tags.Count);
+        var actual = new Collections { Named = new NamedList { Name = "a" } };
+        var expected = new { Named = new { Name = "b" } };
 
-        await TUnitAssert.That(exception.Message).Contains("reads 'Count' from 'x.Tags'");
-        await TUnitAssert.That(exception.Message).Contains("walks by index");
-        await TUnitAssert.That(exception.Message).Contains("IgnoringMember(string)");
-        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
-    }
-
-    [Test]
-    public async Task Negated_Member_Of_A_Collection_Is_Rejected()
-    {
         var exception = await TUnitAssert.That(async () =>
-                await TUnitAssert.That(CreateEntity())
-                    .IsNotEquivalentTo(CreateEntity())
-                    .IgnoringMember(x => x.Tags.Count))
-            .Throws<ArgumentException>();
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .WithPartialEquivalency())
+            .Throws<TUnitAssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Property Named.Name did not match");
 
-        await TUnitAssert.That(exception!.Message).Contains("walks by index");
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithPartialEquivalency()
+            .IgnoringMember(x => x.Named.Name);
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithPartialEquivalency()
+            .IgnoringMember(x => ((IHasName)x.Named).Name);
     }
 
     [Test]
-    public async Task Member_Read_Through_A_Cast_To_Or_From_A_Value_Or_Collection_Is_Rejected()
+    public async Task Negated_Member_Of_A_Collection_Compared_With_A_Non_Collection_Is_Ignored()
+    {
+        var actual = new Collections { Named = new NamedList { Name = "a" } };
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(new { Named = new { Name = "b" } })
+                    .WithPartialEquivalency()
+                    .IgnoringMember(x => x.Named.Name))
+            .Throws<TUnitAssertionException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("objects are equivalent but should not be");
+    }
+
+    [Test]
+    public async Task Member_Of_A_Nested_Collection_Is_Ignored()
+    {
+        var expected = new { Tags = new { Count = 5 } };
+
+        await TUnitAssert.That(CreateEntity())
+            .IsEquivalentTo(expected)
+            .WithPartialEquivalency()
+            .IgnoringMember(x => x.Tags.Count);
+    }
+
+    [Test]
+    public async Task Member_Read_Through_A_Cast_To_A_Value_Is_Rejected()
     {
         var actual = new Collections();
         var expected = new Collections();
 
-        // The cast is what reveals the string in the first, and what hides the list in the second.
-        var toString = await TUnitAssert.That(async () =>
+        // The cast is what reveals the string.
+        var exception = await TUnitAssert.That(async () =>
                 await TUnitAssert.That(actual)
                     .IsEquivalentTo(expected)
                     .IgnoringMember(x => ((string)x.Boxed).Length))
             .Throws<ArgumentException>();
-        var fromList = await TUnitAssert.That(async () =>
+
+        await TUnitAssert.That(exception!.Message).Contains("compares as a single value");
+    }
+
+    [Test]
+    public async Task Member_That_Is_Not_Public_Is_Rejected()
+    {
+        var field = await GetRejection(new Restricted(), x => x.InternalField);
+        var property = await GetRejection(new Restricted(), x => x.InternalProperty);
+        var getter = await GetRejection(new Restricted(), x => x.InternalGetter);
+        var intermediate = await GetRejection(new Restricted(), x => x.InternalNested.Id);
+
+        await TUnitAssert.That(field.Message).Contains("reads 'InternalField', which is not a public field");
+        await TUnitAssert.That(field.ParamName).IsEqualTo("selector");
+        await TUnitAssert.That(property.Message).Contains("reads 'InternalProperty', which is not a public field");
+        await TUnitAssert.That(getter.Message).Contains("reads 'InternalGetter', which is not a public field");
+        await TUnitAssert.That(intermediate.Message).Contains("reads 'InternalNested', which is not a public field");
+    }
+
+    [Test]
+    public async Task Property_With_A_Private_Getter_Is_Rejected()
+    {
+        var exception = await GetRejection(new Restricted(), Restricted.PrivateGetterSelector);
+
+        await TUnitAssert.That(exception.Message).Contains("reads 'PrivateGetter', which is not a public field");
+        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
+    }
+
+    /// <summary>
+    /// The class declares IHasContent&lt;string&gt; only. The cast to IHasContent&lt;object&gt; still reads
+    /// the explicit implementation, so the path would exclude the unrelated public member.
+    /// </summary>
+    [Test]
+    public async Task Member_Read_Through_A_Variant_Interface_Implemented_Explicitly_Is_Rejected()
+    {
+        var exception = await GetRejection(
+            new ExplicitStringHolder { Content = "a" }, x => ((IHasContent<object>)x).Content);
+
+        await TUnitAssert.That(exception.Message).Contains("reads 'Content' through an interface");
+        await TUnitAssert.That(exception.Message).Contains("implements explicitly");
+        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
+    }
+
+    [Test]
+    public async Task Member_Read_Through_A_Variant_Interface_Implemented_Twice_Is_Rejected()
+    {
+        // The cast binds to the interface that is declared first, which is the explicit one.
+        var exception = await GetRejection(
+            new TwoContentsHolder(), x => ((IHasContent<object>)x).Content);
+
+        await TUnitAssert.That(exception.Message).Contains("reads 'Content' through an interface");
+    }
+
+    /// <summary>
+    /// The path is only a name, and the comparison reads the derived declaration for it, so accepting
+    /// the selector would exclude the member that the caller did not select.
+    /// </summary>
+    [Test]
+    public async Task Hidden_Member_Read_Through_A_Base_Cast_Is_Rejected()
+    {
+        var actual = new HidingEntity("same") { Name = "a" };
+        var expected = new HidingEntity("same") { Name = "b" };
+
+        var exception = await TUnitAssert.That(async () =>
                 await TUnitAssert.That(actual)
                     .IsEquivalentTo(expected)
-                    .IgnoringMember(x => ((IHasName)x.Named).Name))
+                    .IgnoringMember(x => ((BaseEntity)x).Name))
             .Throws<ArgumentException>();
 
-        await TUnitAssert.That(toString!.Message).Contains("compares as a single value");
-        await TUnitAssert.That(fromList!.Message).Contains("walks by index");
+        await TUnitAssert.That(exception!.Message).Contains("as declared by 'BaseEntity', but 'HidingEntity' hides");
+        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
+
+        // Named directly, the derived member is excluded as always.
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => x.Name);
     }
+
+    [Test]
+    public async Task Interface_Member_Implemented_By_A_Hidden_Member_Is_Rejected()
+    {
+        // HidingEntity inherits the implementation from BaseEntity, so the cast reads BaseEntity.Name.
+        var exception = await GetRejection(
+            new HidingEntity("same"), x => ((IHasName)x).Name);
+
+        await TUnitAssert.That(exception.Message).Contains("reads 'Name' through an interface");
+        await TUnitAssert.That(exception.Message).Contains("a member that is hidden");
+    }
+
+    [Test]
+    public async Task Inherited_Member_Read_Through_A_Base_Cast_Is_Ignored()
+    {
+        var actual = new HidingEntity("same") { Id = 1 };
+        var expected = new HidingEntity("same") { Id = 2 };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => ((BaseEntity)x).Id);
+    }
+
+    [Test]
+    public async Task Overridden_Member_Read_Through_A_Base_Or_Interface_Cast_Is_Ignored()
+    {
+        var actual = new OverridingEntity { Name = "a" };
+        var expected = new OverridingEntity { Name = "b" };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => ((VirtualEntity)x).Name);
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => ((IHasName)x).Name);
+    }
+
+    [Test]
+    public async Task Hiding_Member_Read_Through_A_Downcast_Is_Ignored()
+    {
+        var actual = new { Item = (BaseEntity)new HidingEntity("same") { Name = "a" } };
+        var expected = new { Item = (BaseEntity)new HidingEntity("same") { Name = "b" } };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => ((HidingEntity)x.Item).Name);
+    }
+
+#if NET
+    [Test]
+    public async Task Member_Overridden_With_A_More_Specific_Type_Is_Ignored()
+    {
+        var actual = new CovariantEntity("a");
+        var expected = new CovariantEntity("b");
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember(x => ((CovariantBase)x).Content);
+    }
+
+    [Test]
+    public async Task Default_Interface_Member_Is_Rejected()
+    {
+        var exception = await GetRejection(
+            new EntityWithDefaultMember(), x => ((IHasDefault)x).Default);
+
+        await TUnitAssert.That(exception.Message).Contains("reads 'Default' through an interface");
+    }
+
+    public abstract class CovariantBase
+    {
+        public abstract object Content { get; }
+    }
+
+    public class CovariantEntity(string content) : CovariantBase
+    {
+        public override string Content => content;
+    }
+
+    public interface IHasDefault
+    {
+        string Default => "default";
+    }
+
+    public class EntityWithDefaultMember : IHasDefault
+    {
+        public int Id { get; set; }
+    }
+#endif
 
     [Test]
     public async Task Member_Of_A_Method_Result_Is_Still_Rejected_As_Not_A_Member_Chain()
@@ -796,11 +983,15 @@ public class IgnoringMemberExpressionEquivalentTests
         await TUnitAssert.That(exception.Message).Contains("is not a chain of property or field accesses.");
     }
 
-    private static async Task<ArgumentException> GetRejection<TMember>(Expression<Func<Entity, TMember>> selector)
+    private static Task<ArgumentException> GetRejection<TMember>(Expression<Func<Entity, TMember>> selector)
+        => GetRejection(CreateEntity(), selector);
+
+    private static async Task<ArgumentException> GetRejection<T, TMember>(T value, Expression<Func<T, TMember>> selector)
+        where T : class
     {
         var exception = await TUnitAssert.That(async () =>
-                await TUnitAssert.That(CreateEntity())
-                    .IsEquivalentTo(CreateEntity())
+                await TUnitAssert.That(value)
+                    .IsEquivalentTo(value)
                     .IgnoringMember(selector))
             .Throws<ArgumentException>();
 
@@ -828,5 +1019,56 @@ public class IgnoringMemberExpressionEquivalentTests
         public int[] Numbers { get; set; } = [1, 2];
         public object Boxed { get; set; } = "boxed";
         public NamedList Named { get; set; } = [];
+    }
+
+    public class Restricted
+    {
+        internal string InternalField = string.Empty;
+
+        internal string InternalProperty { get; set; } = string.Empty;
+
+        public string InternalGetter { internal get; set; } = string.Empty;
+
+        public string PrivateGetter { private get; set; } = string.Empty;
+
+        internal EntitySubset InternalNested { get; set; } = new();
+
+        // Only code inside the type can write this selector.
+        public static Expression<Func<Restricted, string>> PrivateGetterSelector => x => x.PrivateGetter;
+    }
+
+    public class ExplicitStringHolder : IHasContent<string>
+    {
+        public string Content { get; set; } = string.Empty;
+
+        string IHasContent<string>.Content => "explicit";
+    }
+
+    public class TwoContentsHolder : IHasContent<Uri>, IHasContent<string>
+    {
+        public string Content { get; set; } = string.Empty;
+
+        Uri IHasContent<Uri>.Content => new("https://localhost");
+    }
+
+    public class BaseEntity(string? name) : IHasName
+    {
+        public int Id { get; set; }
+        public string? Name => name;
+    }
+
+    public class HidingEntity(string? baseName) : BaseEntity(baseName)
+    {
+        public new string? Name { get; set; }
+    }
+
+    public class VirtualEntity : IHasName
+    {
+        public virtual string? Name { get; set; }
+    }
+
+    public class OverridingEntity : VirtualEntity
+    {
+        public override string? Name { get; set; }
     }
 }

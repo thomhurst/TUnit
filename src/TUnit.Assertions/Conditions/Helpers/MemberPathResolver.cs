@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -21,7 +20,7 @@ internal static class MemberPathResolver
     /// <param name="paramName">The name of the caller's parameter, for the thrown exception.</param>
     /// <exception cref="ArgumentException">
     /// The selector is not a chain of property or field accesses rooted at its parameter, or the
-    /// comparison never reaches the member it reads.
+    /// member it reads is not one the comparison reads under that path.
     /// </exception>
     [RequiresUnreferencedCode("Reads interface maps to validate a member selected through an interface cast.")]
     public static string Resolve<TValue, TMember>(Expression<Func<TValue, TMember>> selector, string paramName)
@@ -32,7 +31,7 @@ internal static class MemberPathResolver
         }
 
         var parts = new List<string>();
-        MemberExpression? unreachableMember = null;
+        string? rejection = null;
 
         // The outermost conversion, if any, is the one the compiler inserted to reach TMember.
         // A user-defined one is unwrapped here as well: it converts the value the selector has
@@ -66,33 +65,13 @@ internal static class MemberPathResolver
             // Null for a static member: the loop ends and the parameter check below rejects it.
             var source = UnwrapChainConversion(memberExpression.Expression);
 
-            // Not thrown yet: until the chain is known to start at the parameter, "select the
-            // receiver instead" could recommend a method call or a captured variable. The loop walks
-            // towards the parameter, so the hop that is kept is the one closest to it, whose
-            // receiver is the member the comparison does test.
-            if (IsComparedWithoutReadingMembers(memberExpression.Expression))
+            // Not thrown yet: until the chain is known to start at the parameter, the advice could
+            // recommend a method call or a captured variable. The loop walks towards the parameter,
+            // so the reason that is kept is the one closest to it, whose receiver is a member the
+            // comparison does test.
+            if (source is not null)
             {
-                unreachableMember = memberExpression;
-            }
-            else if (memberExpression.Member is PropertyInfo { DeclaringType.IsInterface: true } interfaceProperty
-                && memberExpression.Expression is UnaryExpression
-                && source is not null
-                && !source.Type.IsInterface
-                && !source.Type.IsGenericParameter
-                && interfaceProperty.DeclaringType!.IsAssignableFrom(source.Type)
-                && !IsImplementedPublicly(source.Type, interfaceProperty))
-            {
-                // A member read through a cast to an interface binds to the interface member. When the
-                // cast source implements it implicitly, that is the same public member the comparison
-                // reads by name, so the cast is transparent. When it implements it explicitly, the
-                // selector reads a member the comparison never visits - and if an unrelated public
-                // member shares the name, the path would silently exclude that one instead.
-                throw new ArgumentException(
-                    $"The member selector '{selector}' reads '{interfaceProperty.Name}' through an interface " +
-                    $"that '{source.Type.Name}' implements explicitly. Equivalency comparison only reads public " +
-                    "members, so no path corresponds to an explicit implementation. Select the public member " +
-                    "directly, or pass the path to IgnoringMember(string).",
-                    paramName);
+                rejection = GetRejection(selector, memberExpression) ?? rejection;
             }
 
             parts.Insert(0, memberExpression.Member.Name);
@@ -110,89 +89,293 @@ internal static class MemberPathResolver
                 paramName);
         }
 
-        if (unreachableMember is not null)
+        if (rejection is not null)
         {
-            var receiver = unreachableMember.Expression!;
-            var reason = IsCollection(receiver)
-                ? "which equivalency comparison walks by index, so it never compares a member of the collection " +
-                  $"itself. Select '{receiver}' to ignore the whole collection, or pass the path of an element, " +
-                  "for example \"Tags.[0]\", to IgnoringMember(string)."
-                : "which equivalency comparison compares as a single value, so no member path exists beneath it. " +
-                  $"Select '{receiver}' itself to ignore it.";
-
-            throw new ArgumentException(
-                $"The member selector '{selector}' reads '{unreachableMember.Member.Name}' from '{receiver}', {reason}",
-                paramName);
+            throw new ArgumentException(rejection, paramName);
         }
 
         return string.Join(".", parts);
     }
 
     /// <summary>
-    /// Whether the comparison handles the value without visiting its members: it compares primitive
-    /// and well-known types whole, and walks collections by index. A path through such a value would
-    /// exclude nothing.
+    /// Why the comparison does not read the member under its name, or null when it does or when the
+    /// static types cannot tell. The path is only a name, so accepting a selector for any other
+    /// member would exclude nothing, or exclude a different member that shares the name.
     /// </summary>
-    private static bool IsComparedWithoutReadingMembers(Expression? receiver)
-        => IsAnyStaticType(receiver, TypeHelper.IsPrimitiveOrWellKnownType) || IsCollection(receiver);
+    [RequiresUnreferencedCode("Reads the members and interface maps of the type the member is read from.")]
+    private static string? GetRejection(LambdaExpression selector, MemberExpression memberExpression)
+    {
+        var receiver = memberExpression.Expression!;
+        var member = memberExpression.Member;
+        var prefix = $"The member selector '{selector}' reads '{member.Name}'";
 
-    private static bool IsCollection(Expression? receiver)
-        => IsAnyStaticType(receiver, static type => type != typeof(string) && typeof(IEnumerable).IsAssignableFrom(type));
+        // Members of a collection are not rejected: two collections are walked by index, but a
+        // collection compared with an object that is not one is compared by its members, and which
+        // of the two happens depends on the expected value.
+        if (IsComparedAsSingleValue(receiver))
+        {
+            return $"{prefix} from '{receiver}', which equivalency comparison compares as a single value, " +
+                   $"so no member path exists beneath it. Select '{receiver}' itself to ignore it.";
+        }
+
+        var isInterfaceMember = member.DeclaringType is { IsInterface: true };
+
+        // An interface member is judged by the public member that implements it instead.
+        if (!isInterfaceMember && !IsReadByComparison(member))
+        {
+            return $"{prefix}, which is not a public field or a property with a public getter. Equivalency " +
+                   "comparison only reads public members, so there is nothing to exclude.";
+        }
+
+        // With only interfaces to go by, the class that decides which member is read is unknown.
+        if (GetMostDerivedClass(receiver) is not { } type)
+        {
+            return null;
+        }
+
+        var comparedMember = GetComparedMember(type, member.Name);
+
+        if (!isInterfaceMember)
+        {
+            return comparedMember is not null && IsSameMember(comparedMember, member)
+                ? null
+                : $"{prefix} as declared by '{member.DeclaringType?.Name}', but '{type.Name}' hides that member and " +
+                  "equivalency comparison only reads the most derived one. Select the member without the cast to " +
+                  "ignore that one.";
+        }
+
+        // A type that does not implement the interface itself leaves it to a derived type.
+        if (member is not PropertyInfo property || !property.DeclaringType!.IsAssignableFrom(type))
+        {
+            return null;
+        }
+
+        // A member read through a cast to an interface binds to the interface member. When the type
+        // implements it with the public member the comparison reads, the cast is transparent. When it
+        // implements it explicitly, the comparison never visits it - and if an unrelated public member
+        // shares the name, the path would silently exclude that one instead.
+        if (comparedMember is not null && IsImplementedBy(type, property, comparedMember))
+        {
+            return null;
+        }
+
+        return $"{prefix} through an interface that '{type.Name}' implements explicitly, or with a member that is " +
+               "hidden. Equivalency comparison only reads the public members of the type itself, so no path " +
+               "corresponds to that implementation. Select the public member directly, or pass the path to " +
+               "IgnoringMember(string).";
+    }
+
+    /// <summary>
+    /// Whether the comparison compares the value whole, as it does primitive and well-known types.
+    /// </summary>
+    private static bool IsComparedAsSingleValue(Expression receiver)
+        => GetStaticTypes(receiver).Any(TypeHelper.IsPrimitiveOrWellKnownType);
+
+    /// <summary>
+    /// Whether the member passes the filter of <see cref="ReflectionHelper.GetMembersToCompare"/>.
+    /// </summary>
+    private static bool IsReadByComparison(MemberInfo member) => member switch
+    {
+        PropertyInfo property => property.GetMethod is { IsPublic: true },
+        FieldInfo field => field.IsPublic,
+        _ => false
+    };
 
     // The conversions inside the chain leave the object unchanged, so every type it is seen as on the
-    // way describes the value the comparison meets: both ((string)x.Boxed).Length and
-    // ((IHasName)x.NamedList).Name read a member the comparison never visits.
-    private static bool IsAnyStaticType(Expression? receiver, Func<Type, bool> predicate)
+    // way describes the value the comparison meets: ((string)x.Boxed).Length reads a member of a string.
+    private static IEnumerable<Type> GetStaticTypes(Expression receiver)
     {
-        while (receiver is not null)
+        yield return receiver.Type;
+
+        while (IsTransparentConversion(receiver))
         {
-            if (predicate(receiver.Type))
+            receiver = ((UnaryExpression) receiver).Operand;
+            yield return receiver.Type;
+        }
+    }
+
+    /// <summary>
+    /// The most derived class or struct the receiver is known to be. The comparison walks the runtime
+    /// type, and a downcast says more about that than the declared type of the member it is applied to.
+    /// </summary>
+    private static Type? GetMostDerivedClass(Expression receiver)
+    {
+        Type? mostDerived = null;
+
+        foreach (var type in GetStaticTypes(receiver))
+        {
+            if (!type.IsInterface && (mostDerived is null || mostDerived.IsAssignableFrom(type)))
+            {
+                mostDerived = type;
+            }
+        }
+
+        return mostDerived;
+    }
+
+    /// <summary>
+    /// The member the comparison reads for the name: the most derived declaration when one hides another.
+    /// </summary>
+    [RequiresUnreferencedCode("Reads the members of the type the member is read from.")]
+    private static MemberInfo? GetComparedMember(Type type, string name)
+    {
+        MemberInfo? compared = null;
+
+        foreach (var member in ReflectionHelper.GetMembersToCompare(type))
+        {
+            if (member.Name == name
+                && (compared is null || member.DeclaringType!.IsSubclassOf(compared.DeclaringType!)))
+            {
+                compared = member;
+            }
+        }
+
+        return compared;
+    }
+
+    /// <summary>
+    /// Whether reading either member gives the same value: they are one declaration, or the compared
+    /// one overrides the selected one.
+    /// </summary>
+    [RequiresUnreferencedCode("Reads the base declarations of an overridden property.")]
+    private static bool IsSameMember(MemberInfo compared, MemberInfo selected)
+        => (compared, selected) switch
+        {
+            (FieldInfo, FieldInfo) => IsSameDeclaration(compared, selected),
+            (PropertyInfo { GetMethod: { } comparedGetter }, PropertyInfo { GetMethod: { } selectedGetter })
+                => IsSameOrOverride(comparedGetter, selectedGetter),
+            _ => false
+        };
+
+    [RequiresUnreferencedCode("Reads the base declarations of an overridden property.")]
+    private static bool IsSameOrOverride(MethodInfo compared, MethodInfo selected)
+    {
+        var selectedRoot = selected.GetBaseDefinition();
+        MethodInfo? current = compared;
+
+        while (current is not null)
+        {
+            var root = current.GetBaseDefinition();
+            if (IsSameDeclaration(root, selectedRoot))
             {
                 return true;
             }
 
-            receiver = IsTransparentConversion(receiver) ? ((UnaryExpression) receiver).Operand : null;
+            // An override with a more specific return type is a new slot to reflection, marked with
+            // this attribute, so its base definition stops there. Continue from what it overrides.
+            current = root.GetCustomAttributesData().Any(static attribute => attribute.AttributeType.FullName
+                    == "System.Runtime.CompilerServices.PreserveBaseOverridesAttribute")
+                ? FindDeclaredMethod(root.DeclaringType?.BaseType, root.Name)
+                : null;
         }
 
         return false;
     }
 
-    /// <summary>
-    /// Whether the type's implementation of the interface property is a public member, which is
-    /// what an ordinary implicit implementation is and an explicit one is not.
-    /// </summary>
-    [RequiresUnreferencedCode("Reads the interface map of the cast source type.")]
-    private static bool IsImplementedPublicly(Type type, PropertyInfo interfaceProperty)
+    [RequiresUnreferencedCode("Reads the methods of the base types.")]
+    private static MethodInfo? FindDeclaredMethod(Type? type, string name)
     {
-        var accessor = interfaceProperty.GetMethod ?? interfaceProperty.SetMethod;
-        if (accessor is null)
+        for (; type is not null; type = type.BaseType)
+        {
+            var method = type.GetMethod(
+                name,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
+                binder: null,
+                Type.EmptyTypes,
+                modifiers: null);
+
+            if (method is not null)
+            {
+                return method;
+            }
+        }
+
+        return null;
+    }
+
+    // Not Equals: reflection distinguishes the same member seen through a base and a derived type.
+    private static bool IsSameDeclaration(MemberInfo left, MemberInfo right)
+        => left.DeclaringType == right.DeclaringType
+#if NET
+           && left.HasSameMetadataDefinitionAs(right);
+#else
+           && left.MetadataToken == right.MetadataToken
+           && left.Module == right.Module;
+#endif
+
+    /// <summary>
+    /// Whether the type implements the interface property with the member the comparison reads.
+    /// </summary>
+    [RequiresUnreferencedCode("Reads the interface maps of the type.")]
+    private static bool IsImplementedBy(Type type, PropertyInfo interfaceProperty, MemberInfo comparedMember)
+    {
+        if (comparedMember is not PropertyInfo { GetMethod: { } comparedGetter })
         {
             return false;
         }
 
-        InterfaceMapping map;
-        try
+        var requested = interfaceProperty.DeclaringType!;
+
+        if (TryGetImplementation(type, requested, interfaceProperty.Name, out var implementation))
         {
-            map = type.GetInterfaceMap(interfaceProperty.DeclaringType!);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
-        {
-            // Not every runtime can produce every interface map. That says nothing about the selector,
-            // so accept it, as for any member this guard does not cover, rather than reject a valid
-            // one with a raw reflection error. Arrays, whose generic collection interfaces have no
-            // map on any runtime, never get here: they are rejected as collections first.
-            return true;
+            return implementation is not null && IsSameOrOverride(comparedGetter, implementation);
         }
 
-        for (var i = 0; i < map.InterfaceMethods.Length; i++)
+        // A type that implements IContent<string> converts to IContent<object> through variance without
+        // declaring it, and a runtime may have a map for the declared interface only. When several
+        // qualify, which one the cast binds to is not known here, so all of them have to agree.
+        foreach (var declared in type.GetInterfaces())
         {
-            if (map.InterfaceMethods[i] == accessor)
+            if (declared != requested
+                && declared.IsGenericType
+                && requested.IsGenericType
+                && declared.GetGenericTypeDefinition() == requested.GetGenericTypeDefinition()
+                && requested.IsAssignableFrom(declared)
+                && TryGetImplementation(type, declared, interfaceProperty.Name, out implementation)
+                && (implementation is null || !IsSameOrOverride(comparedGetter, implementation)))
             {
-                return map.TargetMethods[i].IsPublic;
+                return false;
             }
         }
 
-        return false;
+        // Without any map nothing is known about the implementation, but the comparison does read a
+        // public member of this name, so accept it rather than reject a selector that may be valid.
+        return true;
+    }
+
+    /// <summary>
+    /// Finds the method that implements the getter of the interface property. Returns false when the
+    /// runtime cannot produce the interface map, as for the generic collection interfaces of an array.
+    /// </summary>
+    [RequiresUnreferencedCode("Reads the interface map of the type.")]
+    private static bool TryGetImplementation(Type type, Type interfaceType, string propertyName, out MethodInfo? implementation)
+    {
+        implementation = null;
+
+        InterfaceMapping map;
+        try
+        {
+            map = type.GetInterfaceMap(interfaceType);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+
+        var getter = interfaceType.GetProperty(
+            propertyName,
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetMethod;
+
+        for (var i = 0; getter is not null && i < map.InterfaceMethods.Length; i++)
+        {
+            if (IsSameDeclaration(map.InterfaceMethods[i], getter))
+            {
+                implementation = map.TargetMethods[i];
+                break;
+            }
+        }
+
+        return true;
     }
 
     private static bool IsNullableMember(MemberInfo member)
