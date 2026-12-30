@@ -215,24 +215,24 @@ public class MetadataFilterMatcherTests
         await Assert.That(new MetadataFilterMatcher().CouldMatchFilter(metadata, filter)).IsEqualTo(expected);
     }
     [Test]
-    public async Task A_Hint_That_Is_Not_In_Composed_Form_Is_Skipped_Instead_Of_Pruning()
+    public async Task A_Hint_Is_Extracted_Literally_Whatever_Its_Normalization_Form()
     {
         // "Cafe" plus a combining acute accent: canonically equal to the composed "Caf\u00e9Tests"
-        // a compiler usually writes, but byte-different, and names in metadata are not guaranteed
-        // to be in any normalization form. An ordinal comparison could prune a type the
-        // authoritative TreeNodeFilter would match, so no hint is extracted for such a segment.
+        // but byte-different. Hints are compared ordinally, exactly as the authoritative
+        // TreeNodeFilter compares, so the segment is kept as written - normalizing it would
+        // introduce mismatches against names that main's ordinal checks matched.
         var hints = MetadataFilterMatcher.ExtractFilterHints(CreateFilter("/*/*/Cafe\u0301Tests/*"));
 
-        await Assert.That(hints.ClassName).IsNull();
+        await Assert.That(hints.ClassName).IsEqualTo("Cafe\u0301Tests");
     }
 
     [Test]
-    public async Task A_Hint_With_Invalid_Unicode_Is_Skipped_Instead_Of_Throwing()
+    public async Task A_Hint_With_Invalid_Unicode_Does_Not_Make_Extraction_Throw()
     {
-        // An unpaired surrogate makes IsNormalized throw; discovery must not. The segment is
-        // skipped as a hint and the final filter decides.
+        // An unpaired surrogate is invalid Unicode; extraction must stay a plain copy so
+        // discovery never throws on malformed filter text.
         var hints = MetadataFilterMatcher.ExtractFilterHints(CreateFilter("/*/*/Cafe\ud800Tests/*"));
 
-        await Assert.That(hints.ClassName).IsNull();
+        await Assert.That(hints.ClassName).IsEqualTo("Cafe\ud800Tests");
     }
 }

@@ -259,7 +259,7 @@ internal sealed partial class MetadataFilterMatcher : IMetadataFilterMatcher
         }
 
         var segment = filterSpan[ranges[index]];
-        return IsNonLiteralSegment(segment) ? null : NormalizeHint(segment.ToString());
+        return IsNonLiteralSegment(segment) ? null : segment.ToString();
     }
 
 #else
@@ -287,27 +287,9 @@ internal sealed partial class MetadataFilterMatcher : IMetadataFilterMatcher
         }
 
         var segment = parts[index];
-        return IsNonLiteralSegment(segment) ? null : NormalizeHint(segment);
+        return IsNonLiteralSegment(segment) ? null : segment;
     }
 #endif
-
-    // Hints prune types before the authoritative TreeNodeFilter runs, so a hint must never
-    // reject a type that filter would match. Names in metadata are not guaranteed to be in any
-    // Unicode normalization form (an AssemblyName comes straight from the project file), so a
-    // segment that is not already composed cannot be compared ordinally with confidence: skip
-    // the hint and let the final filter decide. IsNormalized also throws on invalid Unicode,
-    // such as an unpaired surrogate; such a segment cannot prune either.
-    private static string? NormalizeHint(string segment)
-    {
-        try
-        {
-            return segment.IsNormalized() ? segment : null;
-        }
-        catch (ArgumentException)
-        {
-            return null;
-        }
-    }
 
     // Characters that make a TreeNodeFilter path segment non-literal:
     //   * ?           wildcards
