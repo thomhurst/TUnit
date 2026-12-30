@@ -291,11 +291,23 @@ internal sealed partial class MetadataFilterMatcher : IMetadataFilterMatcher
     }
 #endif
 
-    // Compilers write type and member names to metadata in composed form (NFC). A filter typed or
-    // stored in decomposed form matched them under the culture-sensitive comparisons this type
-    // replaced, so fold the hint once here instead of paying normalization per candidate type.
-    private static string NormalizeHint(string segment)
-        => segment.IsNormalized() ? segment : segment.Normalize();
+    // Hints prune types before the authoritative TreeNodeFilter runs, so a hint must never
+    // reject a type that filter would match. Names in metadata are not guaranteed to be in any
+    // Unicode normalization form (an AssemblyName comes straight from the project file), so a
+    // segment that is not already composed cannot be compared ordinally with confidence: skip
+    // the hint and let the final filter decide. IsNormalized also throws on invalid Unicode,
+    // such as an unpaired surrogate; such a segment cannot prune either.
+    private static string? NormalizeHint(string segment)
+    {
+        try
+        {
+            return segment.IsNormalized() ? segment : null;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
 
     // Characters that make a TreeNodeFilter path segment non-literal:
     //   * ?           wildcards

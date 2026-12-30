@@ -215,14 +215,24 @@ public class MetadataFilterMatcherTests
         await Assert.That(new MetadataFilterMatcher().CouldMatchFilter(metadata, filter)).IsEqualTo(expected);
     }
     [Test]
-    public async Task A_Hint_In_Decomposed_Form_Is_Folded_To_The_Composed_Form_Compilers_Emit()
+    public async Task A_Hint_That_Is_Not_In_Composed_Form_Is_Skipped_Instead_Of_Pruning()
     {
         // "Cafe" plus a combining acute accent: canonically equal to the composed "Caf\u00e9Tests"
-        // that the compiler writes to metadata, but byte-different. The culture-sensitive
-        // comparisons that the ordinal hints replaced treated the two as equal, so extraction
-        // folds the filter side to NFC once instead of normalizing per candidate type.
+        // a compiler usually writes, but byte-different, and names in metadata are not guaranteed
+        // to be in any normalization form. An ordinal comparison could prune a type the
+        // authoritative TreeNodeFilter would match, so no hint is extracted for such a segment.
         var hints = MetadataFilterMatcher.ExtractFilterHints(CreateFilter("/*/*/Cafe\u0301Tests/*"));
 
-        await Assert.That(hints.ClassName).IsEqualTo("Caf\u00e9Tests");
+        await Assert.That(hints.ClassName).IsNull();
+    }
+
+    [Test]
+    public async Task A_Hint_With_Invalid_Unicode_Is_Skipped_Instead_Of_Throwing()
+    {
+        // An unpaired surrogate makes IsNormalized throw; discovery must not. The segment is
+        // skipped as a hint and the final filter decides.
+        var hints = MetadataFilterMatcher.ExtractFilterHints(CreateFilter("/*/*/Cafe\ud800Tests/*"));
+
+        await Assert.That(hints.ClassName).IsNull();
     }
 }
