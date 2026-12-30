@@ -68,7 +68,7 @@ public static class CastHelper
             var result = new T[source.Length];
             for (var i = 0; i < result.Length; i++)
             {
-                result[i] = (T)CastArrayElement(typeof(T), source.GetValue(lowerBound + i))!;
+                result[i] = CastArrayElement<T>(source.GetValue(lowerBound + i))!;
             }
 
             return result;
@@ -145,6 +145,19 @@ public static class CastHelper
     [UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.")]
     public static object? Cast([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.Interfaces | DynamicallyAccessedMemberTypes.PublicMethods)] Type type, object? value)
         => Cast(type, value, unwrapEnumerables: true);
+
+    /// <summary>
+    /// Converts one array element to <typeparamref name="T"/> without unwrapping nested collections.
+    /// </summary>
+    /// <remarks>
+    /// <typeparamref name="T"/> keeps the same trimming annotation as <see cref="Cast{T}"/> and
+    /// <see cref="ToTrailingArray{T}"/>. The IL2087 suppression matches <see cref="Cast{T}"/>:
+    /// source-generated binders call those methods, and the reflection fallbacks run only outside Native AOT.
+    /// </remarks>
+    [UnconditionalSuppressMessage("Trimming", "IL2087:'type' argument does not satisfy 'DynamicallyAccessedMembersAttribute' in call to target method.",
+        Justification = "CastArrayElement<T> is used by ToTrailingArray<T>, which source-generated binders call. Element conversion uses the same runtime fallbacks as Cast<T>, which run only outside Native AOT.")]
+    private static T? CastArrayElement<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(object? value)
+        => (T?)CastArrayElement(typeof(T), value);
 
     /// <summary>
     /// Converts one element of an array argument. Nested collections are not unwrapped:
