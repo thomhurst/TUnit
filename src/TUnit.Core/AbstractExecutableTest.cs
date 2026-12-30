@@ -54,6 +54,10 @@ public abstract class AbstractExecutableTest
     // together do not fill the queue for slots ahead of other lanes and keyed tests.
     internal SemaphoreSlim? SlotTurn { get; set; }
 
+    // Counts the tests of that lane that wait for another test or for constraint keys before they
+    // enter their [ParallelLimiter]. Null when the test came from no lane.
+    internal System.Runtime.CompilerServices.StrongBox<int>? LaneWaitsBeforeLimiter { get; set; }
+
     // How much keyed [NotInParallel] work is queued behind this test. It ranks the test's waits
     // for a slot, the first one and each one after it gave the slot back. 0 without keys.
     internal int SlotBacklog { get; set; }

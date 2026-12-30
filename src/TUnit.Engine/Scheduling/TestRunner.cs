@@ -239,7 +239,7 @@ public sealed class TestRunner
             var gaveSlotBack = _maxParallelismLimiter.TryGiveSlotBack(slotOwner);
             if (gaveSlotBack)
             {
-                _maxParallelismLimiter.BeginDependencyWait();
+                _maxParallelismLimiter.BeginDependencyWait(slotOwner);
             }
 
             try
@@ -250,7 +250,7 @@ public sealed class TestRunner
             {
                 if (gaveSlotBack)
                 {
-                    _maxParallelismLimiter.EndDependencyWait();
+                    _maxParallelismLimiter.EndDependencyWait(slotOwner);
                 }
             }
 
@@ -338,7 +338,7 @@ public sealed class TestRunner
         // This test's worker is busy without a slot from here. Its lane has as many workers
         // as there are slots, so it is told to start another: the slot that was given back
         // would otherwise stay free while the lane still has tests queued.
-        _maxParallelismLimiter.BeginDependencyWait();
+        _maxParallelismLimiter.BeginDependencyWait(slotOwner);
 
         try
         {
@@ -346,7 +346,7 @@ public sealed class TestRunner
         }
         finally
         {
-            _maxParallelismLimiter.EndDependencyWait();
+            _maxParallelismLimiter.EndDependencyWait(slotOwner);
             await _maxParallelismLimiter.TakeSlotAgainAsync(slotOwner, cancellationToken, observeSlotWait).ConfigureAwait(false);
         }
     }

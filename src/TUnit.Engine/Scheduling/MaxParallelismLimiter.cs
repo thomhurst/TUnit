@@ -459,13 +459,31 @@ internal sealed class MaxParallelismLimiter
     /// Not for a test that waits for its [ParallelLimiter]: another worker of its lane
     /// would find the same limiter full and give its slot back too.
     /// </remarks>
-    public void BeginDependencyWait()
+    /// <param name="beforeLimiter">
+    /// The test that owns the slot, when it waits before it enters its [ParallelLimiter]: its lane
+    /// can then use another worker, also beyond the limiter's own limit. Leave it out for shared
+    /// work, which a test waits for while it is inside its limiter.
+    /// </param>
+    public void BeginDependencyWait(AbstractExecutableTest? beforeLimiter = null)
     {
+        if (beforeLimiter?.LaneWaitsBeforeLimiter is { } laneWaits)
+        {
+            Interlocked.Increment(ref laneWaits.Value);
+        }
+
         Interlocked.Increment(ref _dependencyWaits);
         DependencyWaitStarted?.Invoke();
     }
 
-    public void EndDependencyWait() => Interlocked.Decrement(ref _dependencyWaits);
+    public void EndDependencyWait(AbstractExecutableTest? beforeLimiter = null)
+    {
+        if (beforeLimiter?.LaneWaitsBeforeLimiter is { } laneWaits)
+        {
+            Interlocked.Decrement(ref laneWaits.Value);
+        }
+
+        Interlocked.Decrement(ref _dependencyWaits);
+    }
 
     /// <summary>
     /// Resizes the budget, clamped to <see cref="Limits"/>, and returns the new number of

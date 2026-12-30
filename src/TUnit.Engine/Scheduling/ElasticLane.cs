@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using TUnit.Core;
 
 namespace TUnit.Engine.Scheduling;
@@ -41,6 +42,9 @@ internal sealed class ElasticLane
     // a limit changes: never for a test.
     private readonly Lock _workersLock = new();
     private int _workers;
+
+    // Tests of this lane that wait for another test and have not entered the limiter yet.
+    private readonly StrongBox<int> _waitsBeforeLimiter = new();
     private bool _completed;
     private IDisposable? _observedLane;
     private Exception? _failure;
@@ -101,10 +105,13 @@ internal sealed class ElasticLane
             // have a worker more than it can use for a moment: it waits for a slot.
             var withWaiters = wanted + _limiter.DependencyWaits;
 
-            // Never more than the lane's own [ParallelLimiter] admits. Hundreds of tests of other
-            // lanes can be waiting for a shared fixture, and each worker beyond this limit would
-            // take a slot, find the limiter full and give the slot back.
-            return Math.Max(1, ownCap is { } cap ? Math.Min(withWaiters, cap) : withWaiters);
+            // Hundreds of tests of other lanes can be waiting for a shared fixture, and those of
+            // this lane wait for one inside its [ParallelLimiter]. A worker for each of them would
+            // take a slot, find the limiter full and give the slot back. Only a test that waits
+            // before it enters the limiter leaves a place there for another worker.
+            return Math.Max(1, ownCap is { } cap
+                ? Math.Min(withWaiters, cap + Volatile.Read(ref _waitsBeforeLimiter.Value))
+                : withWaiters);
         }
     }
 
@@ -250,6 +257,7 @@ internal sealed class ElasticLane
 
                 test.HoldsParallelSlot = true;
                 test.SlotTurn = _turn;
+                test.LaneWaitsBeforeLimiter = _waitsBeforeLimiter;
 
                 try
                 {
