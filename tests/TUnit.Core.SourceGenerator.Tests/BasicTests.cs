@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using TUnit.Core.SourceGenerator.Tests.Options;
@@ -7,6 +8,12 @@ namespace TUnit.Core.SourceGenerator.Tests;
 internal class BasicTests : TestsBase
 {
     private static readonly string InputFile = Path.Combine(Git.TestsDirectory.FullName, "TUnit.TestProject", "BasicTests.cs");
+
+    // A plain entry is emitted as one positional call, so every argument after the two names is
+    // an int and the compiler cannot tell a line number from a column or an index. Reading the
+    // arguments back out of the generated source is what keeps that order honest.
+    private static readonly Regex SynchronousTestEntry = new(
+        """__builder\.CreateVoid\("SynchronousTest", "TUnit\.TestProject\.BasicTests\.SynchronousTest", (?<args>[0-9, ]+)\)""");
 
     [Test]
     public Task Test() => RunTest(InputFile,
@@ -26,16 +33,25 @@ internal class BasicTests : TestsBase
             var lineSpan = firstMethod.GetLocation().GetLineSpan();
             var generatedCode = string.Join(Environment.NewLine, generatedFiles);
 
-            // TestEntry source locations are emitted as TestEntryFactory.Create named arguments
-            await Assert.That(generatedCode).Contains($"lineNumber: {lineSpan.StartLinePosition.Line + 1},");
+            var match = SynchronousTestEntry.Match(generatedCode);
+            await Assert.That(match.Success).IsTrue();
 
-            // Column/end spans are environment-sensitive (zero when the span is unavailable) and
-            // the generator omits the argument entirely when zero, so assert values only when emitted.
-            if (generatedCode.Contains("startColumnNumber: "))
+            var arguments = match.Groups["args"].Value.Split(", ").Select(int.Parse).ToArray();
+            await Assert.That(arguments.Length).IsEqualTo(6);
+
+            // lineNumber, then methodIndex and attributeGroupIndex: SynchronousTest is the first
+            // test declared in BasicTests.cs and carries no attributes of its own.
+            await Assert.That(arguments[0]).IsEqualTo(lineSpan.StartLinePosition.Line + 1);
+            await Assert.That(arguments[1]).IsEqualTo(0);
+            await Assert.That(arguments[2]).IsEqualTo(0);
+
+            // Column and end spans are environment-sensitive and come out zero when the span is
+            // unavailable, so assert their values only when the generator emitted real ones.
+            if (arguments[3] != 0)
             {
-                await Assert.That(generatedCode).Contains($"startColumnNumber: {lineSpan.StartLinePosition.Character + 1},");
-                await Assert.That(generatedCode).Contains($"endLineNumber: {lineSpan.EndLinePosition.Line + 1},");
-                await Assert.That(generatedCode).Contains($"endColumnNumber: {lineSpan.EndLinePosition.Character + 1},");
+                await Assert.That(arguments[3]).IsEqualTo(lineSpan.StartLinePosition.Character + 1);
+                await Assert.That(arguments[4]).IsEqualTo(lineSpan.EndLinePosition.Line + 1);
+                await Assert.That(arguments[5]).IsEqualTo(lineSpan.EndLinePosition.Character + 1);
             }
         });
 }

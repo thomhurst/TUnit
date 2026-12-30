@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using TUnit.Mocks.SourceGenerator.Models;
@@ -33,12 +34,15 @@ internal static class MockImplBuilder
     internal static string GetConstructionContextName(MockTypeModel model, string safeName)
         => GetGeneratedTypeName($"{safeName}MockConstructionContext", model);
 
+    private static string GetConstructionContextDeclaration(MockTypeModel model, string safeName)
+        => GetGeneratedTypeDeclaration($"{safeName}MockConstructionContext", model);
+
     private static void BuildConstructionContext(CodeWriter writer, MockTypeModel model, string safeName)
     {
         // Instance field initializers run before base constructors. Transfer the factory's state
         // through a thread-local slot so constructor callbacks use the real engine immediately.
         // The factory restores the slot in finally, including nested and throwing construction.
-        using (writer.Block($"file static class {GetConstructionContextName(model, safeName)}{GetConstraintClauses(model)}"))
+        using (writer.Block($"file static class {GetConstructionContextDeclaration(model, safeName)}{GetConstraintClauses(model)}"))
         {
             writer.AppendLine("[global::System.ThreadStatic]");
             writer.AppendLine($"internal static global::TUnit.Mocks.MockEngine<{GetMockableTypeName(model)}>? Engine;");
@@ -54,7 +58,7 @@ internal static class MockImplBuilder
     private static void BuildInterfaceMockImpl(CodeWriter writer, MockTypeModel model, string safeName)
     {
         var mockableType = GetMockableTypeName(model);
-        var typeParams = GetTypeParameterList(model);
+        var typeParams = GetTypeParameterDeclarationList(model);
         var constraints = GetConstraintClauses(model);
 
         var baseTypes = model.HasStaticAbstractMembers
@@ -122,7 +126,7 @@ internal static class MockImplBuilder
     private static void BuildWrapMockImpl(CodeWriter writer, MockTypeModel model, string safeName)
     {
         var mockableType = GetMockableTypeName(model);
-        var typeParams = GetTypeParameterList(model);
+        var typeParams = GetTypeParameterDeclarationList(model);
         var constraints = GetConstraintClauses(model);
 
         using (writer.Block($"file sealed class {safeName}WrapMockImpl{typeParams} : {model.FullyQualifiedName}, global::TUnit.Mocks.IRaisable, global::TUnit.Mocks.IMockObject{EventRaiserBuilder.GetBaseInterfaces(model)}{constraints}"))
@@ -228,7 +232,7 @@ internal static class MockImplBuilder
     {
         var signatureReturnType = (method.IsVoid && !method.IsAsync) ? "void" : method.ReturnType;
         var paramList = GetParameterList(method);
-        var typeParams = GetTypeParameterList(method);
+        var typeParams = GetTypeParameterDeclarationList(method);
 
         writer.AppendLineIfNotEmpty(method.ObsoleteAttribute);
 
@@ -480,7 +484,7 @@ internal static class MockImplBuilder
     private static void BuildPartialMockImpl(CodeWriter writer, MockTypeModel model, string safeName)
     {
         var mockableType = GetMockableTypeName(model);
-        var typeParams = GetTypeParameterList(model);
+        var typeParams = GetTypeParameterDeclarationList(model);
         var constraints = GetConstraintClauses(model);
 
         var baseTypes = model.FullyQualifiedName;
@@ -618,7 +622,7 @@ internal static class MockImplBuilder
     {
         var signatureReturnType = (method.IsVoid && !method.IsAsync) ? "void" : method.ReturnType;
         var paramList = GetParameterList(method);
-        var typeParams = GetTypeParameterList(method);
+        var typeParams = GetTypeParameterDeclarationList(method);
         var constraints = GetConstraintClauses(method, forExplicitImplementation: method.ExplicitInterfaceName is not null);
 
         writer.AppendLineIfNotEmpty(method.ObsoleteAttribute);
@@ -630,7 +634,8 @@ internal static class MockImplBuilder
                 // Return type is compatible (e.g. IEnumerable.GetEnumerator → IEnumerable<T>.GetEnumerator)
                 // — delegate to the public method.
                 var argPassList = GetArgPassList(method);
-                writer.AppendLine($"{signatureReturnType} {method.ExplicitInterfaceName}.{EscapeIdentifier(method.Name)}{typeParams}({paramList}){constraints} => {EscapeIdentifier(method.Name)}{typeParams}({argPassList});");
+                writer.AppendLineIfNotEmpty(method.TrimWarningSuppression);
+                writer.AppendLine($"{signatureReturnType} {method.ExplicitInterfaceName}.{EscapeIdentifier(method.Name)}{typeParams}({paramList}){constraints} => {EscapeIdentifier(method.Name)}{GetTypeParameterList(method)}({argPassList});");
             }
             else
             {
@@ -647,14 +652,50 @@ internal static class MockImplBuilder
         {
             GenerateEngineDispatchBody(writer, method, model);
         }
+
+        GenerateDifferentlyAnnotatedSlots(writer, method, model);
     }
 
+    /// <summary>
+    /// Implements each interface slot whose type parameter annotations the shared method does not match
+    /// (IL2095). Every slot gets its own body, because the return type and the auto-mock factory can
+    /// require annotations that each slot declares but no common method would.
+    /// </summary>
+    private static void GenerateDifferentlyAnnotatedSlots(CodeWriter writer, MockMemberModel method, MockTypeModel model)
+    {
+        var signatureReturnType = (method.IsVoid && !method.IsAsync) ? "void" : method.ReturnType;
+
+        foreach (var slot in method.AdditionalExplicitSlots)
+        {
+            var slotMethod = WithSlotAnnotations(method, slot);
+            if (slotMethod.TypeParameters.Equals(method.TypeParameters))
+            {
+                continue;
+            }
+
+            writer.AppendLine();
+            writer.AppendLineIfNotEmpty(method.ObsoleteAttribute);
+            using (writer.Block($"{signatureReturnType} {slot.InterfaceName}.{EscapeIdentifier(method.Name)}{GetTypeParameterDeclarationList(slotMethod)}({GetParameterList(method)}){GetConstraintClauses(method, forExplicitImplementation: true)}"))
+            {
+                GenerateEngineDispatchBody(writer, slotMethod, model);
+            }
+        }
+    }
+
+    /// <summary>The method with its type parameters annotated as <paramref name="slot"/> declares them.</summary>
+    internal static MockMemberModel WithSlotAnnotations(MockMemberModel method, MockExplicitInterfaceSlot slot)
+        => method with
+        {
+            TypeParameters = new EquatableArray<MockTypeParameterModel>(method.TypeParameters
+                .Select((tp, i) => tp with { DynamicallyAccessedMembersAttribute = slot.TypeParameterAttributes[i] })
+                .ToImmutableArray())
+        };
 
     private static void GeneratePartialMethod(CodeWriter writer, MockMemberModel method, MockTypeModel model)
     {
         var signatureReturnType = (method.IsVoid && !method.IsAsync) ? "void" : method.ReturnType;
         var paramList = GetParameterList(method);
-        var typeParams = GetTypeParameterList(method);
+        var typeParams = GetTypeParameterDeclarationList(method);
 
         writer.AppendLineIfNotEmpty(method.ObsoleteAttribute);
 
@@ -672,6 +713,8 @@ internal static class MockImplBuilder
                 GeneratePartialMethodBody(writer, method, model);
             }
         }
+
+        GenerateDifferentlyAnnotatedSlots(writer, method, model);
     }
 
     private static void GeneratePartialMethodBody(CodeWriter writer, MockMemberModel method, MockTypeModel model)
@@ -1419,13 +1462,36 @@ internal static class MockImplBuilder
     internal static string GetTypeParameterList(MockTypeModel model) =>
         FormatTypeParameterList(model.TypeParameters);
 
+    /// <summary>
+    /// The type parameter list for a declaration. Unlike <see cref="GetTypeParameterList(MockTypeModel)"/>,
+    /// which names the type parameters where a type or method is used, it carries their
+    /// <c>[DynamicallyAccessedMembers]</c>: the trimmer compares the annotations of a generated type
+    /// parameter with those of the mocked one it is passed to or overrides (IL2091, IL2095).
+    /// </summary>
+    internal static string GetTypeParameterDeclarationList(MockTypeModel model) =>
+        FormatTypeParameterDeclarationList(model.TypeParameters);
+
+    internal static string GetTypeParameterDeclarationList(MockMemberModel method) =>
+        FormatTypeParameterDeclarationList(method.TypeParameters);
+
     internal static string GetGeneratedTypeName(string baseName, MockTypeModel model) =>
         baseName + GetTypeParameterList(model);
+
+    internal static string GetGeneratedTypeDeclaration(string baseName, MockTypeModel model) =>
+        baseName + GetTypeParameterDeclarationList(model);
 
     private static string FormatTypeParameterList(EquatableArray<MockTypeParameterModel> typeParameters)
     {
         if (typeParameters.Length == 0) return "";
         return "<" + string.Join(", ", typeParameters.Select(tp => tp.Name)) + ">";
+    }
+
+    internal static string FormatTypeParameterDeclarationList(EquatableArray<MockTypeParameterModel> typeParameters)
+    {
+        if (typeParameters.Length == 0) return "";
+        return "<" + string.Join(", ", typeParameters.Select(tp => tp.DynamicallyAccessedMembersAttribute.Length == 0
+            ? tp.Name
+            : $"{tp.DynamicallyAccessedMembersAttribute} {tp.Name}")) + ">";
     }
 
     // Only for non-override declarations (interface impls, extension methods).

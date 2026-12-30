@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -34,9 +33,13 @@ internal static class SecondarySurfaceFactory
         public readonly Dictionary<string, MockMemberModel> UnionMethods = new(System.StringComparer.Ordinal);
         public readonly Dictionary<string, MockMemberModel> UnionProperties = new(System.StringComparer.Ordinal);
 
+        /// <summary>IDs that a union method dispatches itself, instead of calling another method.</summary>
+        public readonly HashSet<int> DispatchedMethodIds = new();
+
         public readonly HashSet<string> PrimaryMethodSignatures = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryMethodNameParams = new(System.StringComparer.Ordinal);
-        public readonly HashSet<string> PrimaryPropertySignatures = new(System.StringComparer.Ordinal);
+        public readonly Dictionary<string, MockMemberModel> PrimaryProperties = new(System.StringComparer.Ordinal);
+        public readonly HashSet<string> PrimaryIndexerParams = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryNames = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryEventNames = new(System.StringComparer.Ordinal);
     }
@@ -47,22 +50,29 @@ internal static class SecondarySurfaceFactory
 
         foreach (var m in union.Methods)
         {
-            var key = GetMethodSignatureKey(GetMethodNameParamsKey(m), m);
-            if (!context.UnionMethods.ContainsKey(key)) context.UnionMethods.Add(key, m);
+            if (!context.UnionMethods.ContainsKey(m.FullMethodKey)) context.UnionMethods.Add(m.FullMethodKey, m);
+            if (!m.ExplicitInterfaceCanDelegate) context.DispatchedMethodIds.Add(m.MemberId);
         }
         foreach (var p in union.Properties)
         {
-            var key = GetPropertySignatureKey(p);
-            if (!context.UnionProperties.ContainsKey(key)) context.UnionProperties.Add(key, p);
+            var key = p.PropertyKey;
+            if (!context.UnionProperties.TryGetValue(key, out var first))
+            {
+                context.UnionProperties.Add(key, p);
+            }
+            else if (!first.HasSetter && p.HasSetter)
+            {
+                // Slots with one signature share ids, but only this one declares the setter.
+                context.UnionProperties[key] = first with { HasSetter = true, SetterMemberId = p.SetterMemberId };
+            }
         }
 
         // The primary's configurable surface, as the members builder filters it.
         foreach (var m in primary.Methods)
         {
             if (m.ExplicitInterfaceName is not null && !m.IsStaticAbstract) continue;
-            var nameParams = GetMethodNameParamsKey(m);
-            context.PrimaryMethodNameParams.Add(nameParams);
-            context.PrimaryMethodSignatures.Add(GetMethodSignatureKey(nameParams, m));
+            context.PrimaryMethodNameParams.Add(m.MethodKey);
+            context.PrimaryMethodSignatures.Add(m.FullMethodKey);
             context.PrimaryNames.Add(m.Name);
         }
         foreach (var p in primary.Properties)
@@ -71,8 +81,9 @@ internal static class SecondarySurfaceFactory
             // Exclusion considers ALL primary properties (an identical-signature member is
             // union-deduped onto the primary slot whether or not it's configurable), but rename
             // decisions only consider names the builder actually exposes as extensions.
-            context.PrimaryPropertySignatures.Add(GetPropertySignatureKey(p));
+            context.PrimaryProperties[p.PropertyKey] = p.WithAccessorsOfAliases(primary.Properties);
             if (p.IsConfigurableSurfaceProperty) context.PrimaryNames.Add(p.Name);
+            if (p.IsIndexer) context.PrimaryIndexerParams.Add(p.IndexerParamsKey);
         }
         foreach (var e in primary.Events)
         {
@@ -116,17 +127,20 @@ internal static class SecondarySurfaceFactory
 
         foreach (var m in standalone.Methods)
         {
-            if (context.UnionMethods.TryGetValue(GetMethodSignatureKey(GetMethodNameParamsKey(m), m), out var um))
+            // Several slots can share an id. The first one is the member that the setups name.
+            // A slot that only calls another method stays unmapped, so its setup throws (__Id).
+            if (map[m.MemberId] < 0 && IsDispatched(m, context) && context.UnionMethods.TryGetValue(m.FullMethodKey, out var um))
             {
                 map[m.MemberId] = um.MemberId;
             }
         }
         foreach (var p in standalone.Properties)
         {
-            if (context.UnionProperties.TryGetValue(GetPropertySignatureKey(p), out var up))
+            if (context.UnionProperties.TryGetValue(p.PropertyKey, out var up))
             {
-                map[p.MemberId] = up.MemberId;
-                if (p.HasSetter && up.HasSetter)
+                // As for methods, the first slot is the member that the setups name.
+                if (map[p.MemberId] < 0) map[p.MemberId] = up.MemberId;
+                if (p.HasSetter && up.HasSetter && map[p.SetterMemberId] < 0)
                 {
                     map[p.SetterMemberId] = up.SetterMemberId;
                 }
@@ -135,6 +149,10 @@ internal static class SecondarySurfaceFactory
 
         return new EquatableArray<int>(ImmutableArray.Create(map));
     }
+
+    /// <summary>Whether calls of the method reach the engine under the id its setup would use.</summary>
+    private static bool IsDispatched(MockMemberModel method, SurfaceContext context)
+        => !context.UnionMethods.TryGetValue(method.FullMethodKey, out var slot) || context.DispatchedMethodIds.Contains(slot.MemberId);
 
     /// <summary>
     /// Builds the pair model generating the setup/verify extension surface for one additional
@@ -155,14 +173,18 @@ internal static class SecondarySurfaceFactory
             // Static abstracts have no bridge on the multi path; explicit members are
             // interface-internal shims — both excluded, same as the single-type surface.
             if (m.IsStaticAbstract || m.ExplicitInterfaceName is not null) continue;
-            var nameParams = GetMethodNameParamsKey(m);
-            if (context.PrimaryMethodSignatures.Contains(GetMethodSignatureKey(nameParams, m))) continue;
+            if (context.PrimaryMethodSignatures.Contains(m.FullMethodKey)) continue;
+            // A slot that calls one of the primary's methods with another return type never dispatches its
+            // own id, so a setup for it would have no effect. A slot that calls a method of another
+            // additional interface keeps its setup: this surface is shared by all mocks of the pair, so it
+            // must not depend on their other interfaces. ComputeMemberIdMap makes that setup throw instead.
+            if (context.PrimaryMethodNameParams.Contains(m.MethodKey) && !IsDispatched(m, context)) continue;
             // Like MemberSurfaceDeclaredElsewhere below, a reused standalone surface's matcher
             // layout says nothing about the pair surface, which is always emitted locally.
             var method = m with { OmitsRefStructArguments = false };
             // Rename changes the extension's Name only; MemberId stays the standalone ordinal and
             // ComputeMemberIdMap correlates by the ORIGINAL signature key, so the map is unaffected.
-            methods.Add(context.PrimaryMethodNameParams.Contains(nameParams)
+            methods.Add(context.PrimaryMethodNameParams.Contains(m.MethodKey)
                 ? method with { Name = $"{shortName}_{m.Name}" } // same name+params, different return — would be ambiguous
                 : method);
         }
@@ -170,11 +192,25 @@ internal static class SecondarySurfaceFactory
         var properties = ImmutableArray.CreateBuilder<MockMemberModel>();
         foreach (var p in standalone.Properties)
         {
-            if (p.IsStaticAbstract || p.ExplicitInterfaceName is not null) continue;
-            if (context.PrimaryPropertySignatures.Contains(GetPropertySignatureKey(p))) continue;
-            properties.Add(!p.IsIndexer && context.PrimaryNames.Contains(p.Name)
-                ? p with { Name = $"{shortName}_{p.Name}" }
-                : p);
+            // An explicit indexer with ids of its own has setups (see MockMembersBuilder.SurfaceProperties).
+            if (p.IsStaticAbstract || p.IsSharedSlotAlias || (p.ExplicitInterfaceName is not null && !p.IsIndexer)) continue;
+            var surface = p.WithAccessorsOfAliases(standalone.Properties);
+            // The primary's surface covers an identical member, unless this one adds an accessor.
+            if (context.PrimaryProperties.TryGetValue(p.PropertyKey, out var covering)
+                && (covering.HasGetter || !surface.HasGetter)
+                && (covering.HasSetter || !surface.HasSetter)) continue;
+            if (p.IsIndexer)
+            {
+                // The prefix keeps a second indexer with these parameters apart from the first one, and from
+                // the setups that other additional interfaces have for theirs.
+                properties.Add(p.ExplicitInterfaceName is not null || context.PrimaryIndexerParams.Contains(p.IndexerParamsKey)
+                    ? surface with { IndexerSurfacePrefix = $"{shortName}_" }
+                    : surface);
+                continue;
+            }
+            properties.Add(context.PrimaryNames.Contains(p.Name)
+                ? surface with { Name = $"{shortName}_{p.Name}" }
+                : surface);
         }
 
         var events = ImmutableArray.CreateBuilder<MockEventModel>();
@@ -241,7 +277,7 @@ internal static class SecondarySurfaceFactory
         foreach (var method in primary.Methods)
         {
             if (MockMembersBuilder.IsConfigurableMethod(method)
-                && context.UnionMethods.TryGetValue(GetMethodSignatureKey(GetMethodNameParamsKey(method), method), out var unionMethod))
+                && context.UnionMethods.TryGetValue(method.FullMethodKey, out var unionMethod))
             {
                 Add(primary, method, unionMethod.MemberId);
             }
@@ -297,35 +333,5 @@ internal static class SecondarySurfaceFactory
 
         static bool IsNonSpanRefStructSetter(MockParameterModel parameter)
             => parameter.Direction is ParameterDirection.Out or ParameterDirection.Ref && parameter.IsNonSpanRefStruct;
-    }
-
-    private static string GetMethodNameParamsKey(MockMemberModel m)
-    {
-        var sb = new System.Text.StringBuilder(m.Name).Append('`').Append(m.TypeParameters.Length.ToString(CultureInfo.InvariantCulture)).Append('(');
-        for (int i = 0; i < m.Parameters.Length; i++)
-        {
-            if (i > 0) sb.Append(',');
-            var p = m.Parameters[i];
-            sb.Append(p.Direction).Append(':').Append(p.FullyQualifiedType);
-        }
-        return sb.Append(')').ToString();
-    }
-
-    private static string GetMethodSignatureKey(string nameParamsKey, MockMemberModel m)
-        => $"{nameParamsKey}:{m.ReturnType}";
-
-    private static string GetPropertySignatureKey(MockMemberModel p)
-    {
-        if (!p.IsIndexer)
-        {
-            return $"{p.Name}:{p.ReturnType}";
-        }
-        var sb = new System.Text.StringBuilder("this[");
-        for (int i = 0; i < p.Parameters.Length; i++)
-        {
-            if (i > 0) sb.Append(',');
-            sb.Append(p.Parameters[i].FullyQualifiedType);
-        }
-        return sb.Append("]:").Append(p.ReturnType).ToString();
     }
 }

@@ -36,41 +36,29 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
                 case 3:
                 {
                     var context = global::TUnit.Core.TestContext.Current;
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.DataTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.DataTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
                 }
                 case 4:
                 {
                     var context = global::TUnit.Core.TestContext.Current;
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.DataSourceTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.DataSourceTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
                 }
                 case 5:
                 {
                     var context = global::TUnit.Core.TestContext.Current;
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                return new global::System.Threading.Tasks.ValueTask(instance.MatrixTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    return new global::System.Threading.Tasks.ValueTask(instance.MatrixTest(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None));
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
@@ -156,6 +144,15 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "cancellationToken", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig1() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "cancellationToken", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.TimeoutCancellationTokenTests>[] Entries;
     static TUnit_TestProject_TimeoutCancellationTokenTests__TestSource()
     {
@@ -192,10 +189,7 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
                 fullyQualifiedName: "TUnit.TestProject.TimeoutCancellationTokenTests.DefaultTest",
                 lineNumber: 14,
                 categories: new string[] { "Timeout Cancellation Token Tests" },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "DefaultTest", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "cancellationToken", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "DefaultTest", false, __Sig0()),
                 methodIndex: 0,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -203,10 +197,7 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
                 fullyQualifiedName: "TUnit.TestProject.TimeoutCancellationTokenTests.BasicTest",
                 lineNumber: 21,
                 categories: new string[] { "Blah", "Timeout Cancellation Token Tests" },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "BasicTest", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "cancellationToken", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "BasicTest", false, __Sig0()),
                 methodIndex: 1,
                 attributeGroupIndex: 1),
             __builder.Create(
@@ -214,10 +205,7 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
                 fullyQualifiedName: "TUnit.TestProject.TimeoutCancellationTokenTests.InheritedTimeoutAttribute",
                 lineNumber: 30,
                 categories: new string[] { "Timeout Cancellation Token Tests" },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "InheritedTimeoutAttribute", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "cancellationToken", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "InheritedTimeoutAttribute", false, __Sig0()),
                 methodIndex: 2,
                 attributeGroupIndex: 2),
             __builder.Create(
@@ -229,11 +217,7 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
 {
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "DataTest", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "cancellationToken", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "DataTest", false, __Sig1()),
                 methodIndex: 3,
                 attributeGroupIndex: 3),
             __builder.Create(
@@ -248,11 +232,7 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.TimeoutCancellationTokenTests.DataSource()),
     },
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "DataSourceTest", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "cancellationToken", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "DataSourceTest", false, __Sig1()),
                 methodIndex: 4,
                 attributeGroupIndex: 4),
             __builder.Create(
@@ -264,11 +244,7 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
 {
     new global::TUnit.Core.MatrixDataSourceAttribute(),
 },
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "MatrixTest", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "cancellationToken", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests), "MatrixTest", false, __Sig1()),
                 methodIndex: 5,
                 attributeGroupIndex: 5),
         };

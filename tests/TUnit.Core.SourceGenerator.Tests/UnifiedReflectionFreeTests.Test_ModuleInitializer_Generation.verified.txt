@@ -65,14 +65,10 @@ internal static class TUnit_TestProject_ModuleInitializerTest__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.ModuleInitializerTest>[]
         {
-            __builder.CreateVoid(
-                methodName: "TestWithModuleInit",
-                fullyQualifiedName: "TUnit.TestProject.ModuleInitializerTest.TestWithModuleInit",
-                lineNumber: 8,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateVoid("TestWithModuleInit", "TUnit.TestProject.ModuleInitializerTest.TestWithModuleInit", 8, 0, 0, Columns_Scrubbed),
         };
     }
 }
