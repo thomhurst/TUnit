@@ -19,107 +19,75 @@ internal static class TUnit_TestProject_DataDrivenTests__TestSource
             {
                 case 0:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.DataSource_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.DataSource_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 1:
                 {
-                    switch (args.Length)
+                    if (args.Length != 2)
                     {
-                        case 2:
-                            {
-                                instance.DataSource_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 2 arguments, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(2, args.Length);
                     }
+                    instance.DataSource_Method(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 2:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.EnumValue(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.TestEnum>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.EnumValue(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.TestEnum>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 3:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.NullValue(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.NullValue(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 4:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.EmptyString(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.EmptyString(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 5:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.NonEmptyString(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.NonEmptyString(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 6:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.BooleanString(global::TUnit.Core.Helpers.CastHelper.Cast<bool?>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.BooleanString(global::TUnit.Core.Helpers.CastHelper.Cast<bool?>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 7:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.Type(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Type>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.Type(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Type>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 case 8:
                 {
@@ -167,16 +135,12 @@ internal static class TUnit_TestProject_DataDrivenTests__TestSource
                 }
                 case 9:
                 {
-                    switch (args.Length)
+                    if (args.Length != 1)
                     {
-                        case 1:
-                            {
-                                instance.IntMaxValue(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                                return default(global::System.Threading.Tasks.ValueTask);
-                            }
-                        default:
-                            throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
                     }
+                    instance.IntMaxValue(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+                    return default(global::System.Threading.Tasks.ValueTask);
                 }
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
@@ -203,6 +167,14 @@ internal static class TUnit_TestProject_DataDrivenTests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
+    private static global::TUnit.Core.ParameterMetadata[] __Sig0() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+    };
+    private static global::TUnit.Core.ParameterMetadata[] __Sig1() => new global::TUnit.Core.ParameterMetadata[]
+    {
+    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), true)
+    };
     public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.DataDrivenTests>[] Entries;
     static TUnit_TestProject_DataDrivenTests__TestSource()
     {
@@ -235,10 +207,7 @@ internal static class TUnit_TestProject_DataDrivenTests__TestSource
     new global::TUnit.Core.ArgumentsAttribute(3),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "DataSource_Method", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "DataSource_Method", false, __Sig0()),
                 methodIndex: 0,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -285,10 +254,7 @@ internal static class TUnit_TestProject_DataDrivenTests__TestSource
     new global::TUnit.Core.ArgumentsAttribute(null),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "NullValue", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), true)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "NullValue", false, __Sig1()),
                 methodIndex: 3,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -300,10 +266,7 @@ internal static class TUnit_TestProject_DataDrivenTests__TestSource
     new global::TUnit.Core.ArgumentsAttribute(""),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "EmptyString", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), true)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "EmptyString", false, __Sig1()),
                 methodIndex: 4,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -315,10 +278,7 @@ internal static class TUnit_TestProject_DataDrivenTests__TestSource
     new global::TUnit.Core.ArgumentsAttribute("Foo bar!"),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "NonEmptyString", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), true)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "NonEmptyString", false, __Sig1()),
                 methodIndex: 5,
                 attributeGroupIndex: 0),
             __builder.Create(
@@ -377,10 +337,7 @@ internal static class TUnit_TestProject_DataDrivenTests__TestSource
     new global::TUnit.Core.ArgumentsAttribute(2147483647),
 },
                 returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "IntMaxValue", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DataDrivenTests), "IntMaxValue", false, __Sig0()),
                 methodIndex: 9,
                 attributeGroupIndex: 0),
         };

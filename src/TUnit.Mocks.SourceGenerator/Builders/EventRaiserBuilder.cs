@@ -82,7 +82,7 @@ internal static class EventRaiserBuilder
                 && model.TypeParameters.All(tp => tp.ConstraintsPubliclyNameable)
                 ? "public"
                 : "internal";
-            using (writer.Block($"{visibility} interface {GetInterfaceName(model, evt)}{MockImplBuilder.GetConstraintClauses(model)}"))
+            using (writer.Block($"{visibility} interface {MockImplBuilder.GetGeneratedTypeDeclaration(GetInterfaceBaseName(model, evt), model)}{MockImplBuilder.GetConstraintClauses(model)}"))
             {
                 writer.AppendLine($"void Raise({GetParameters(evt)});");
             }

@@ -15,6 +15,14 @@ public sealed record ClassTestGroup
     /// </summary>
     public required EquatableArray<string> AttributeGroups { get; init; }
 
+    /// <summary>
+    /// The <c>ParameterMetadata[]</c> array expressions that more than one method in this class uses, in order of
+    /// first use. Each becomes a <c>__SigN()</c> factory method returning a fresh array, and the methods that share
+    /// the signature call it instead of repeating the expression. A signature used by a single method is not listed
+    /// and stays inline.
+    /// </summary>
+    public required EquatableArray<string> ParameterSignatures { get; init; }
+
     public required string InstanceFactoryBodyCode { get; init; }
     public required string ReflectionFieldAccessorsCode { get; init; }
     public required string ClassMetadataExpression { get; init; }

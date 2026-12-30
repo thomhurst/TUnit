@@ -1,5 +1,6 @@
 extern alias analysis;
 
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using analysis::TUnit.ImpactAnalysis;
@@ -30,7 +31,7 @@ public class ImpactReachabilityTests
         namespace Microsoft.EntityFrameworkCore
         {
             public interface IEntityTypeConfiguration<T> { void Configure(T builder); }
-            public class ModelBuilder { public void ApplyConfigurationsFromAssembly(Assembly assembly) { } }
+            public class ModelBuilder { public ModelBuilder ApplyConfigurationsFromAssembly(Assembly assembly, Func<Type, bool>? predicate = null) => this; }
         }
         namespace Microsoft.Extensions.DependencyInjection
         {
@@ -2509,6 +2510,234 @@ public class ImpactReachabilityTests
             var compilation = CSharpCompilation.Create(assembly, [CSharpSyntaxTree.ParseText(Usings + code)], References,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
             reach.Merge(assembly, Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        }
+    }
+
+    private const string OrdersProject = "public class Order { } " +
+        "public class OrderConfiguration : IEntityTypeConfiguration<Order> { public void Configure(Order builder) { _ = 1; } } " +
+        "public class OrdersContext { public void Build(ModelBuilder builder) => builder.ApplyConfigurationsFromAssembly(typeof(OrdersContext).Assembly); } " +
+        "public class OrdersTests { [Test] public void Builds() => new OrdersContext().Build(new()); [Test] public void Other() { } }";
+
+    private static readonly string CatalogProject = OrdersProject.Replace("Orders", "Catalog").Replace("Order", "Product");
+
+    [Test]
+    [Arguments("Orders", "changed", "OrdersTests.Builds")]
+    [Arguments("Orders", "added", "OrdersTests.Builds")]
+    // No call leads to a removed configuration, so it keeps every test of the projects that use its file.
+    [Arguments("Orders", "removed", "OrdersTests.Builds,OrdersTests.Other")]
+    [Arguments("Catalog", "changed", "CatalogTests.Builds")]
+    [Arguments("Catalog", "added", "CatalogTests.Builds")]
+    [Arguments("Catalog", "removed", "CatalogTests.Builds,CatalogTests.Other")]
+    public async Task A_Configuration_Only_Counts_For_The_Models_Of_Its_Assembly(string project, string edit, string expected)
+    {
+        const string extra = " public class ExtraConfiguration : IEntityTypeConfiguration<string> { public void Configure(string builder) { } }";
+        var code = project == "Orders" ? OrdersProject : CatalogProject;
+        var (before, after) = edit switch
+        {
+            "added" => (code, code + extra),
+            "removed" => (code + extra, code),
+            _ => (code.Replace("_ = 1;", ""), code)
+        };
+        ModelProject[] projects = [new("Orders", OrdersProject), new("Catalog", CatalogProject)];
+        await Assert.That(await Selected([.. projects.Select(p => p.Name == project ? p with { Code = after } : p)], project, before)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("named arguments in another order", "builder.ApplyConfigurationsFromAssembly(predicate: _ => true, assembly: typeof(CatalogContext).Assembly);")]
+    [Arguments("chain", "builder.ApplyConfigurationsFromAssembly(typeof(CatalogContext).Assembly).ApplyConfigurationsFromAssembly(typeof(Box<>).Assembly);")]
+    [Arguments("parentheses", "builder.ApplyConfigurationsFromAssembly((typeof(CatalogContext)).Assembly);")]
+    [Arguments("conditional access", "builder?.ApplyConfigurationsFromAssembly(typeof(CatalogContext).Assembly);")]
+    [Arguments("lambda", "Action run = () => builder.ApplyConfigurationsFromAssembly(typeof(CatalogContext).Assembly); run();")]
+    [Arguments("open generic type", "builder.ApplyConfigurationsFromAssembly(typeof(Box<>).Assembly);")]
+    [Arguments("generic type of a type parameter", "Apply<int>(); void Apply<T>() => builder.ApplyConfigurationsFromAssembly(typeof(Box<T>).Assembly);")]
+    public async Task A_Call_Can_Name_Its_Assembly(string form, string build)
+    {
+        await Assert.That(await SelectedByOrders(build)).IsEqualTo("OrdersTests.Builds").Because(form);
+    }
+
+    [Test]
+    [Arguments("variable", "var assembly = typeof(CatalogContext).Assembly; builder.ApplyConfigurationsFromAssembly(assembly);")]
+    [Arguments("property", "builder.ApplyConfigurationsFromAssembly(Own); } static Assembly Own => typeof(CatalogContext).Assembly; void Unused() {")]
+    [Arguments("parameter", "Apply(builder, typeof(CatalogContext).Assembly); } static void Apply(ModelBuilder builder, Assembly assembly) { builder.ApplyConfigurationsFromAssembly(assembly);")]
+    [Arguments("executing assembly", "builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());")]
+    [Arguments("type at run time", "builder.ApplyConfigurationsFromAssembly(GetType().Assembly);")]
+    [Arguments("module of a type", "builder.ApplyConfigurationsFromAssembly(typeof(CatalogContext).Module.Assembly);")]
+    [Arguments("choice", "builder.ApplyConfigurationsFromAssembly(builder == null ? typeof(string).Assembly : typeof(CatalogContext).Assembly);")]
+    [Arguments("type parameter of a method", "Apply<CatalogContext>(builder); } static void Apply<T>(ModelBuilder builder) { builder.ApplyConfigurationsFromAssembly(typeof(T).Assembly);")]
+    [Arguments("array", "builder.ApplyConfigurationsFromAssembly(typeof(CatalogContext[]).Assembly);")]
+    [Arguments("pointer", "unsafe { builder.ApplyConfigurationsFromAssembly(typeof(int*).Assembly); }")]
+    [Arguments("unresolved type", "builder.ApplyConfigurationsFromAssembly(typeof(Missing).Assembly);")]
+    [Arguments("type of a library", "builder.ApplyConfigurationsFromAssembly(typeof(ModelBuilder).Assembly);")]
+    [Arguments("method group", "Func<Assembly, Func<Type, bool>?, ModelBuilder> apply = builder.ApplyConfigurationsFromAssembly; apply(typeof(CatalogContext).Assembly, null);")]
+    [Arguments("both kinds of calls", "builder.ApplyConfigurationsFromAssembly(typeof(CatalogContext).Assembly); builder.ApplyConfigurationsFromAssembly(GetType().Assembly);")]
+    [Arguments("both kinds of calls in a chain", "builder.ApplyConfigurationsFromAssembly(GetType().Assembly).ApplyConfigurationsFromAssembly(typeof(CatalogContext).Assembly);")]
+    [Arguments("both kinds of calls, reversed", "builder.ApplyConfigurationsFromAssembly(GetType().Assembly); builder.ApplyConfigurationsFromAssembly(typeof(CatalogContext).Assembly);")]
+    [Arguments("virtual property of a base context", "new Derived().Build(builder); } " +
+        "abstract class Base { protected abstract Assembly Own { get; } public void Build(ModelBuilder builder) => builder.ApplyConfigurationsFromAssembly(Own); } " +
+        "class Derived : Base { protected override Assembly Own => typeof(Derived).Assembly; void Unused() { }")]
+    [Arguments("generic base context", "new Derived().Build(builder); } " +
+        "abstract class Base<TContext> { public void Build(ModelBuilder builder) => builder.ApplyConfigurationsFromAssembly(typeof(TContext).Assembly); } " +
+        "class Derived : Base<Derived> { void Unused() { }")]
+    public async Task A_Call_That_Does_Not_Name_Its_Assembly_Uses_Every_Configuration(string form, string build)
+    {
+        await Assert.That(await SelectedByOrders(build)).IsEqualTo("OrdersTests.Builds,CatalogTests.Builds").Because(form);
+    }
+
+    // The tests that an edit of a configuration of Orders selects, when the context of Catalog builds its model with the code.
+    private static Task<string> SelectedByOrders(string build) => Selected(
+        [
+            new("Orders", OrdersProject),
+            new("Catalog", CatalogProject.Replace("Build(ModelBuilder builder) => builder.ApplyConfigurationsFromAssembly(typeof(CatalogContext).Assembly);",
+                "Build(ModelBuilder builder) { " + build + " }") + " public class Box<T> { }")
+        ], "Orders", OrdersProject.Replace("_ = 1;", ""));
+
+    [Test]
+    [Arguments("Orders", false, "OrdersTests.Builds,CatalogTests.Builds")]
+    [Arguments("Orders", true, "OrdersTests.Builds,CatalogTests.Builds")]
+    [Arguments("Catalog", false, "")]
+    [Arguments("Catalog", true, "")]
+    public async Task The_Assembly_Of_The_Named_Type_Counts_And_Not_That_Of_The_Context(string changed, bool compiledReference, string expected)
+    {
+        var catalog = CatalogProject.Replace("typeof(CatalogContext)", "typeof(Order)");
+        ModelProject[] projects = [new("Orders", OrdersProject), new("Catalog", catalog, "Orders") { CompiledReferences = compiledReference }];
+        await Assert.That(await Selected(projects, changed, (changed == "Orders" ? OrdersProject : catalog).Replace("_ = 1;", ""))).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("Orders")]
+    [Arguments("orders")]
+    public async Task Projects_With_One_Assembly_Name_Share_Their_Configurations(string name)
+    {
+        ModelProject[] projects = [new("Orders", OrdersProject), new("Second", CatalogProject) { Assembly = name }];
+        const string expected = "OrdersTests.Builds,CatalogTests.Builds";
+        await Assert.That(await Selected(projects, "Orders", OrdersProject.Replace("_ = 1;", ""))).IsEqualTo(expected);
+        await Assert.That(await Selected(projects, "Second", CatalogProject.Replace("_ = 1;", ""))).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("Orders", "OrdersTests.Builds,CatalogTests.Builds")]
+    [Arguments("Catalog", "OrdersTests.Builds,CatalogTests.Builds")]
+    [Arguments("Stock", "StockTests.Builds")]
+    public async Task A_Linked_Context_Uses_The_Configurations_Of_Each_Project_That_Compiles_It(string changed, string expected)
+    {
+        const string linked = "public class LinkedContext { public void Build(ModelBuilder builder) => builder.ApplyConfigurationsFromAssembly(typeof(LinkedContext).Assembly); }";
+        var orders = OrdersProject.Replace("new OrdersContext()", "new LinkedContext()");
+        var catalog = CatalogProject.Replace("new CatalogContext()", "new LinkedContext()");
+        var stock = OrdersProject.Replace("Orders", "Stock").Replace("Order", "Item");
+        ModelProject[] projects = [new("Orders", orders) { Linked = linked }, new("Catalog", catalog) { Linked = linked }, new("Stock", stock)];
+        await Assert.That(await Selected(projects, changed, projects.Single(project => project.Name == changed).Code.Replace("_ = 1;", ""))).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("base class", "public abstract class Shared<T> : IEntityTypeConfiguration<T> { public void Configure(T builder) { _ = 1; } }")]
+    [Arguments("virtual method of a base class", "public abstract class Shared<T> : IEntityTypeConfiguration<T> { public void Configure(T builder) => Map(); protected virtual void Map() { _ = 1; } }")]
+    [Arguments("default interface method", "public interface Shared<T> : IEntityTypeConfiguration<T> { void IEntityTypeConfiguration<T>.Configure(T builder) { _ = 1; } }")]
+    [Arguments("default interface method that another one calls",
+        "public interface Shared<T> : IEntityTypeConfiguration<T> { void IEntityTypeConfiguration<T>.Configure(T builder) => Map(); void Map() { _ = 1; } }")]
+    public async Task A_Configuration_Can_Inherit_From_Another_Assembly(string scenario, string shared)
+    {
+        foreach (var compiled in new[] { false, true })
+        {
+            var orders = OrdersProject.Replace("IEntityTypeConfiguration<Order> { public void Configure(Order builder) { _ = 1; } }", "Shared<Order> { }");
+            ModelProject[] projects = [new("Shared", shared), new("Orders", orders, "Shared") { CompiledReferences = compiled }, new("Catalog", CatalogProject)];
+            await Assert.That(await Selected(projects, "Shared", shared.Replace("_ = 1;", ""))).IsEqualTo("OrdersTests.Builds").Because($"{scenario}, compiled: {compiled}");
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Configuration_Can_Inherit_Configure_From_A_Base_Without_The_Interface(bool compiled)
+    {
+        const string shared = "public abstract class Root<T> { public void Configure(T builder) { _ = 1; } } public abstract class Middle<T> : Root<T> { }";
+        var orders = OrdersProject.Replace("IEntityTypeConfiguration<Order> { public void Configure(Order builder) { _ = 1; } }",
+            "Middle<Order>, IEntityTypeConfiguration<Order> { }");
+        ModelProject[] projects = [new("Shared", shared), new("Orders", orders, "Shared") { CompiledReferences = compiled }, new("Catalog", CatalogProject)];
+        await Assert.That(await Selected(projects, "Shared", shared.Replace("_ = 1;", ""))).IsEqualTo("OrdersTests.Builds");
+    }
+
+    [Test]
+    public async Task A_Base_Without_The_Interface_Is_No_Configuration()
+    {
+        // Orders has a configuration that inherits Root, but no other type that lists Root configures an entity.
+        const string helper = " public abstract class Root<T> { public void Configure(T builder) { } } public class Helper";
+        var orders = OrdersProject.Replace(": IEntityTypeConfiguration<Order> { public void Configure(Order builder) { _ = 1; } }",
+            ": Root<Order>, IEntityTypeConfiguration<Order> { }") + helper;
+        ModelProject[] projects = [new("Orders", orders + " { }"), new("Catalog", CatalogProject)];
+        await Assert.That(await Selected(projects, "Orders", orders + " : Root<Order> { }")).IsEqualTo("");
+    }
+
+    private sealed record ModelProject(string Name, string Code, params string[] References)
+    {
+        internal string Assembly { get; init; } = Name;
+        // A file outside the project directory that several projects compile.
+        internal string? Linked { get; init; }
+        internal bool CompiledReferences { get; init; }
+    }
+
+    /// <summary>The tests that an edit of the code of one project selects. Each index goes through the cache.</summary>
+    private static async Task<string> Selected(ModelProject[] projects, string changed, string before)
+    {
+        var source = new SourceImpact { Reach = new() };
+        source.Read(changed + ".cs", before, projects.Single(project => project.Name == changed).Code, true);
+        var infos = projects.Select(project => new ProjectInfo(project.Name + ".csproj") { Assemblies = { project.Assembly }, Inputs = { project.Name + ".cs" }, IsTest = true }).ToArray();
+        var compilations = new Dictionary<string, CSharpCompilation>();
+        var directory = Directory.CreateTempSubdirectory("reach-");
+        try
+        {
+            foreach (var (project, info) in projects.Zip(infos))
+            {
+                info.References.UnionWith(project.References.Select(reference => reference + ".csproj"));
+                var trees = new List<SyntaxTree> { CSharpSyntaxTree.ParseText("using System.Reflection; " + Usings + project.Code, path: Path.GetFullPath(project.Name + ".cs")) };
+                if (project.Linked != null)
+                {
+                    trees.Add(CSharpSyntaxTree.ParseText(Usings + project.Linked, path: Path.GetFullPath("Linked.cs")));
+                }
+
+                var compilation = CSharpCompilation.Create(project.Assembly, trees,
+                    [.. References, .. project.References.Select(name => project.CompiledReferences ? Compile(compilations[name]) : compilations[name].ToMetadataReference())],
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+                if (compilation.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.GetMessage().Contains("Missing")) is { } error)
+                {
+                    throw new InvalidOperationException(error.ToString());
+                }
+
+                compilations.Add(project.Name, compilation);
+                var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+                var file = Path.Combine(directory.FullName, project.Name + ".bin");
+                await CacheFile.WriteAsync(file, index);
+                foreach (var part in (await CacheFile.ReadAsync<WorkspaceAnalysis.ProjectIndex>(file))!.Files.Values)
+                {
+                    source.MergeFile(project.Assembly, part.Index, part.Reach!, compilation: compilation);
+                }
+            }
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+
+        foreach (var (project, info) in projects.Zip(infos))
+        {
+            WorkspaceAnalysis.ResolveChanges(source, compilations[project.Name], new HashSet<string>(), default, info);
+        }
+
+        string[] changes = [changed + ".cs"];
+        var active = new HashSet<string>();
+        var build = Impact.Analyze(infos, new(), changes, active);
+        var planner = new TestPlanner(infos, new(), build, active, changes, source, false, true);
+        return string.Join(",", from pair in projects.Zip(infos)
+            from Match suite in Regex.Matches(pair.First.Code, "class (\\w+Tests)")
+            from method in new[] { "Builds", "Other" }
+            let name = suite.Groups[1].Value
+            where planner.Reason(pair.Second, new ImpactTest(method, name, method, []), []) != null
+            select name + "." + method);
+
+        static MetadataReference Compile(CSharpCompilation compilation)
+        {
+            using var stream = new MemoryStream();
+            var result = compilation.Emit(stream);
+            return result.Success ? MetadataReference.CreateFromImage(stream.ToArray()) : throw new InvalidOperationException(string.Join("\n", result.Diagnostics));
         }
     }
 

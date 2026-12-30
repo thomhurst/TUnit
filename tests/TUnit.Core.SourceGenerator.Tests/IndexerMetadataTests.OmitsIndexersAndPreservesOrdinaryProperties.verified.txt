@@ -172,14 +172,10 @@ internal static class TUnit_TestProject_Bugs__7531_IndexerMetadataTests__TestSou
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7531.IndexerMetadataTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Runs",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7531.IndexerMetadataTests.Runs",
-                lineNumber: 11,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Runs", "TUnit.TestProject.Bugs._7531.IndexerMetadataTests.Runs", 11, 0, 0, Columns_Scrubbed),
         };
     }
 }
@@ -271,14 +267,10 @@ internal static class TUnit_TestProject_Bugs__7531_OverloadedIndexerMetadataTest
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7531.OverloadedIndexerMetadataTests>[]
         {
-            __builder.CreateTask(
-                methodName: "Runs",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7531.OverloadedIndexerMetadataTests.Runs",
-                lineNumber: 34,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateTask("Runs", "TUnit.TestProject.Bugs._7531.OverloadedIndexerMetadataTests.Runs", 34, 0, 0, Columns_Scrubbed),
         };
     }
 }

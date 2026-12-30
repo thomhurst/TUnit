@@ -101,44 +101,15 @@ internal static class TUnit_TestProject_PriorityFilteringTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.PriorityFilteringTests>[]
         {
-            __builder.CreateTask(
-                methodName: "High_1",
-                fullyQualifiedName: "TUnit.TestProject.PriorityFilteringTests.High_1",
-                lineNumber: 12,
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "High_2",
-                fullyQualifiedName: "TUnit.TestProject.PriorityFilteringTests.High_2",
-                lineNumber: 18,
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "High_3",
-                fullyQualifiedName: "TUnit.TestProject.PriorityFilteringTests.High_3",
-                lineNumber: 24,
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.CreateTask(
-                methodName: "Medium_1",
-                fullyQualifiedName: "TUnit.TestProject.PriorityFilteringTests.Medium_1",
-                lineNumber: 30,
-                methodIndex: 3,
-                attributeGroupIndex: 1),
-            __builder.CreateTask(
-                methodName: "Medium_2",
-                fullyQualifiedName: "TUnit.TestProject.PriorityFilteringTests.Medium_2",
-                lineNumber: 36,
-                methodIndex: 4,
-                attributeGroupIndex: 1),
-            __builder.CreateTask(
-                methodName: "Low_1",
-                fullyQualifiedName: "TUnit.TestProject.PriorityFilteringTests.Low_1",
-                lineNumber: 42,
-                methodIndex: 5,
-                attributeGroupIndex: 2),
+            __builder.CreateTask("High_1", "TUnit.TestProject.PriorityFilteringTests.High_1", 12, 0, 0, Columns_Scrubbed),
+            __builder.CreateTask("High_2", "TUnit.TestProject.PriorityFilteringTests.High_2", 18, 1, 0, Columns_Scrubbed),
+            __builder.CreateTask("High_3", "TUnit.TestProject.PriorityFilteringTests.High_3", 24, 2, 0, Columns_Scrubbed),
+            __builder.CreateTask("Medium_1", "TUnit.TestProject.PriorityFilteringTests.Medium_1", 30, 3, 1, Columns_Scrubbed),
+            __builder.CreateTask("Medium_2", "TUnit.TestProject.PriorityFilteringTests.Medium_2", 36, 4, 1, Columns_Scrubbed),
+            __builder.CreateTask("Low_1", "TUnit.TestProject.PriorityFilteringTests.Low_1", 42, 5, 2, Columns_Scrubbed),
         };
     }
 }
