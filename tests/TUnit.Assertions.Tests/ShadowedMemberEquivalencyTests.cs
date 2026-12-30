@@ -335,4 +335,29 @@ public class ShadowedMemberEquivalencyTests
 
         await Assert.That(actual).IsNotEquivalentTo(expected);
     }
+    private sealed class Cat
+    {
+        public string? Name { get; set; }
+    }
+
+    private sealed class Dog
+    {
+        public string? Name { get; set; }
+        public int Age { get; set; }
+    }
+
+    /// <summary>
+    /// Sibling types where one side has members the other lacks are not equivalent, whichever
+    /// side is actual: an equality comparison must be symmetric, so the expected side's extra
+    /// member counts as a difference even though every member of the actual side matches.
+    /// </summary>
+    [Test]
+    public async Task MixedRuntimeTypes_WithExtraMembersOnTheExpectedSide_AreNotEquivalent()
+    {
+        var cats = new List<object> { new Cat { Name = "a" } };
+        var dogs = new List<object> { new Dog { Name = "a", Age = 5 } };
+
+        await Assert.That(cats).IsNotEquivalentTo(dogs);
+        await Assert.That(dogs).IsNotEquivalentTo(cats);
+    }
 }

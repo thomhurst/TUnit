@@ -118,24 +118,30 @@ public sealed class StructuralEqualityComparer<T> : IEqualityComparer<T>
 
         // A member resolved on x's runtime type cannot always be read from y: when the two sides
         // have different runtime types, x's winning declaration (a hiding field, say) may not exist
-        // on y at all. Resolve the counterpart by name on y's own runtime type instead; a name that
-        // y's type does not expose is a mismatch, not a crash.
-        Dictionary<string, MemberInfo>? yMembersByName = null;
-        if (xType != yType)
+        // on y at all. Resolve the counterpart by name on y's own runtime type instead - through
+        // the cached lookup, since this runs once per node pair - and treat a name y's type does
+        // not expose as a mismatch, not a crash. Member names are unique after hiding resolution,
+        // so equal counts plus every name of x resolving on y means the two name sets are equal:
+        // without the count check, a y with extra members would compare equal to x but not the
+        // other way around, and an equality comparer must be symmetric.
+        var differingTypes = xType != yType;
+        if (differingTypes && ReflectionHelper.GetMembersToCompare(yType).Length != members.Length)
         {
-            yMembersByName = new Dictionary<string, MemberInfo>(StringComparer.Ordinal);
-            foreach (var yCandidate in ReflectionHelper.GetMembersToCompare(yType))
-            {
-                yMembersByName[yCandidate.Name] = yCandidate;
-            }
+            return false;
         }
 
         foreach (var member in members)
         {
             var yMember = member;
-            if (yMembersByName != null && !yMembersByName.TryGetValue(member.Name, out yMember!))
+            if (differingTypes)
             {
-                return false;
+                var resolved = ReflectionHelper.GetMemberInfo(yType, member.Name);
+                if (resolved == null)
+                {
+                    return false;
+                }
+
+                yMember = resolved;
             }
 
             var xValue = ReflectionHelper.GetMemberValue(x, member);
