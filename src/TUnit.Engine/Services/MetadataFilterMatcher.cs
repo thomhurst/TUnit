@@ -61,7 +61,7 @@ internal readonly struct FilterHints
             // Assembly.GetName() parses the identity and allocates an AssemblyName on every call,
             // and pruning asks this of every type in every scanned assembly.
             var typeAssemblyName = AssemblyNameCache.GetValue(type.Assembly, static a => a.GetName().Name ?? string.Empty);
-            if (typeAssemblyName != AssemblyName)
+            if (!typeAssemblyName.Equals(AssemblyName, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -71,7 +71,7 @@ internal readonly struct FilterHints
         if (Namespace != null)
         {
             var typeNamespace = type.Namespace ?? string.Empty;
-            if (typeNamespace != Namespace)
+            if (!typeNamespace.Equals(Namespace, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -84,7 +84,7 @@ internal readonly struct FilterHints
             // type.Name is just the innermost name
             var nestedName = TUnit.Core.Extensions.TestContextExtensions.GetNestedTypeName(type);
             if (!CouldNestedNameMatch(nestedName)
-                && !type.Name.Equals(ClassName, StringComparison.Ordinal)
+                && !type.Name.Equals(ClassName, StringComparison.OrdinalIgnoreCase)
                 && !StartsWithClassNameThen(type.Name, '`')
                 // Filter paths name each class without its generic arity, e.g. "Outer+Inner" for a class
                 // nested in Outer<T>, whose reflected name is "Outer`1+Inner" (#7969).
@@ -99,7 +99,7 @@ internal readonly struct FilterHints
 
     private bool CouldNestedNameMatch(string nestedName)
     {
-        return nestedName.Equals(ClassName, StringComparison.Ordinal)
+        return nestedName.Equals(ClassName, StringComparison.OrdinalIgnoreCase)
                || StartsWithClassNameThen(nestedName, '`')
                || StartsWithClassNameThen(nestedName, '+')
                || EndsWithPlusClassName(nestedName);
@@ -108,13 +108,16 @@ internal readonly struct FilterHints
     // `name` is `ClassName` followed by `separator`: the concatenations these replace
     // (`ClassName + "`"`) allocated a string per candidate type, and the culture-sensitive
     // StartsWith/EndsWith overloads compare reflected type names under the current culture.
+    // OrdinalIgnoreCase, like every hint comparison here: the authoritative TreeNodeFilter
+    // matches case-insensitively (its literal fast path is OrdinalIgnoreCase, its regex is
+    // built with RegexOptions.IgnoreCase), and a hint must never prune what it would match.
     private bool StartsWithClassNameThen(string name, char separator)
     {
         var className = ClassName!;
 
         return name.Length > className.Length
                && name[className.Length] == separator
-               && name.AsSpan(0, className.Length).Equals(className.AsSpan(), StringComparison.Ordinal);
+               && name.AsSpan(0, className.Length).Equals(className.AsSpan(), StringComparison.OrdinalIgnoreCase);
     }
 
     // `name` ends with '+' followed by `ClassName`.
@@ -124,7 +127,7 @@ internal readonly struct FilterHints
 
         return name.Length > className.Length
                && name[name.Length - className.Length - 1] == '+'
-               && name.AsSpan(name.Length - className.Length).Equals(className.AsSpan(), StringComparison.Ordinal);
+               && name.AsSpan(name.Length - className.Length).Equals(className.AsSpan(), StringComparison.OrdinalIgnoreCase);
     }
 
     // Removes the "`N" arity suffix from each '+'-separated part of a nested type name.
@@ -165,7 +168,7 @@ internal readonly struct FilterHints
 
         if (MethodName != null)
         {
-            if (testMethodName != MethodName)
+            if (!testMethodName.Equals(MethodName, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
