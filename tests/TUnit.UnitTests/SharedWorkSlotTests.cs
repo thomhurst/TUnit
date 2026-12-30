@@ -11,6 +11,7 @@ using TUnit.Engine.Interfaces;
 using TUnit.Engine.Scheduling;
 using TUnit.Engine.Services;
 using TUnit.Engine.Services.TestExecution;
+using TUnit.Playwright;
 
 namespace TUnit.UnitTests;
 
@@ -166,7 +167,7 @@ public class SharedWorkSlotTests
             engine.Gate.SetResult();
         }
 
-        await CatchAsync(starting);
+        var starterFailure = await CatchAsync(starting);
 
         // The waiter counts as waiting for the work until it queues for a slot.
         while (limiter.DependencyWaits > 0)
@@ -177,7 +178,17 @@ public class SharedWorkSlotTests
         cancellation.Cancel();
         var failure = await CatchAsync(waiting);
 
-        await Assert.That(failure is ParallelSlotWaitCanceledException).IsEqualTo(!workFails);
+        if (workFails)
+        {
+            await Assert.That(failure).IsNotNull();
+            await Assert.That(failure).IsSameReferenceAs(starterFailure);
+        }
+        else
+        {
+            await Assert.That(starterFailure).IsNull();
+            await Assert.That(failure).IsTypeOf<ParallelSlotWaitCanceledException>();
+        }
+
         await Assert.That(engine.BodyRan(waiter).IsCompleted).IsFalse();
         await Assert.That(waiter.HoldsParallelSlot).IsFalse();
         await Assert.That(limiter.AvailableSlots).IsEqualTo(0);
@@ -227,6 +238,29 @@ public class SharedWorkSlotTests
         await Assert.That(limiter.AvailableSlots).IsEqualTo(1);
     }
 
+    // Such a fixture caches its initialization itself, for each test attempt.
+    [Test]
+    public async Task WaiterForAnAttemptFixture_GivesBackItsSlot()
+    {
+        var limiter = new MaxParallelismLimiter(() => 1);
+        await using var engine = new EngineSlice(limiter, SharedWork.Fixture);
+        var fixture = new GatedContextFixture(engine.Gate.Task) { BrowserFixture = null! };
+        var starter = engine.CreateTest("starter", [fixture]);
+        var waiter = engine.CreateTest("waiter", [fixture]);
+
+        var starting = engine.StartWithoutSlot(starter);
+        var waiting = await engine.StartInSlotAsync(waiter);
+
+        await Assert.That(starter.HasRunInitializers).IsTrue();
+        await Assert.That(waiter.HasRunInitializers).IsFalse();
+        await Assert.That(waiter.HoldsParallelSlot).IsFalse();
+
+        engine.Gate.SetResult();
+        await Task.WhenAll(starting, waiting).WaitAsync(HangTimeout);
+        await Assert.That(engine.HeldSlotInBody(waiter)).IsTrue();
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(1);
+    }
+
     // The slot belongs to the test whose worker took it, not to the dependency it runs inline.
     [Test]
     public async Task DependencyThatWaitsForASharedFixture_GivesBackItsDependentsSlot()
@@ -272,6 +306,13 @@ public class SharedWorkSlotTests
             _started.TrySetResult();
             return gate;
         }
+    }
+
+    private sealed class GatedContextFixture(Task gate) : ContextFixture
+    {
+        public override Task InitializeAsync() => gate;
+
+        public override ValueTask DisposeAsync() => default;
     }
 
     // Each engine slice has a class of its own to hang its [Before(Class)] hook on. The hook

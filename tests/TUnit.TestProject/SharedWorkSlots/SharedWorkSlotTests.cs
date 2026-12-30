@@ -1,5 +1,4 @@
 using TUnit.Core.Interfaces;
-using TUnit.TestProject.Attributes;
 
 namespace TUnit.TestProject.SharedWorkSlots;
 
@@ -10,6 +9,11 @@ namespace TUnit.TestProject.SharedWorkSlots;
 /// <remarks>
 /// The fixture and the hook finish only once an unrelated test has run. There are more tests
 /// waiting for each than there are parallel slots, which the engine test limits.
+/// <para>
+/// Only the engine test for this namespace runs these, so they have no [EngineTest] attribute. The test that
+/// starts the fixture and the one that starts the hook each keep a slot, so with two slots or fewer the
+/// unrelated test could never run. The run of all passing tests can have as few as that.
+/// </para>
 /// </remarks>
 internal static class UnrelatedTestSignal
 {
@@ -34,7 +38,6 @@ public class SlowSharedFixture : IAsyncInitializer
     }
 }
 
-[EngineTest(ExpectedResult.Pass)]
 [ClassDataSource<SlowSharedFixture>(Shared = SharedType.PerTestSession)]
 public class SharedWorkSlotFixtureTests(SlowSharedFixture fixture)
 {
@@ -45,7 +48,6 @@ public class SharedWorkSlotFixtureTests(SlowSharedFixture fixture)
     }
 }
 
-[EngineTest(ExpectedResult.Pass)]
 public class SharedWorkSlotHookTests
 {
     private static bool _hookRan;
@@ -64,7 +66,6 @@ public class SharedWorkSlotHookTests
     }
 }
 
-[EngineTest(ExpectedResult.Pass)]
 public class SharedWorkSlotUnrelatedTests
 {
     [Test]

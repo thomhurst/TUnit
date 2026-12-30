@@ -64,8 +64,7 @@ internal static class ObjectInitializer
     {
         if (obj is ITestAttemptInitializer attemptInitializer && TestContext.Current is { } context)
         {
-            test?.HasRunInitializers = true;
-            var initialization = attemptInitializer.InitializeForTestAttemptAsync(context, cancellationToken);
+            var initialization = attemptInitializer.InitializeForTestAttemptAsync(context, test, cancellationToken);
             return cancellationToken.CanBeCanceled && !initialization.IsCompletedSuccessfully
                 ? new ValueTask(initialization.AsTask().WaitAsync(cancellationToken))
                 : initialization;
@@ -85,7 +84,7 @@ internal static class ObjectInitializer
     {
         if (fixture is ITestAttemptInitializer attemptInitializer)
         {
-            return attemptInitializer.InitializeForTestAttemptAsync(context, cancellationToken);
+            return attemptInitializer.InitializeForTestAttemptAsync(context, test: null, cancellationToken);
         }
 
         return fixture is IAsyncInitializer initializer

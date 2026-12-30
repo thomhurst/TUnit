@@ -25,11 +25,12 @@ internal sealed class PlaywrightFixtureLifecycle
 
     /// <param name="fixture">The fixture to initialize.</param>
     /// <param name="context">The test attempt that needs it.</param>
+    /// <param name="test">The test to tell that it runs the initializer, if this call starts it.</param>
     /// <param name="dependencyReset">
     /// Whether a dependency was disposed after the last attempt, so the cached initialization
     /// refers to closed resources. Applies only once that initialization has completed.
     /// </param>
-    internal Task InitializeAsync(IAsyncInitializer fixture, TestContext context, bool dependencyReset = false)
+    internal Task InitializeAsync(IAsyncInitializer fixture, TestContext context, AbstractExecutableTest? test = null, bool dependencyReset = false)
     {
         lock (_lock)
         {
@@ -75,6 +76,8 @@ internal sealed class PlaywrightFixtureLifecycle
                 // Register before initialization so partial setup still gets cleanup.
                 PlaywrightRecordingScope.For(context).Register(SettleAsync, () => CompleteAsync((IAsyncDisposable)fixture), fixture is PageFixture ? PlaywrightCleanupOrder.Page : PlaywrightCleanupOrder.Context);
             }
+
+            test?.HasRunInitializers = true;
 
             // Cache failures within an attempt, just like ordinary fixture initialization.
             _initialization = InvokeAsync(fixture, context.ClassContext.AssemblyContext.TestSessionContext.RunCancellationToken);
