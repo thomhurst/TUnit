@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -19,7 +20,8 @@ internal static class MemberPathResolver
     /// <param name="selector">The member selector, rooted at its own lambda parameter.</param>
     /// <param name="paramName">The name of the caller's parameter, for the thrown exception.</param>
     /// <exception cref="ArgumentException">
-    /// The selector is not a chain of property or field accesses rooted at its parameter.
+    /// The selector is not a chain of property or field accesses rooted at its parameter, or the
+    /// comparison never reaches the member it reads.
     /// </exception>
     [RequiresUnreferencedCode("Reads interface maps to validate a member selected through an interface cast.")]
     public static string Resolve<TValue, TMember>(Expression<Func<TValue, TMember>> selector, string paramName)
@@ -30,6 +32,7 @@ internal static class MemberPathResolver
         }
 
         var parts = new List<string>();
+        MemberExpression? unreachableMember = null;
 
         // The outermost conversion, if any, is the one the compiler inserted to reach TMember.
         // A user-defined one is unwrapped here as well: it converts the value the selector has
@@ -63,12 +66,15 @@ internal static class MemberPathResolver
             // Null for a static member: the loop ends and the parameter check below rejects it.
             var source = UnwrapChainConversion(memberExpression.Expression);
 
-            // A member read through a cast to an interface binds to the interface member. When the
-            // cast source implements it implicitly, that is the same public member the comparison
-            // reads by name, so the cast is transparent. When it implements it explicitly, the
-            // selector reads a member the comparison never visits - and if an unrelated public
-            // member shares the name, the path would silently exclude that one instead.
-            if (memberExpression.Member is PropertyInfo { DeclaringType.IsInterface: true } interfaceProperty
+            // Not thrown yet: until the chain is known to start at the parameter, "select the
+            // receiver instead" could recommend a method call or a captured variable. The loop walks
+            // towards the parameter, so the hop that is kept is the one closest to it, whose
+            // receiver is the member the comparison does test.
+            if (IsComparedWithoutReadingMembers(memberExpression.Expression))
+            {
+                unreachableMember = memberExpression;
+            }
+            else if (memberExpression.Member is PropertyInfo { DeclaringType.IsInterface: true } interfaceProperty
                 && memberExpression.Expression is UnaryExpression
                 && source is not null
                 && !source.Type.IsInterface
@@ -76,6 +82,11 @@ internal static class MemberPathResolver
                 && interfaceProperty.DeclaringType!.IsAssignableFrom(source.Type)
                 && !IsImplementedPublicly(source.Type, interfaceProperty))
             {
+                // A member read through a cast to an interface binds to the interface member. When the
+                // cast source implements it implicitly, that is the same public member the comparison
+                // reads by name, so the cast is transparent. When it implements it explicitly, the
+                // selector reads a member the comparison never visits - and if an unrelated public
+                // member shares the name, the path would silently exclude that one instead.
                 throw new ArgumentException(
                     $"The member selector '{selector}' reads '{interfaceProperty.Name}' through an interface " +
                     $"that '{source.Type.Name}' implements explicitly. Equivalency comparison only reads public " +
@@ -99,7 +110,51 @@ internal static class MemberPathResolver
                 paramName);
         }
 
+        if (unreachableMember is not null)
+        {
+            var receiver = unreachableMember.Expression!;
+            var reason = IsCollection(receiver)
+                ? "which equivalency comparison walks by index, so it never compares a member of the collection " +
+                  $"itself. Select '{receiver}' to ignore the whole collection, or pass the path of an element, " +
+                  "for example \"Tags.[0]\", to IgnoringMember(string)."
+                : "which equivalency comparison compares as a single value, so no member path exists beneath it. " +
+                  $"Select '{receiver}' itself to ignore it.";
+
+            throw new ArgumentException(
+                $"The member selector '{selector}' reads '{unreachableMember.Member.Name}' from '{receiver}', {reason}",
+                paramName);
+        }
+
         return string.Join(".", parts);
+    }
+
+    /// <summary>
+    /// Whether the comparison handles the value without visiting its members: it compares primitive
+    /// and well-known types whole, and walks collections by index. A path through such a value would
+    /// exclude nothing.
+    /// </summary>
+    private static bool IsComparedWithoutReadingMembers(Expression? receiver)
+        => IsAnyStaticType(receiver, TypeHelper.IsPrimitiveOrWellKnownType) || IsCollection(receiver);
+
+    private static bool IsCollection(Expression? receiver)
+        => IsAnyStaticType(receiver, static type => type != typeof(string) && typeof(IEnumerable).IsAssignableFrom(type));
+
+    // The conversions inside the chain leave the object unchanged, so every type it is seen as on the
+    // way describes the value the comparison meets: both ((string)x.Boxed).Length and
+    // ((IHasName)x.NamedList).Name read a member the comparison never visits.
+    private static bool IsAnyStaticType(Expression? receiver, Func<Type, bool> predicate)
+    {
+        while (receiver is not null)
+        {
+            if (predicate(receiver.Type))
+            {
+                return true;
+            }
+
+            receiver = IsTransparentConversion(receiver) ? ((UnaryExpression) receiver).Operand : null;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -115,7 +170,20 @@ internal static class MemberPathResolver
             return false;
         }
 
-        var map = type.GetInterfaceMap(interfaceProperty.DeclaringType!);
+        InterfaceMapping map;
+        try
+        {
+            map = type.GetInterfaceMap(interfaceProperty.DeclaringType!);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            // Not every runtime can produce every interface map. That says nothing about the selector,
+            // so accept it, as for any member this guard does not cover, rather than reject a valid
+            // one with a raw reflection error. Arrays, whose generic collection interfaces have no
+            // map on any runtime, never get here: they are rejected as collections first.
+            return true;
+        }
+
         for (var i = 0; i < map.InterfaceMethods.Length; i++)
         {
             if (map.InterfaceMethods[i] == accessor)
@@ -137,7 +205,7 @@ internal static class MemberPathResolver
 
     private static Expression? UnwrapResultConversion(Expression? expression)
     {
-        while (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } conversion)
+        while (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked or ExpressionType.TypeAs } conversion)
         {
             expression = conversion.Operand;
         }
@@ -146,18 +214,25 @@ internal static class MemberPathResolver
     }
 
     // Inside the chain only a conversion of the reference itself is transparent: a cast to a base
-    // type or an interface, or an unboxing, all of which leave the object the next member is read
-    // from unchanged. A user-defined conversion (Method is not null) produces a different object,
-    // so the members read through it belong to that object and not to anything the comparison
+    // type or an interface, written as a cast or with "as", or an unboxing, all of which leave the
+    // object the next member is read from unchanged. A user-defined conversion (Method is not null)
+    // produces a different object, so the members read through it belong to that object and not to anything the comparison
     // walks from the asserted value. Leaving it in place makes the parameter check below reject
     // the selector instead of returning a path against the wrong object.
     private static Expression? UnwrapChainConversion(Expression? expression)
     {
-        while (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked, Method: null } conversion)
+        while (IsTransparentConversion(expression))
         {
-            expression = conversion.Operand;
+            expression = ((UnaryExpression) expression).Operand;
         }
 
         return expression;
     }
+
+    private static bool IsTransparentConversion([NotNullWhen(true)] Expression? expression)
+        => expression is UnaryExpression
+        {
+            NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked or ExpressionType.TypeAs,
+            Method: null
+        };
 }
