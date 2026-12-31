@@ -8,6 +8,11 @@ namespace TUnit.Core.Interfaces;
 internal interface ITestAttemptInitializer : IAsyncInitializer
 {
     bool IsInitialized { get; }
+
+    // The initialization this fixture runs for its current attempt, or null if none has started. Shared callers stop
+    // waiting for it on cancellation, so disposal waits for it instead when the fixture is an ICancellableAsyncInitializer.
+    Task? CurrentInitialization { get; }
+
     // Return the entire operation, including cleanup on cancellation. ObjectInitializer handles cancellable waits for shared callers.
     // Set HasRunInitializers on the test, if given, only when this call starts the initializer, before it does:
     // a test that waits for another test's initialization gives up its parallel slot meanwhile.

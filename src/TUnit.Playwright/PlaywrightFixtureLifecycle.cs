@@ -15,6 +15,9 @@ internal sealed class PlaywrightFixtureLifecycle
 
     internal bool IsInitialized => _initialization?.Status == TaskStatus.RanToCompletion;
 
+    /// <summary>The initialization of the current attempt, or <c>null</c> if none has started.</summary>
+    internal Task? Initialization => Volatile.Read(ref _initialization);
+
     /// <summary>
     /// The test whose failure capture applies to the current initialization, or <c>null</c>.
     /// Set before the fixture initializes.

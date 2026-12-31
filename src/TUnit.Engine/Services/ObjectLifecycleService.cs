@@ -334,7 +334,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
         for (var i = values.Count - 1; i >= 0; i--)
         {
-            await InitializeTrackedLevelAsync(values[i], values, disposalOnly, testContext, cancellationToken);
+            await InitializeTrackedLevelAsync(values[i], disposalOnly, testContext, cancellationToken);
         }
 
         // Finally initialize the test class and its nested objects.
@@ -345,8 +345,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     }
 
     // Its own async method keeps changes to ambient state made by getters local to this level.
-    private async Task InitializeTrackedLevelAsync(HashSet<object> objectsAtLevel, IList<HashSet<object>> levels,
-        HashSet<object>? disposalOnly, TestContext testContext, CancellationToken cancellationToken)
+    private async Task InitializeTrackedLevelAsync(HashSet<object> objectsAtLevel, HashSet<object>? disposalOnly, TestContext testContext, CancellationToken cancellationToken)
     {
         // Initialize all objects at this level in parallel
         var tasks = new List<Task>(objectsAtLevel.Count);
@@ -364,47 +363,53 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
         if (tasks.Count > 0)
         {
-            HoldTrackedParents(objectsAtLevel, levels);
+            HoldTrackedParents(objectsAtLevel, testContext);
             await AwaitInitializationAsync(Task.WhenAll(tasks), testContext.InternalExecutableTest);
         }
     }
 
     // Cancellation ends the wait for these initializers before they have stopped. Until they have, the
-    // objects that contain them must not be disposed. The tracked levels do not say which object contains
-    // which, and unrelated fixtures must not wait for each other, so look inside each one. This is only
-    // needed while an initializer that can be cancelled is still running.
-    private void HoldTrackedParents(HashSet<object> started, IList<HashSet<object>> levels)
+    // objects that contain them must not be disposed. Unrelated fixtures must not wait for each other, so only
+    // the objects that tracking found them in wait. Getters are not read again: by now they can return
+    // something else or throw. This is only needed while an initializer that can be cancelled is still running.
+    private static void HoldTrackedParents(HashSet<object> started, TestContext testContext)
     {
-        if (ObjectInitializer.GetPendingCancellableInitializations(started) is null)
+        if (testContext.CancellableInitializerContainers is not { } containers
+            || ObjectInitializer.GetPendingCancellableInitializations(started) is null)
         {
             return;
         }
 
-        foreach (var level in levels)
+        var nested = new HashSet<object>(ReferenceEqualityComparer<object>.Instance);
+        var queue = new Queue<object>();
+        foreach (var parent in containers.Keys)
         {
-            foreach (var parent in level)
+            if (parent is not (IDisposable or IAsyncDisposable))
             {
-                if (parent is not (IDisposable or IAsyncDisposable) || !ObjectGraphDiscoverer.MayHaveNestedObjects(parent.GetType()))
+                continue;
+            }
+
+            nested.Clear();
+            queue.Enqueue(parent);
+            while (queue.Count > 0)
+            {
+                if (!containers.TryGetValue(queue.Dequeue(), out var children))
                 {
                     continue;
                 }
 
-                ObjectGraph graph;
-                try
+                foreach (var child in children)
                 {
-                    graph = _objectGraphDiscoveryService.DiscoverNestedObjectGraph(parent, CancellationToken.None);
+                    if (!ReferenceEquals(child, parent) && nested.Add(child))
+                    {
+                        queue.Enqueue(child);
+                    }
                 }
-                catch (Exception)
-                {
-                    // A getter that worked when the object was tracked throws now. That is not a reason to fail the test.
-                    continue;
-                }
+            }
 
-                var nested = graph.GetDepthsDescending().Where(static depth => depth != 0).SelectMany(depth => graph.GetObjectsAtDepth(depth));
-                if (ObjectInitializer.GetPendingCancellableInitializations(nested) is { } pending)
-                {
-                    SharedFixtureRegistry.AddNestedInitializations(parent, pending);
-                }
+            if (ObjectInitializer.GetPendingCancellableInitializations(nested) is { } pending)
+            {
+                SharedFixtureRegistry.AddNestedInitializations(parent, pending);
             }
         }
     }

@@ -43,6 +43,8 @@ public class PageFixture : IAsyncInitializer, IAsyncDisposable, ITestAttemptInit
 
     bool ITestAttemptInitializer.IsInitialized => _lifecycle.IsInitialized;
 
+    Task? ITestAttemptInitializer.CurrentInitialization => _lifecycle.Initialization;
+
     // A ContextFixture can be captured and disposed per attempt while this fixture is shared and
     // kept. The page then belongs to a closed context, so create a new one on the next attempt.
     async ValueTask ITestAttemptInitializer.InitializeForTestAttemptAsync(TestContext context, AbstractExecutableTest? test, CancellationToken cancellationToken) =>

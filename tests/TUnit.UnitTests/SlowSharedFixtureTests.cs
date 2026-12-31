@@ -264,6 +264,55 @@ public class SlowSharedFixtureTests
         parent.Inner.Unwind.SetResult();
     }
 
+    // Tracking records which object holds the child. Reading the getter again when the run is cancelled
+    // could miss it, and dispose the parent while the child is still running.
+    [Test]
+    public async Task CancellingTheRun_KeepsTheParent_WhoseGetterNoLongerReturnsTheRunningChild()
+    {
+        await using var engine = new EngineSlice();
+        var parent = new HidingParent();
+        var test = engine.CreateTest(parent);
+        parent.Hide = true;
+
+        var consumer = engine.InitializeAsync(test);
+        await parent.Running().Started.WaitAsync(HangTimeout);
+
+        engine.Run.Cancel();
+        await Assert.That(await CatchAsync(consumer)).IsAssignableTo<OperationCanceledException>();
+
+        var disposal = engine.CleanupAsync(test);
+        await Assert.That(disposal.IsCompleted).IsFalse();
+        await Assert.That(parent.IsDisposed).IsFalse();
+
+        parent.Running().Unwind.SetResult();
+        await disposal.WaitAsync(HangTimeout);
+        await Assert.That(parent.IsDisposed).IsTrue();
+    }
+
+    // A Playwright fixture keeps its initialization itself, per attempt. When it can be cancelled, its
+    // disposal still waits for that initialization, which the test stopped waiting for.
+    [Test]
+    public async Task CancellingTheRun_KeepsAnAttemptFixture_UntilItsInitializationHasReturned()
+    {
+        await using var engine = new EngineSlice();
+        var fixture = new CancellableContextFixture { BrowserFixture = null! };
+        var test = engine.CreateTest(fixture);
+
+        var consumer = engine.InitializeAsync(test);
+        await fixture.Started.WaitAsync(HangTimeout);
+
+        engine.Run.Cancel();
+        await Assert.That(await CatchAsync(consumer)).IsAssignableTo<OperationCanceledException>();
+
+        var disposal = engine.CleanupAsync(test);
+        await Assert.That(disposal.IsCompleted).IsFalse();
+        await Assert.That(fixture.IsDisposed).IsFalse();
+
+        fixture.Unwind.SetResult();
+        await disposal.WaitAsync(HangTimeout);
+        await Assert.That(fixture.IsDisposed).IsTrue();
+    }
+
     // Disposal waits for what was started. It does not look for anything else, which could start it.
     [Test]
     public async Task DisposingAParent_StartsNothing()
@@ -807,6 +856,47 @@ public class SlowSharedFixtureTests
         public void Dispose() => IsDisposed = true;
     }
 
+    private sealed class HidingParent : IDisposable
+    {
+        private readonly UndisposableFixture _running = new();
+
+        public bool Hide { get; set; }
+
+        public UndisposableFixture? Inner => Hide ? null : _running;
+
+        // A method, so that only Inner leads to the child.
+        public UndisposableFixture Running() => _running;
+
+        public bool IsDisposed { get; private set; }
+
+        public void Dispose() => IsDisposed = true;
+    }
+
+    private sealed class CancellableContextFixture : ContextFixture, ICancellableAsyncInitializer
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Started => _started.Task;
+
+        public TaskCompletionSource Unwind { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool IsDisposed { get; private set; }
+
+        public override Task InitializeAsync() => throw new InvalidOperationException("The overload with a token should run.");
+
+        public async Task InitializeAsync(CancellationToken cancellationToken)
+        {
+            _started.TrySetResult();
+            await Unwind.Task;
+        }
+
+        public override ValueTask DisposeAsync()
+        {
+            IsDisposed = true;
+            return default;
+        }
+    }
+
     private sealed class ServiceFixture : CancellableFixture
     {
         // Only a property that is injected leads to an object without an initializer.
@@ -874,6 +964,8 @@ public class SlowSharedFixtureTests
         public int InitializeCount { get; private set; }
 
         public bool IsInitialized => InitializeCount > 0;
+
+        public Task? CurrentInitialization => null;
 
         public Task InitializeAsync()
         {

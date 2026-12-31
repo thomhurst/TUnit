@@ -173,11 +173,19 @@ internal static class ObjectInitializer
         => PendingCancellableInitialization(obj) is { } initialization ? Task.WhenAny(initialization) : Task.CompletedTask;
 
     private static Task? PendingCancellableInitialization(object obj)
-        => obj is ICancellableAsyncInitializer
-            && InitializationTasks.TryGetValue(obj, out var initialization)
-            && !initialization.IsCompleted
-                ? initialization
-                : null;
+    {
+        if (obj is not ICancellableAsyncInitializer)
+        {
+            return null;
+        }
+
+        // An attempt initializer keeps its own task, deduplicated per attempt, so it is not in InitializationTasks.
+        var initialization = obj is ITestAttemptInitializer attemptInitializer
+            ? attemptInitializer.CurrentInitialization
+            : InitializationTasks.TryGetValue(obj, out var task) ? task : null;
+
+        return initialization is { IsCompleted: false } ? initialization : null;
+    }
 
     /// <summary>
     /// Checks if an object has been successfully initialized by ObjectInitializer.
