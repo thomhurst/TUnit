@@ -673,6 +673,47 @@ public class EquivalencyComparerTests
     }
 
     [Test]
+    public async Task Walking_A_Shared_Member_Does_Not_Hide_A_Later_Mismatch_With_That_Instance()
+    {
+        var shared = new Measurement { Value = 1, Note = "a" };
+        var actual = new Pair { First = shared, Second = shared };
+        var expected = new Pair { First = shared, Second = new Measurement { Value = 1, Note = "b" } };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<int>((a, b) => a == b);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Second.Note");
+    }
+
+    [Test]
+    public async Task Walking_A_Shared_Item_Does_Not_Hide_A_Later_Mismatch_With_That_Instance()
+    {
+        var shared = new Measurement { Value = 1 };
+        var actual = new { Items = new[] { shared, shared } };
+        var expected = new { Items = new[] { shared, new Measurement { Value = 2 } } };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Items.[1].Value");
+    }
+
+    [Test]
+    public async Task A_Shared_Instance_That_Appears_Many_Times_Is_Read_Once()
+    {
+        var value = new Unstable();
+        var holder = new { Items = Enumerable.Repeat(value, 100).ToList() };
+
+        await TUnitAssert.That(holder).IsEquivalentTo(holder).Using<string>((a, b) => a == b);
+
+        await TUnitAssert.That(value.GetReads()).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task A_Shared_Instance_Is_Never_Read_When_No_Comparer_Is_Registered()
     {
         var value = new Unstable();
@@ -851,6 +892,12 @@ public class EquivalencyComparerTests
     {
         public int Value { get; init; }
         public string Note { get; init; } = string.Empty;
+    }
+
+    private class Pair
+    {
+        public Measurement? First { get; init; }
+        public Measurement? Second { get; init; }
     }
 
     private class Shelter

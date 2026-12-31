@@ -221,7 +221,8 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
             "",
             new HashSet<object>(ReferenceEqualityComparer<object>.Instance),
             new HashSet<object>(ReferenceEqualityComparer<object>.Instance),
-            typeof(TValue));
+            typeof(TValue),
+            _comparers == null ? null : new HashSet<object>(ReferenceEqualityComparer<object>.Instance));
         return Task.FromResult(result);
     }
 
@@ -231,13 +232,18 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// there is none, such as the items of a non-generic enumerable. Only used to resolve a
     /// registered comparer.
     /// </param>
+    /// <param name="visitedShared">
+    /// The instances already walked against themselves, kept apart from the two sets that guard
+    /// cycles between different instances. Null until a shared instance is walked.
+    /// </param>
     internal AssertionResult CompareObjects(
         object? actual,
         object? expected,
         string path,
         HashSet<object> visitedActual,
         HashSet<object>? visitedExpected = null,
-        Type? declaredType = null)
+        Type? declaredType = null,
+        HashSet<object>? visitedShared = null)
     {
         // Check for ignored paths
         if (_ignoredMembers.Contains(path))
@@ -310,24 +316,39 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
             return AssertionResult.Passed;
         }
 
-        // Handle cycles - check both actual and expected to prevent infinite recursion
-        // from cycles in either object graph
-        if (visitedActual.Contains(actual))
+        if (isSameInstance)
         {
-            return AssertionResult.Passed;
+            // A shared instance is walked against itself only to let a comparer see its values,
+            // and walking it once is enough: a second walk would read the same values. It is
+            // recorded in a set of its own, because marking it visited on the actual or expected
+            // side would make a later pair of this instance with a different one pass unchecked.
+            visitedShared ??= new HashSet<object>(ReferenceEqualityComparer<object>.Instance);
+            if (!visitedShared.Add(actual))
+            {
+                return AssertionResult.Passed;
+            }
         }
-
-        visitedActual.Add(actual);
-
-        // Also track expected objects to handle cycles in the expected graph
-        if (visitedExpected != null)
+        else
         {
-            if (visitedExpected.Contains(expected))
+            // Handle cycles - check both actual and expected to prevent infinite recursion
+            // from cycles in either object graph
+            if (visitedActual.Contains(actual))
             {
                 return AssertionResult.Passed;
             }
 
-            visitedExpected.Add(expected);
+            visitedActual.Add(actual);
+
+            // Also track expected objects to handle cycles in the expected graph
+            if (visitedExpected != null)
+            {
+                if (visitedExpected.Contains(expected))
+                {
+                    return AssertionResult.Passed;
+                }
+
+                visitedExpected.Add(expected);
+            }
         }
 
         // Handle enumerables
@@ -374,7 +395,7 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
                     return AssertionResult.Failed($"{itemPath} did not match{Environment.NewLine}Expected: null{Environment.NewLine}Received: {FormatValue(actualList[i])}");
                 }
 
-                var result = CompareObjects(actualList[i], expectedList[i], itemPath, visitedActual, visitedExpected, elementType);
+                var result = CompareObjects(actualList[i], expectedList[i], itemPath, visitedActual, visitedExpected, elementType, visitedShared);
                 if (!result.IsPassed)
                 {
                     return result;
@@ -451,7 +472,7 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
                 actualValue = ReflectionHelper.GetMemberValue(actual, actualMember);
             }
 
-            var result = CompareObjects(actualValue, expectedValue, memberPath, visitedActual, visitedExpected, memberType);
+            var result = CompareObjects(actualValue, expectedValue, memberPath, visitedActual, visitedExpected, memberType, visitedShared);
             if (!result.IsPassed)
             {
                 return result;
