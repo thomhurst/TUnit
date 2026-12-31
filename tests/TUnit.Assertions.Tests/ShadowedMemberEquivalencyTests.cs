@@ -379,4 +379,122 @@ public class ShadowedMemberEquivalencyTests
 
         await Assert.That(actual).IsEquivalentTo(expected);
     }
+
+    public class WithNonPublicGetter
+    {
+        public int Id { internal get; set; }
+    }
+
+    public class WithSetOnlyId
+    {
+        private int _id;
+
+        public int Id { set => _id = value; }
+
+        public int Stored => _id;
+    }
+
+    public class BaseWithPublicId
+    {
+        public int Id { get; set; }
+    }
+
+    public class DerivedHidingIdWithNonPublicGetter : BaseWithPublicId
+    {
+        public new int Id { internal get; set; }
+    }
+
+    /// <summary>
+    /// A public property with a non-public getter is not one of the members a type contributes to
+    /// the comparison, but the other side can still name it, and it is read through its getter.
+    /// Treating it as missing would let partial equivalency skip a value that differs.
+    /// </summary>
+    [Test]
+    public async Task NonPublicGetterOnActual_WithPartialEquivalency_ComparesItsValue()
+    {
+        var actual = new WithNonPublicGetter { Id = 6 };
+        var expected = new { Id = 5 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency());
+
+        await Assert.That(exception!.Message).Contains("Property Id did not match");
+        await Assert.That(exception.Message).Contains("Expected: 5");
+        await Assert.That(exception.Message).Contains("Received: 6");
+    }
+
+    [Test]
+    public async Task NonPublicGetterOnActual_ReportsTheValueItReads()
+    {
+        var actual = new WithNonPublicGetter { Id = 6 };
+        var expected = new { Id = 5 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("Property Id did not match");
+        await Assert.That(exception.Message).Contains("Expected: 5");
+        await Assert.That(exception.Message).Contains("Received: 6");
+    }
+
+    [Test]
+    public async Task NonPublicGetterOnActual_WithEqualValue_Passes()
+    {
+        var actual = new WithNonPublicGetter { Id = 5 };
+        var expected = new { Id = 5 };
+
+        await Assert.That(actual).IsEquivalentTo(expected);
+        await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency();
+    }
+
+    /// <summary>
+    /// Collection items are compared by the expected item's members, each resolved by name on the
+    /// actual item's own runtime type, so a non-public getter there is read as well.
+    /// </summary>
+    [Test]
+    public async Task NonPublicGetterOnActualElement_InACollection_ComparesItsValue()
+    {
+        var expected = new object[] { new { Id = 5 } };
+
+        await Assert.That(new object[] { new WithNonPublicGetter { Id = 5 } }).IsEquivalentTo(expected);
+        await Assert.That(new object[] { new WithNonPublicGetter { Id = 6 } }).IsNotEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// A derived property with a non-public getter that hides a public base property of the same
+    /// type is the only declaration reflection reports for the name, so it is read, as it was
+    /// before hidden members were resolved: the hidden base value is never compared.
+    /// </summary>
+    [Test]
+    public async Task NonPublicGetterHidingAPublicBaseProperty_ReadsTheDerivedValue()
+    {
+        var actual = new DerivedHidingIdWithNonPublicGetter { Id = 6 };
+        ((BaseWithPublicId)actual).Id = 5;
+        var expected = new { Id = 5 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+        var partialException = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency());
+
+        await Assert.That(exception!.Message).Contains("Received: 6");
+        await Assert.That(partialException!.Message).Contains("Received: 6");
+    }
+    /// <summary>
+    /// A set-only property cannot be read, so it is still treated as a member the actual side
+    /// does not have, rather than being read and throwing.
+    /// </summary>
+    [Test]
+    public async Task SetOnlyPropertyOnActual_IsTreatedAsMissing()
+    {
+        var actual = new WithSetOnlyId { Id = 6 };
+        var expected = new { Id = 5, Stored = 6 };
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("Property Id did not match");
+        await Assert.That(exception.Message).Contains("Received: null");
+        await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency();
+    }
 }

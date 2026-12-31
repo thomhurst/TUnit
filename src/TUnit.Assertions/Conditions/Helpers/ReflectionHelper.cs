@@ -207,20 +207,44 @@ internal static class ReflectionHelper
 
     /// <summary>
     /// Gets the member (property or field) a structural comparison uses for a name on a type.
-    /// Resolves to the same declaration as <see cref="GetMembersToCompare"/>, so a name hidden
+    /// A name <see cref="GetMembersToCompare"/> keeps resolves to the same declaration, so a name hidden
     /// by a more derived declaration resolves to the derived one rather than being ambiguous.
     /// </summary>
     /// <param name="type">The type to search.</param>
     /// <param name="name">The member name to find.</param>
-    /// <returns>The MemberInfo if the type has a comparable member with that name; null otherwise.</returns>
+    /// <returns>The MemberInfo if found; null otherwise.</returns>
     public static MemberInfo? GetMemberInfo(
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicFields)]
         Type type,
         string name)
     {
-        return _memberLookupCache.GetOrAdd(type, BuildMemberLookup).TryGetValue(name, out var member)
-            ? member
-            : null;
+        if (_memberLookupCache.GetOrAdd(type, BuildMemberLookup).TryGetValue(name, out var member))
+        {
+            return member;
+        }
+
+        // Not a member GetMembersToCompare would compare, but still one the type exposes by
+        // name, such as a public property with a non-public getter. Resolve it the way a plain
+        // by-name lookup does, so such a member is read rather than treated as missing.
+        try
+        {
+            var property = type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            if (property != null)
+            {
+                // A set-only property has nothing to read, and must not fall through to a
+                // field it hides.
+                return property.CanRead ? property : null;
+            }
+
+            return type.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+        }
+        catch (AmbiguousMatchException)
+        {
+            // Only reachable when the most derived declaration of the name is not comparable
+            // (it is not in the lookup) and hides a base one. Returning a hidden base declaration
+            // would compare a value C# cannot bind through this type, so the name has no member.
+            return null;
+        }
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Caller annotates the type with PublicProperties | PublicFields; the cache delegate forwards the same access requirements")]
