@@ -1005,6 +1005,11 @@ public class ImpactReachabilityTests
     [Arguments("added case", "switch (Environment.NewLine) { case \"a\": break; }", "switch (Environment.NewLine) { case \"a\": case \"b\": break; }", "unknown")]
     [Arguments("removed default arm", "_ = Environment.NewLine switch { \"a\" => 1, _ => 0 };", "_ = Environment.NewLine switch { \"a\" => 1 };", "unknown")]
     [Arguments("added alternative", "_ = Environment.NewLine is \"a\";", "_ = Environment.NewLine is \"a\" or \"b\";", "unknown")]
+    [Arguments("lambda that becomes a delegate", "System.Linq.Expressions.Expression<Func<int>> f = () => 1;", "Func<int> f = () => 1;", "unknown")]
+    [Arguments("lambda that becomes a delegate by a cast", "Library.Use((System.Linq.Expressions.Expression<Func<int>>)(() => 1));", "Library.Use((Func<int>)(() => 1));", "unknown")]
+    [Arguments("lambda that becomes a delegate by its variable", "System.Linq.Expressions.Expression<Func<int>> f; f = () => 1;", "Func<int> f; f = () => 1;", "unknown")]
+    [Arguments("collection that becomes a span", "int[] a = [1, 2, 3];", "ReadOnlySpan<int> a = [1, 2, 3];", "unknown")]
+    [Arguments("lambda in a condition", "if (new List<int>().Any(a => a > 1)) { }", "if (new List<int>().Any(a => a > 1)) { Other(); }", "unaffected")]
     [Arguments("added local function", "", "void Local() { } Local();", "unknown")]
     [Arguments("added anonymous type", "", "Library.Use(new { A = 1 });", "unknown")]
     [Arguments("added query", "", "Library.Use(from a in new List<int>() select a + 1);", "unknown")]
@@ -1029,7 +1034,7 @@ public class ImpactReachabilityTests
         var source = Edit(code, body: body, before: before, app: app);
         await Assert.That(Outcome(source)).StartsWith(expected).Because(scenario);
         // The type of a lambda has members, which an edit around it can change.
-        await Assert.That(Outcome(source, method: "Members")).StartsWith(scenario is "same lambda" or "same switch" ? "unknown" : expected).Because(scenario);
+        await Assert.That(Outcome(source, method: "Members")).StartsWith(scenario is "same lambda" or "same switch" or "lambda in a condition" ? "unknown" : expected).Because(scenario);
     }
 
     // The compiler keeps each static method group in a field of a type that other method groups share.
@@ -1038,6 +1043,7 @@ public class ImpactReachabilityTests
     [Arguments("other type argument", "Action a = Generic<int>;", "Action a = Generic<int>; Action b = Generic<string>;", "unaffected", "unknown")]
     [Arguments("other overload", "Action<int> a = Take;", "Action<int> a = Take; Action<string> b = Take;", "unaffected", "unknown")]
     [Arguments("other delegate type", "Action<int> a = Take;", "Action<string> a = Take;", "unaffected", "unknown")]
+    [Arguments("other delegate type of the variable", "Action<int> a; a = Take;", "Action<string> a; a = Take;", "unaffected", "unknown")]
     [Arguments("removed", "Action a = One.Run; Action b = Two.Run;", "Action a = One.Run;", "unaffected", "unknown")]
     [Arguments("unchanged", "Action a = One.Run;", "Action a = One.Run; Other();", "unaffected", "unaffected")]
     [Arguments("unchanged name of a value", "Library.Use(One.Value);", "Library.Use(One.Value); Other();", "unaffected", "unaffected")]

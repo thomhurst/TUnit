@@ -437,16 +437,22 @@ internal sealed class TypeChanges
             return null;
         }
 
-        // The type for method groups has a field for each target and delegate type, which the statement around the name decides.
-        return !old.Statements.SequenceEqual(current.Statements, StringComparer.Ordinal) || current.Shapes.Length > 0 || after.Modifiers.Any(SyntaxKind.AsyncKeyword);
+        // The type for method groups has a field for each target and delegate type, which the code around the name decides.
+        return !old.Uses.SequenceEqual(current.Uses, StringComparer.Ordinal) || current.Shapes.Length > 0 || after.Modifiers.Any(SyntaxKind.AsyncKeyword);
 
-        static (string[] Shapes, HashSet<string> Groups, string[] Statements, bool Captures) Written(MethodDeclarationSyntax method)
+        static (string[] Shapes, HashSet<string> Groups, string[] Uses, bool Captures) Written(MethodDeclarationSyntax method)
         {
             var nodes = method.DescendantNodes().ToArray();
             var functions = nodes.Where(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax).ToArray();
-            var shapes = functions.Concat(nodes.Where(node => node is AnonymousObjectCreationExpressionSyntax or CollectionExpressionSyntax or
+            // What a variable is declared as, which decides the type of what a later assignment gives it.
+            var declarations = nodes.OfType<VariableDeclarationSyntax>().SelectMany(declaration => declaration.Variables, (declaration, variable) =>
+                (Name: variable.Identifier.ValueText, Type: Text(declaration.Type))).ToLookup(variable => variable.Name, variable => variable.Type, StringComparer.Ordinal);
+            var shapes = nodes.Where(node => node is LocalFunctionStatementSyntax or QueryExpressionSyntax or AnonymousObjectCreationExpressionSyntax or
+                    LiteralExpressionSyntax { RawKind: (int)SyntaxKind.Utf8StringLiteralExpression }).Select(Text)
+                // The type that these are converted to decides too: an expression tree needs no type for a lambda, and a span none for an array.
+                .Concat(nodes.Where(node => node is AnonymousFunctionExpressionSyntax or CollectionExpressionSyntax or
                     InitializerExpressionSyntax { RawKind: (int)SyntaxKind.ArrayInitializerExpression } or StackAllocArrayCreationExpressionSyntax or
-                    ImplicitStackAllocArrayCreationExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.Utf8StringLiteralExpression })).Select(Text)
+                    ImplicitStackAllocArrayCreationExpressionSyntax).Select(Use))
                 .Concat(nodes.Where(node => node is YieldStatementSyntax).Select(node => node.Kind().ToString()).Distinct())
                 // The number of cases, and whether they cover every value, decide whether the compiler writes a hash or an exception for them.
                 .Concat(nodes.Select(node => node switch
@@ -488,12 +494,20 @@ internal sealed class TypeChanges
                     ? IsHandedOn(access)
                     : IsHandedOn(name) && !fields.Contains(name.Identifier.ValueText) &&
                         !variables[name.Identifier.ValueText].Any(scope => scope.Span.Contains(name.Span)))
-                .Select(name => (Name: name.Identifier.ValueText, Statement: Text(name.Ancestors().First(node => node is StatementSyntax or ArrowExpressionClauseSyntax or MethodDeclarationSyntax))))
-                .ToArray();
-            var statements = handedOn.Select(group => group.Statement).Order(StringComparer.Ordinal).ToArray();
+                .Select(name => (Name: name.Identifier.ValueText, Use: Use(name))).ToArray();
+            var uses = handedOn.Select(group => group.Use).Order(StringComparer.Ordinal).ToArray();
             // In a generic method, a method group that uses a type parameter gets a type of its own.
-            var groups = (method.TypeParameterList == null ? handedOn.Select(group => group.Name) : statements).ToHashSet(StringComparer.Ordinal);
-            return (shapes, groups, statements, captures);
+            var groups = (method.TypeParameterList == null ? handedOn.Select(group => group.Name) : uses).ToHashSet(StringComparer.Ordinal);
+            return (shapes, groups, uses, captures);
+
+            // The code around an expression, up to its statement, which decides the type that it is converted to.
+            string Use(SyntaxNode node)
+            {
+                var whole = node.AncestorsAndSelf().TakeWhile(current => current is not (StatementSyntax or ArrowExpressionClauseSyntax or MethodDeclarationSyntax)).Last();
+                return Text(whole) + string.Concat(whole.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>()
+                    .Select(assignment => assignment.Left).OfType<IdentifierNameSyntax>()
+                    .SelectMany(target => declarations[target.Identifier.ValueText]).Select(type => " : " + type));
+            }
         }
 
         // The code that can name a variable. One that is too small only keeps tests.
