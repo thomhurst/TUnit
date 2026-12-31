@@ -78,7 +78,9 @@ internal static class LibrarySearch
         for (var text = MetadataTokens.UserStringHandle(1); !text.IsNil && MetadataTokens.GetHeapOffset(text) < reader.GetHeapSize(HeapIndex.UserString); text = reader.GetNextHandle(text))
         {
             if (reader.GetUserString(text) is "GetTypes" or "GetExportedTypes" or "GetForwardedTypes" or "DefinedTypes" or "ExportedTypes" or
-                "get_DefinedTypes" or "get_ExportedTypes" or "FindTypes")
+                "get_DefinedTypes" or "get_ExportedTypes" or "FindTypes" or "EntryPoint" or "get_EntryPoint" or
+                // These find one type by its name. The text does not tell which overload it means.
+                "GetType" or "GetTypeFromProgID" or "GetTypeFromCLSID" or "CreateInstance" or "CreateInstanceFrom" or "ResolveType")
             {
                 return true;
             }

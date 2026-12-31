@@ -437,9 +437,10 @@ internal sealed class TypeChanges
             return null;
         }
 
-        return current.Shapes.Length > 0 || after.Modifiers.Any(SyntaxKind.AsyncKeyword);
+        // The type for method groups has a field for each target and delegate type, which the statement around the name decides.
+        return !old.Statements.SequenceEqual(current.Statements, StringComparer.Ordinal) || current.Shapes.Length > 0 || after.Modifiers.Any(SyntaxKind.AsyncKeyword);
 
-        static (string[] Shapes, HashSet<string> Groups, bool Captures) Written(MethodDeclarationSyntax method)
+        static (string[] Shapes, HashSet<string> Groups, string[] Statements, bool Captures) Written(MethodDeclarationSyntax method)
         {
             var nodes = method.DescendantNodes().ToArray();
             var functions = nodes.Where(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax).ToArray();
@@ -483,12 +484,16 @@ internal sealed class TypeChanges
                 PropertyDeclarationSyntax property => [property.Identifier.ValueText],
                 _ => []
             }).ToHashSet(StringComparer.Ordinal) ?? [];
-            var groups = nodes.OfType<SimpleNameSyntax>().Where(name => name.Parent is MemberAccessExpressionSyntax access && access.Name == name
+            var handedOn = nodes.OfType<SimpleNameSyntax>().Where(name => name.Parent is MemberAccessExpressionSyntax access && access.Name == name
                     ? IsHandedOn(access)
                     : IsHandedOn(name) && !fields.Contains(name.Identifier.ValueText) &&
                         !variables[name.Identifier.ValueText].Any(scope => scope.Span.Contains(name.Span)))
-                .Select(name => name.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
-            return (shapes, groups, captures);
+                .Select(name => (Name: name.Identifier.ValueText, Statement: Text(name.Ancestors().First(node => node is StatementSyntax or ArrowExpressionClauseSyntax or MethodDeclarationSyntax))))
+                .ToArray();
+            var statements = handedOn.Select(group => group.Statement).Order(StringComparer.Ordinal).ToArray();
+            // In a generic method, a method group that uses a type parameter gets a type of its own.
+            var groups = (method.TypeParameterList == null ? handedOn.Select(group => group.Name) : statements).ToHashSet(StringComparer.Ordinal);
+            return (shapes, groups, statements, captures);
         }
 
         // The code that can name a variable. One that is too small only keeps tests.

@@ -47,6 +47,18 @@ public class ImpactReachabilityTests
         namespace Microsoft.AspNetCore.Mvc { public abstract class ControllerBase { } public class ControllerAttribute : Attribute { } }
         namespace Microsoft.AspNetCore.Mvc.ApplicationParts { public interface IApplicationFeatureProvider { } }
         namespace Microsoft.AspNetCore.Mvc.ApplicationModels { public interface IApplicationModelConvention { } }
+        namespace Matching
+        {
+            public class Matcher
+            {
+                public static bool operator ==(Type type, Matcher matcher) => true;
+                public static bool operator !=(Type type, Matcher matcher) => false;
+                public static bool operator +(Matcher matcher, object value) => true;
+                public static Matcher operator -(Matcher matcher, Type type) => matcher;
+                public override bool Equals(object? other) => false;
+                public override int GetHashCode() => 0;
+            }
+        }
         namespace System.ComponentModel.Composition.Hosting { public class DirectoryCatalog { } }
         namespace Microsoft.AspNetCore.Components { public interface IComponent { } }
         namespace MessagePack
@@ -194,7 +206,7 @@ public class ImpactReachabilityTests
 
         string Body(string statements)
         {
-            var start = app.IndexOf("{ }", app.IndexOf("void Changed(", StringComparison.Ordinal), StringComparison.Ordinal);
+            var start = app.IndexOf("{ }", app.IndexOf("void Changed", StringComparison.Ordinal), StringComparison.Ordinal);
             return app[..start] + "{ " + statements + " }" + app[(start + 3)..];
         }
 
@@ -822,6 +834,13 @@ public class ImpactReachabilityTests
         class Outer<T> { public class Inner { public T Value = default!; } }
         class Tests { [Test] public void Check() { foreach (var type in typeof(Tests).Assembly.GetTypes()) Library.Use(new Outer<Type>.Inner { Value = type }); } }
         """)]
+    [Arguments("found types handed to an operator of a library", "class Tests { [Test] public void Check() => _ = typeof(Tests).Assembly.GetTypes().Any(type => type == new Matching.Matcher()); }")]
+    [Arguments("found types hidden by an operator of a library", "class Tests { [Test] public void Check() => _ = typeof(Tests).Assembly.GetTypes().Any(type => new Matching.Matcher() + type); }")]
+    [Arguments("found types handed to a compound operator of a library", "class Tests { [Test] public void Check() { var matcher = new Matching.Matcher(); foreach (var type in typeof(Tests).Assembly.GetTypes()) matcher -= type; } }")]
+    [Arguments("found types hidden by an operator of the code", """
+        class Mine { public static bool operator +(Mine mine, object value) { Library.Use(value); return true; } }
+        class Tests { [Test] public void Check() => _ = typeof(Tests).Assembly.GetTypes().Any(type => new Mine() + type); }
+        """)]
     [Arguments("found types that a library creates", "class Tests { [Test] public void Check() { foreach (var type in typeof(Tests).Assembly.GetTypes()) Activator.CreateInstance(type); } }")]
     [Arguments("found types created by a method group", "class Tests { [Test] public void Check() => _ = typeof(Tests).Assembly.GetTypes().Select(Activator.CreateInstance).ToList(); }")]
     [Arguments("found types handed on by a helper", """
@@ -891,6 +910,8 @@ public class ImpactReachabilityTests
     [Arguments("lists types through an extension class", "public static void AddMine(this IServiceCollection services) => System.Reflection.AssemblyExtensions.GetTypes(System.Reflection.Assembly.GetEntryAssembly()!);", "unknown")]
     [Arguments("lists modules through an extension class", "public static void AddMine(this IServiceCollection services) => System.Reflection.AssemblyExtensions.GetModules(System.Reflection.Assembly.GetEntryAssembly()!);", "unaffected")]
     [Arguments("lists types through reflection", "public static void AddMine(this IServiceCollection services) => typeof(System.Reflection.Assembly).GetMethod(\"GetTypes\")!.Invoke(System.Reflection.Assembly.GetEntryAssembly(), null);", "unknown")]
+    [Arguments("looks a type up by name through reflection", "public static void AddMine(this IServiceCollection services) => typeof(Type).GetMethod(\"GetType\", [typeof(string)])!.Invoke(null, [\"App, Fixture\"]);", "unknown")]
+    [Arguments("creates a type by name through reflection", "public static void AddMine(this IServiceCollection services) => typeof(Activator).GetMethod(\"CreateInstance\", [typeof(string), typeof(string)])!.Invoke(null, [\"Fixture\", \"App\"]);", "unknown")]
     [Arguments("lists types through a dynamic call", "public static void AddMine(this IServiceCollection services) { dynamic assembly = System.Reflection.Assembly.GetEntryAssembly()!; assembly.GetTypes(); }", "unknown")]
     [Arguments("runs another method through reflection", "public static void AddMine(this IServiceCollection services) => typeof(Mine).GetMethod(\"Run\")!.Invoke(null, null);", "unaffected")]
     [Arguments("creates a type it is given", "public static void AddMine(this IServiceCollection services) => Activator.CreateInstance(typeof(Mine));", "unaffected")]
@@ -963,6 +984,7 @@ public class ImpactReachabilityTests
     [Arguments("shape", "foreach (var type in typeof(Tests).Assembly.GetExportedTypes().Where(type => type.IsClass && typeof(Service).IsAssignableFrom(type))) Library.Use(type.FullName + $\"{type}\" + string.Join(\", \", type.GetInterfaces().Select(face => face.Name)));", "unaffected")]
     [Arguments("grouped", "foreach (var group in typeof(Tests).Assembly.GetTypes().GroupBy(type => type.Namespace)) Library.Use(group.Key + group.Count());", "unaffected")]
     [Arguments("members", "Library.Use(typeof(Tests).Assembly.GetTypes().SelectMany(type => type.GetMethods()).Count(method => method.IsPublic));", "unaffected")]
+    [Arguments("compared", "Library.Use(typeof(Tests).Assembly.GetTypes().Count(type => type != typeof(Tests) && type.BaseType == null && type.Assembly == typeof(Tests).Assembly && type.Module != null));", "unaffected")]
     [Arguments("other attribute", "Library.Use(typeof(Tests).Assembly.GetTypes().Count(type => type.GetCustomAttributes(typeof(PlainAttribute), false).Length > 0));", "runs")]
     [Arguments("attribute metadata", "Library.Use(typeof(Tests).Assembly.GetTypes().Count(type => type.IsDefined(typeof(ObsoleteAttribute), false)));", "unaffected")]
     public async Task Listing_Types_Ignores_An_Edit_That_Keeps_The_List(string scenario, string statement, string expected)
@@ -1008,6 +1030,28 @@ public class ImpactReachabilityTests
         await Assert.That(Outcome(source)).StartsWith(expected).Because(scenario);
         // The type of a lambda has members, which an edit around it can change.
         await Assert.That(Outcome(source, method: "Members")).StartsWith(scenario is "same lambda" or "same switch" ? "unknown" : expected).Because(scenario);
+    }
+
+    // The compiler keeps each static method group in a field of a type that other method groups share.
+    [Test]
+    [Arguments("other class", "Action a = One.Run;", "Action a = One.Run; Action b = Two.Run;", "unaffected", "unknown")]
+    [Arguments("other type argument", "Action a = Generic<int>;", "Action a = Generic<int>; Action b = Generic<string>;", "unaffected", "unknown")]
+    [Arguments("other overload", "Action<int> a = Take;", "Action<int> a = Take; Action<string> b = Take;", "unaffected", "unknown")]
+    [Arguments("other delegate type", "Action<int> a = Take;", "Action<string> a = Take;", "unaffected", "unknown")]
+    [Arguments("removed", "Action a = One.Run; Action b = Two.Run;", "Action a = One.Run;", "unaffected", "unknown")]
+    [Arguments("unchanged", "Action a = One.Run;", "Action a = One.Run; Other();", "unaffected", "unaffected")]
+    [Arguments("unchanged name of a value", "Library.Use(One.Value);", "Library.Use(One.Value); Other();", "unaffected", "unaffected")]
+    public async Task Listing_Members_Sees_The_Method_Groups_That_The_Compiler_Keeps(string scenario, string before, string body, string types, string members)
+    {
+        const string code = "class Marker { } class Tests { [Test] public void Check() => Library.Use(typeof(Marker).Assembly.GetTypes().Length); [Test] public void Members() => " +
+            "Library.Use(typeof(Marker).Assembly.GetTypes().Sum(type => type.GetFields().Length)); }";
+        var source = Edit(code, body: body, before: before);
+        await Assert.That(Outcome(source)).StartsWith(types).Because(scenario);
+        await Assert.That(Outcome(source, method: "Members")).StartsWith(members).Because(scenario);
+
+        // The type for a method group that uses a type parameter belongs to the method.
+        source = Edit(code, body: body, before: before, app: App.Replace("Changed()", "Changed<T>()"));
+        await Assert.That(Outcome(source)).StartsWith(members).Because(scenario + " in a generic method");
     }
 
     [Test]

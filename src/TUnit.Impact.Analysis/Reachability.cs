@@ -3072,10 +3072,13 @@ internal sealed class Reachability
             var whole = expression.Parent is MemberAccessExpressionSyntax qualified && qualified.Name == expression || expression.Parent is MemberBindingExpressionSyntax
                 ? expression.Parent
                 : expression;
-            if (expression is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or SimpleNameSyntax or ElementAccessExpressionSyntax) ||
+            if (expression is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or SimpleNameSyntax or ElementAccessExpressionSyntax or
+                    BinaryExpressionSyntax or PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or AssignmentExpressionSyntax) ||
                 expression is SimpleNameSyntax && whole.Parent is InvocationExpressionSyntax called && called.Expression == whole ||
                 model.GetSymbolInfo(expression, token).Symbol is not { ContainingType: { } owner } symbol ||
-                symbol is not (IMethodSymbol or IPropertySymbol or IFieldSymbol or IEventSymbol))
+                symbol is not (IMethodSymbol or IPropertySymbol or IFieldSymbol or IEventSymbol) ||
+                // The left side of an assignment is an expression of its own, and so are its operands. Only an operator runs code here.
+                expression is (BinaryExpressionSyntax or PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or AssignmentExpressionSyntax) && !RunsOperator(expression))
             {
                 return;
             }
@@ -3099,27 +3102,41 @@ internal sealed class Reachability
             }
 
             var receiver = (expression as InvocationExpressionSyntax)?.Expression is MemberAccessExpressionSyntax access ? access.Expression : null;
-            var arguments = (expression switch
+            var arguments = expression switch
             {
-                InvocationExpressionSyntax invocation => invocation.ArgumentList,
-                BaseObjectCreationExpressionSyntax creation => creation.ArgumentList,
-                ElementAccessExpressionSyntax element => element.ArgumentList,
-                _ => (BaseArgumentListSyntax?)null
-            })?.Arguments.Select(argument => argument.Expression) ?? [];
+                BinaryExpressionSyntax binaryOperator => [binaryOperator.Left, binaryOperator.Right],
+                AssignmentExpressionSyntax assignment => [assignment.Left, assignment.Right],
+                PrefixUnaryExpressionSyntax prefix => [prefix.Operand],
+                PostfixUnaryExpressionSyntax postfix => [postfix.Operand],
+                _ => ArgumentsOf(expression)
+            };
             // typeof names its type, and that follows every member already.
             member.UsesFound |= IsReflection(owner) && !IsNamed(owner, "System.Attribute") || arguments.Append(receiver).Any(value =>
                     value is not (null or TypeOfExpressionSyntax) && CarriesFound(model.GetTypeInfo(value, token).Type ?? model.GetTypeInfo(value, token).ConvertedType)) ||
                 expression is SimpleNameSyntax && (symbol is IMethodSymbol { Parameters: var parameters }
                     ? parameters.Any(parameter => CarriesFound(parameter.Type))
                     : CarriesFound(symbol switch { IPropertySymbol property => property.Type, IFieldSymbol field => field.Type, _ => null }));
+
+            static IEnumerable<ExpressionSyntax> ArgumentsOf(ExpressionSyntax call) => (call switch
+            {
+                InvocationExpressionSyntax invocation => invocation.ArgumentList,
+                BaseObjectCreationExpressionSyntax creation => creation.ArgumentList,
+                ElementAccessExpressionSyntax element => element.ArgumentList,
+                _ => (BaseArgumentListSyntax?)null
+            })?.Arguments.Select(argument => argument.Expression) ?? [];
         }
+
+        // Whether an operator is a method outside .NET, which can do anything with its operands. Those of .NET, as of Type, only compare them.
+        private bool RunsOperator(ExpressionSyntax expression) =>
+            model.GetSymbolInfo(expression, token).Symbol is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator } method && !InFramework(method);
 
         // Whether a value that loses its type goes to code that only compares it or writes its name.
         private bool IsRead(ExpressionSyntax expression) => expression.Parent switch
         {
             ArgumentSyntax { Parent.Parent: ExpressionSyntax call } => model.GetSymbolInfo(call, token).Symbol is { ContainingType: { } owner } callee && !InSource(callee) &&
                 OnlyReads(callee, owner) && (owner.SpecialType is SpecialType.System_String or SpecialType.System_Object || IsNamed(owner, "System.Type")),
-            BinaryExpressionSyntax binary => binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression) || binary.IsKind(SyntaxKind.AddExpression),
+            BinaryExpressionSyntax binary => (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression) ||
+                binary.IsKind(SyntaxKind.AddExpression)) && !RunsOperator(binary),
             InterpolationSyntax { Parent: InterpolatedStringExpressionSyntax text } => model.GetTypeInfo(text, token).ConvertedType?.SpecialType == SpecialType.System_String,
             _ => false
         };
@@ -3716,7 +3733,7 @@ internal sealed class Reachability
                         model.GetDeclaredSymbol(designation, token) is ILocalSymbol bound && !CarriesMember(bound.Type)),
                 ExpressionStatementSyntax => false,
                 BinaryExpressionSyntax binary => !binary.IsKind(SyntaxKind.EqualsExpression) && !binary.IsKind(SyntaxKind.NotEqualsExpression) &&
-                    !binary.IsKind(SyntaxKind.IsExpression) && !binary.IsKind(SyntaxKind.AsExpression),
+                    !binary.IsKind(SyntaxKind.IsExpression) && !binary.IsKind(SyntaxKind.AsExpression) || RunsOperator(binary),
                 PrefixUnaryExpressionSyntax or CastExpressionSyntax => false,
                 // Each element goes into the loop variable, which hides it if its type does, as object does.
                 ForEachStatementSyntax loop => model.GetDeclaredSymbol(loop, token) is not ILocalSymbol element || !CarriesMember(element.Type),
