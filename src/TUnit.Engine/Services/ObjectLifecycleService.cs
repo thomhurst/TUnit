@@ -254,12 +254,19 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
         try
         {
+            ObjectGraph? graph = null;
             if (ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
             {
-                await InitializeNestedObjectsForExecutionAsync(obj, test, cancellationToken);
+                graph = await InitializeNestedObjectsForExecutionAsync(obj, test, cancellationToken);
             }
 
             var initialization = ObjectInitializer.InitializeAsync(obj, cancellationToken, test);
+            if (!initialization.IsCompleted && graph is { } nested && obj is not (IDisposable or IAsyncDisposable))
+            {
+                // Cleanup does not wait for the root, so the objects it uses wait for it.
+                HoldGraph(nested, [obj]);
+            }
+
             await (initialization.IsCompleted ? initialization : AwaitInitializationAsync(initialization.AsTask(), test));
         }
         catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested && exception is not RunCanceledException)
@@ -410,6 +417,48 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             if (ObjectInitializer.GetPendingCancellableInitializations(nested) is { } pending)
             {
                 SharedFixtureRegistry.AddNestedInitializations(parent, pending);
+            }
+        }
+
+        // Cleanup does not wait for an object that is not disposed, so the objects that a running one uses wait for it.
+        foreach (var obj in started)
+        {
+            if (obj is IDisposable or IAsyncDisposable
+                || !containers.ContainsKey(obj)
+                || ObjectInitializer.GetPendingCancellableInitializations([obj]) is not { } running)
+            {
+                continue;
+            }
+
+            HoldDescendants(obj, containers, running);
+        }
+    }
+
+    private static void HoldDescendants(object root, Dictionary<object, HashSet<object>> containers, List<Task> running)
+    {
+        var seen = new HashSet<object>(ReferenceEqualityComparer<object>.Instance) { root };
+        var queue = new Queue<object>();
+        queue.Enqueue(root);
+        while (queue.Count > 0)
+        {
+            if (!containers.TryGetValue(queue.Dequeue(), out var children))
+            {
+                continue;
+            }
+
+            foreach (var child in children)
+            {
+                if (!seen.Add(child))
+                {
+                    continue;
+                }
+
+                if (child is IDisposable or IAsyncDisposable)
+                {
+                    SharedFixtureRegistry.AddNestedInitializations(child, running);
+                }
+
+                queue.Enqueue(child);
             }
         }
     }
@@ -646,7 +695,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     /// <summary>
     /// Initializes nested objects during execution phase - all IAsyncInitializer objects.
     /// </summary>
-    private async Task InitializeNestedObjectsForExecutionAsync(object rootObject, AbstractExecutableTest? test, CancellationToken cancellationToken)
+    private async Task<ObjectGraph> InitializeNestedObjectsForExecutionAsync(object rootObject, AbstractExecutableTest? test, CancellationToken cancellationToken)
     {
         // Keep changes to ambient state made by getters local to nested initialization.
         var graph = _objectGraphDiscoveryService.DiscoverNestedObjectGraph(rootObject, CancellationToken.None);
@@ -671,6 +720,8 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
                 await AwaitInitializationAsync(Task.WhenAll(tasks), test);
             }
         }
+
+        return graph;
     }
 
     #endregion

@@ -262,6 +262,34 @@ public class SlowSharedFixtureTests
         await Assert.That(parent.IsDisposed).IsTrue();
     }
 
+    // Cleanup does not wait for a fixture that is not disposed. A dependency that it still uses waits for it instead.
+    [Test]
+    [Arguments("constructor argument")]
+    [Arguments("method argument")]
+    public async Task CancellingTheRun_KeepsTheDependencyOfAnUndisposableFixture_UntilItHasStopped(string usedAs)
+    {
+        await using var engine = new EngineSlice();
+        var fixture = new UndisposableUser();
+        fixture.Dependency.Gate.SetResult();
+        var test = engine.CreateTest(fixture);
+
+        var consumer = usedAs == "constructor argument"
+            ? engine.Lifecycle.InitializeObjectForExecutionAsync(fixture, test.Context)
+            : engine.InitializeAsync(test);
+        await fixture.Started.WaitAsync(HangTimeout);
+
+        engine.Run.Cancel();
+        await Assert.That(await CatchAsync(consumer)).IsAssignableTo<OperationCanceledException>();
+
+        var cleanup = engine.CleanupAsync(test);
+        await Assert.That(cleanup.IsCompleted).IsFalse();
+        await Assert.That(fixture.Dependency.IsDisposed).IsFalse();
+
+        fixture.Unwind.SetResult();
+        await cleanup.WaitAsync(HangTimeout);
+        await Assert.That(fixture.Dependency.IsDisposed).IsTrue();
+    }
+
     [Test]
     public async Task CancellingTheRun_DoesNotKeepAFixture_UntilAnUnrelatedOneHasStopped()
     {
@@ -893,6 +921,11 @@ public class SlowSharedFixtureTests
         public bool IsDisposed { get; private set; }
 
         public void Dispose() => IsDisposed = true;
+    }
+
+    private sealed class UndisposableUser : UndisposableFixture
+    {
+        public GatedFixture<UndisposableUser> Dependency { get; } = new();
     }
 
     private sealed class PlainParent : IDisposable

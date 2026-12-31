@@ -754,7 +754,8 @@ internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
         TraverseInitializerProperties(obj, TryAdd, Recurse, currentDepth, cancellationToken, retainPartialGraphOnError);
     }
 
-    // Records the edge only when the child is or holds a cancellable initializer, so a graph without one allocates nothing.
+    // Records the edge only when the child is or holds a cancellable initializer, or the parent is one that can still use
+    // the child while it stops, so a graph without one allocates nothing.
     private static void RecordCancellableInitializerContainer(TestContext? testContext, object parent, object child)
     {
         if (testContext is null || ReferenceEquals(parent, child))
@@ -763,7 +764,7 @@ internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
         }
 
         var containers = testContext.CancellableInitializerContainers;
-        if (child is not ICancellableAsyncInitializer && containers?.ContainsKey(child) != true)
+        if (child is not ICancellableAsyncInitializer && parent is not ICancellableAsyncInitializer && containers?.ContainsKey(child) != true)
         {
             return;
         }
