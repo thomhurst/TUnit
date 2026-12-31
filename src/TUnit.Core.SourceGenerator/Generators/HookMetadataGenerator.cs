@@ -306,8 +306,8 @@ public class HookMetadataGenerator : IIncrementalGenerator
             }
         }
 
-        // Check for open generic type
-        var isOpenGeneric = typeSymbol.IsGenericType && typeSymbol.TypeArguments.Any(t => t.TypeKind == TypeKind.TypeParameter);
+        // Check for open generic type, including a type nested in one
+        var isOpenGeneric = CodeGenerationHelpers.ContainsTypeParameter(typeSymbol);
 
         // Pre-generate method info expression
         var methodInfoExpression = GenerateMethodInfoExpression(typeSymbol, methodSymbol);
