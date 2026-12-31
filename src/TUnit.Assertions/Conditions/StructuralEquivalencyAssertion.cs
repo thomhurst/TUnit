@@ -80,9 +80,11 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// </summary>
     /// <remarks>
     /// The declared type is the property or field type for a member, the collection's declared
-    /// element type for an item, and the asserted type at the root. A nullable value type and its
-    /// underlying type name the same comparer, so <c>Using&lt;DateTime?&gt;</c> and
-    /// <c>Using&lt;DateTime&gt;</c> are interchangeable. A leaf whose two sides are not both of
+    /// element type for an item, and the asserted type at the root. Where that is
+    /// <see cref="object"/>, or a collection declares no element type, the runtime type stands in
+    /// when both sides share it. A type excluded with <c>IgnoringType</c> is never handed to its
+    /// comparer. A nullable value type and its underlying type name the same comparer, so
+    /// <c>Using&lt;DateTime?&gt;</c> and <c>Using&lt;DateTime&gt;</c> are interchangeable. A leaf whose two sides are not both of
     /// <typeparamref name="T"/> — the expected value at the root, or a member typed differently on
     /// each side — is compared as it would be with no comparer registered. The same instance on
     /// both sides is equivalent to itself without consulting the comparer, as an equality comparer
@@ -108,9 +110,11 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// </summary>
     /// <remarks>
     /// The declared type is the property or field type for a member, the collection's declared
-    /// element type for an item, and the asserted type at the root. A nullable value type and its
-    /// underlying type name the same comparer, so <c>Using&lt;DateTime?&gt;</c> and
-    /// <c>Using&lt;DateTime&gt;</c> are interchangeable. A leaf whose two sides are not both of
+    /// element type for an item, and the asserted type at the root. Where that is
+    /// <see cref="object"/>, or a collection declares no element type, the runtime type stands in
+    /// when both sides share it. A type excluded with <c>IgnoringType</c> is never handed to its
+    /// comparer. A nullable value type and its underlying type name the same comparer, so
+    /// <c>Using&lt;DateTime?&gt;</c> and <c>Using&lt;DateTime&gt;</c> are interchangeable. A leaf whose two sides are not both of
     /// <typeparamref name="T"/> — the expected value at the root, or a member typed differently on
     /// each side — is compared as it would be with no comparer registered. The same instance on
     /// both sides is equivalent to itself without consulting the comparer, as an equality comparer
@@ -136,7 +140,9 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// </summary>
     /// <remarks>
     /// It reaches a <see cref="DateTime"/> and a <c>DateTime?</c> alike, and the items of a
-    /// collection whose declared element type is either of those. A leaf whose two sides are not
+    /// collection whose declared element type is either of those. A <see cref="DateTime"/> held
+    /// where the declared type is <see cref="object"/>, or in a collection that declares no
+    /// element type, is reached through its runtime type. A leaf whose two sides are not
     /// both <see cref="DateTime"/> is compared as it would be with no tolerance given.
     /// </remarks>
     public StructuralEquivalencyAssertion<TValue> WithTolerance(TimeSpan tolerance)
@@ -181,14 +187,17 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// member's declared type alone tells a reader which comparer runs. A nullable value type
     /// resolves to the comparer of its underlying type, as <see cref="ShouldIgnoreType"/> does.
     /// </summary>
-    /// <param name="declaredType">The static type the two values were read through.</param>
+    /// <param name="declaredType">
+    /// The static type the two values were read through, or the runtime type that stands in for it
+    /// (see <see cref="GetComparerLookupType"/>).
+    /// </param>
     /// <param name="comparer">The comparer registered for that type, when there is one.</param>
     /// <param name="comparerType">
     /// The type the comparer was registered for, which is also the type its delegate casts its
     /// arguments to. The caller checks both values against it before invoking the comparer.
     /// </param>
     private bool TryGetComparer(
-        Type? declaredType,
+        [NotNullWhen(true)] Type? declaredType,
         [NotNullWhen(true)] out Func<object?, object?, bool>? comparer,
         [NotNullWhen(true)] out Type? comparerType)
     {
@@ -207,6 +216,24 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
 
         comparerType = null;
         return false;
+    }
+
+    /// <summary>
+    /// Picks the type a comparer is looked up by. That is the declared type, except where the
+    /// declared type says nothing about the value: <see cref="object"/>, or no declared type at all,
+    /// as for the items of a non-generic enumerable. There the runtime type stands in, when both
+    /// sides share it, so a comparer still reaches a <see cref="DateTime"/> held in an
+    /// <c>object</c> member or in a <c>Dictionary&lt;string, object&gt;</c>.
+    /// </summary>
+    private static Type? GetComparerLookupType(Type? declaredType, object actual, object expected)
+    {
+        if (declaredType != null && declaredType != typeof(object))
+        {
+            return declaredType;
+        }
+
+        var runtimeType = actual.GetType();
+        return runtimeType == expected.GetType() ? runtimeType : null;
     }
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<TValue> metadata)
@@ -283,7 +310,13 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
         // A value that is not of the comparer's type is not that comparer's to judge, so the walk
         // falls through to the ordinary comparison and reports a mismatch, rather than throwing an
         // InvalidCastException out of the adapter's unboxing cast.
-        if (TryGetComparer(declaredType, out var registeredComparer, out var comparerType)
+        //
+        // A type excluded with IgnoringType keeps its comparer from running too, so ignoring wins
+        // wherever the value sits. A member of that type never gets here; an item or the root does,
+        // and is compared as it would be with no comparer registered.
+        var comparerLookupType = _comparers == null ? null : GetComparerLookupType(declaredType, actual, expected);
+        if (TryGetComparer(comparerLookupType, out var registeredComparer, out var comparerType)
+            && !ShouldIgnoreType(comparerLookupType)
             && comparerType.IsInstanceOfType(actual)
             && comparerType.IsInstanceOfType(expected))
         {
@@ -346,7 +379,9 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
             // instance, so that items follow the same rule as members: a member declared
             // IEnumerable<Animal> holding a List<Dog> gives its items the declared type Animal
             // whatever the list is made of. Taking the runtime type instead would make the
-            // comparer that runs depend on what the code under test happened to allocate.
+            // comparer that runs depend on what the code under test happened to allocate. Only
+            // where there is no declared element type, or it is object, does each item fall back
+            // to its own runtime type, in GetComparerLookupType.
             var elementType = _comparers == null || declaredType == null
                 ? null
                 : ReflectionHelper.GetEnumerableElementType(declaredType);

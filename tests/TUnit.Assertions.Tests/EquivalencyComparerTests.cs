@@ -1,3 +1,6 @@
+using System.Collections;
+using System.Collections.Immutable;
+
 namespace TUnit.Assertions.Tests;
 
 /// <summary>
@@ -675,6 +678,214 @@ public class EquivalencyComparerTests
         await TUnitAssert.That(exception!.Message).Contains("Second.Note");
     }
 
+    // ---------------------------------------------------------------------------------------
+    // IgnoringType wins over a comparer for items and the root too. A member of an ignored type
+    // is skipped; an item or the root is compared as it would be with no comparer registered.
+    // ---------------------------------------------------------------------------------------
+
+    [Test]
+    public async Task IgnoringType_Wins_Over_A_Registered_Comparer_For_Collection_Items()
+    {
+        var comparer = new RecordingComparer<DateTime>((_, _) => false);
+        var actual = new Timeline { Times = [Noon, Noon.AddHours(1)] };
+        var expected = new Timeline { Times = [Noon, Noon.AddHours(1)] };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringType<DateTime>()
+            .Using(comparer);
+
+        await TUnitAssert.That(comparer.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task IgnoringType_Wins_Over_A_Registered_Comparer_At_The_Root()
+    {
+        var comparer = new RecordingComparer<DateTime>((_, _) => false);
+
+        await TUnitAssert.That(Noon)
+            .IsEquivalentTo(Noon)
+            .IgnoringType<DateTime>()
+            .Using(comparer);
+
+        await TUnitAssert.That(comparer.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Collection_Items_Of_An_Ignored_Type_Are_Still_Compared_As_Without_A_Comparer()
+    {
+        // IgnoringType has never skipped collection items, and a comparer it overrides does not
+        // change that: the items fall back to Equals and the difference is reported.
+        var actual = new Timeline { Times = [Noon] };
+        var expected = new Timeline { Times = [Noon.AddMilliseconds(250)] };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringType<DateTime>()
+            .WithTolerance(TimeSpan.FromSeconds(1));
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Times.[0]");
+    }
+
+    [Test]
+    public async Task Without_IgnoringType_The_Comparer_Decides_For_Collection_Items()
+    {
+        var comparer = new RecordingComparer<DateTime>((_, _) => false);
+        var actual = new Timeline { Times = [Noon] };
+        var expected = new Timeline { Times = [Noon] };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using(comparer);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Times.[0]");
+        await TUnitAssert.That(comparer.CallCount).IsEqualTo(1);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Where the declared type is object, or a collection declares no element type, the runtime
+    // type resolves the comparer when both sides share it.
+    // ---------------------------------------------------------------------------------------
+
+    [Test]
+    public async Task WithTolerance_Reaches_The_Items_Of_A_List_Held_In_An_Object_Member()
+    {
+        var actual = new Envelope { Meta = new List<DateTime> { Noon } };
+        var expected = new Envelope { Meta = new List<DateTime> { Noon.AddMilliseconds(250) } };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+    }
+
+    [Test]
+    public async Task WithTolerance_Reaches_A_DateTime_Held_In_An_Object_Member()
+    {
+        var actual = new Envelope { Meta = Noon };
+        var expected = new Envelope { Meta = Noon.AddMilliseconds(250) };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+    }
+
+    [Test]
+    public async Task WithTolerance_Reaches_The_Values_Of_A_Dictionary_Of_Objects()
+    {
+        var actual = new Payload { Fields = new Dictionary<string, object> { ["at"] = Noon, ["by"] = "alice" } };
+        var expected = new Payload { Fields = new Dictionary<string, object> { ["at"] = Noon.AddMilliseconds(250), ["by"] = "alice" } };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+    }
+
+    [Test]
+    public async Task WithTolerance_Reaches_The_Items_Of_A_Non_Generic_Enumerable_Member()
+    {
+        var actual = new Ledger { Entries = new ArrayList { Noon } };
+        var expected = new Ledger { Entries = new ArrayList { Noon.AddMilliseconds(250) } };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+    }
+
+    [Test]
+    public async Task WithTolerance_Still_Fails_An_Object_Typed_Item_Outside_The_Tolerance()
+    {
+        var actual = new Envelope { Meta = new List<object> { "first", Noon } };
+        var expected = new Envelope { Meta = new List<object> { "first", Noon.AddMinutes(5) } };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Meta.[1]");
+    }
+
+    [Test]
+    public async Task An_Object_Typed_Item_Of_Another_Type_On_Each_Side_Falls_Through_To_The_Ordinary_Comparison()
+    {
+        // Mixed runtime types: no comparer is chosen, so nothing is cast to the wrong type and the
+        // mismatch is reported as before.
+        var actual = new Envelope { Meta = new List<object> { Noon } };
+        var expected = new Envelope { Meta = new List<object> { new DateTimeOffset(Noon) } };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromDays(3650));
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Meta.[0]");
+    }
+
+    [Test]
+    public async Task Without_A_Comparer_An_Object_Typed_List_Of_DateTimes_Is_Compared_By_Equals()
+    {
+        var actual = new Envelope { Meta = new List<DateTime> { Noon } };
+        var expected = new Envelope { Meta = new List<DateTime> { Noon.AddMilliseconds(250) } };
+
+        var action = async () => await TUnitAssert.That(actual).IsEquivalentTo(expected);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Meta.[0]");
+    }
+
+    [Test]
+    public async Task Without_A_Comparer_An_Equal_Object_Typed_List_Of_DateTimes_Passes()
+    {
+        var actual = new Envelope { Meta = new List<DateTime> { Noon } };
+        var expected = new Envelope { Meta = new List<DateTime> { Noon } };
+
+        await TUnitAssert.That(actual).IsEquivalentTo(expected);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // A nullable struct collection has the element type of its underlying type.
+    // ---------------------------------------------------------------------------------------
+
+    [Test]
+    public async Task WithTolerance_Reaches_The_Items_Of_A_Nullable_ImmutableArray()
+    {
+        var actual = new Stamps { Values = ImmutableArray.Create(Noon) };
+        var expected = new Stamps { Values = ImmutableArray.Create(Noon.AddMilliseconds(250)) };
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+    }
+
+    [Test]
+    public async Task A_Nullable_ImmutableArray_Outside_The_Tolerance_Still_Fails()
+    {
+        var actual = new Stamps { Values = ImmutableArray.Create(Noon) };
+        var expected = new Stamps { Values = ImmutableArray.Create(Noon.AddMinutes(5)) };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Values.[0]");
+    }
+
+    [Test]
+    public async Task A_Null_Nullable_ImmutableArray_On_One_Side_Still_Fails()
+    {
+        var actual = new Stamps { Values = null };
+        var expected = new Stamps { Values = ImmutableArray.Create(Noon) };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+
+        await TUnitAssert.That(action).Throws<AssertionException>();
+    }
+
     private static Report BuildReport(DateTime at) => new()
     {
         Name = "quarterly",
@@ -889,5 +1100,30 @@ public class EquivalencyComparerTests
     private class Kennel
     {
         public IReadOnlyList<Animal> Occupants { get; init; } = [];
+    }
+
+    private class Timeline
+    {
+        public List<DateTime> Times { get; init; } = [];
+    }
+
+    private class Envelope
+    {
+        public object? Meta { get; init; }
+    }
+
+    private class Payload
+    {
+        public Dictionary<string, object> Fields { get; init; } = new();
+    }
+
+    private class Ledger
+    {
+        public IEnumerable Entries { get; init; } = new ArrayList();
+    }
+
+    private class Stamps
+    {
+        public ImmutableArray<DateTime>? Values { get; init; }
     }
 }

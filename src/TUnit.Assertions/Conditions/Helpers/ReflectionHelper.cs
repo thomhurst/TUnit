@@ -117,6 +117,10 @@ internal static class ReflectionHelper
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.Interfaces)]
         Type type)
     {
+        // A nullable struct collection, such as ImmutableArray<T>?, enumerates as its underlying
+        // type once boxed, so it has that type's element type.
+        type = Nullable.GetUnderlyingType(type) ?? type;
+
         if (type.IsArray)
         {
             return type.GetElementType();
