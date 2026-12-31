@@ -71,6 +71,23 @@ internal sealed class Reachability
         // Embedded resource entries read by this member: "BaseName::Key", "BaseName::*", "*::Key", or "*::*" (#8193).
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public HashSet<string>? Resources { get; set; }
+        // The member that lists the types of an assembly, such as Assembly.GetTypes. An edit that keeps the list only matters where
+        // code can also run or read what it finds.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? ListsTypes { get; set; }
+        // Hands a type, a member or an assembly to code that can create, run or read it, such as Activator.CreateInstance.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool UsesFound { get; set; }
+        // Reads attributes as objects, which runs their constructors.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ReadsAttributes { get; set; }
+        // The member that makes MVC or Razor find controllers, pages and components in the assemblies of the test host.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? FindsMvcTypes { get; set; }
+        // Names of called methods that another type declares than the one the call looks in first: a base type, an extension class or a
+        // using static directive. Such a call can have bound to a method that the edit took away.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public HashSet<string>? Fallbacks { get; set; }
     }
 
     internal sealed class Type
@@ -93,6 +110,10 @@ internal sealed class Reachability
         public Dictionary<string, HashSet<string>> Implements { get; set; } = [];
         // Test methods. TUnit runs each one as a test of its own, so a lookup of the members of the type does not run them.
         public HashSet<string> Tests { get; set; } = [];
+        // Names of interface members that the type itself does not implement: a base type or the interface does. The type can have
+        // implemented one before an edit of its own method.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public HashSet<string>? Defaults { get; set; }
     }
 
     /// <summary>Types that changed in any way, and members that can bind differently. Everything that uses one is affected.</summary>
@@ -120,15 +141,24 @@ internal sealed class Reachability
         internal HashSet<string> Initialized { get; } = new(StringComparer.Ordinal);
         // Touched types whose code can bind its names to other types now, such as after a changed using directive.
         internal HashSet<string> Rebound { get; } = new(StringComparer.Ordinal);
+        // Methods whose declaration changed or is gone, by name, with their types. The types do not count as changed (#8324).
+        internal Dictionary<string, HashSet<string>> Redeclared { get; } = new(StringComparer.Ordinal);
+        // Changed methods whose edit keeps the types that the compiler writes for them, so it cannot change what Assembly.GetTypes
+        // returns. The value says whether there are such types, whose members can differ (#8322).
+        internal Dictionary<string, bool> KeepsTypes { get; } = new(StringComparer.Ordinal);
+        // Whether the edit added or removed a type or a member that the other sets do not record.
+        internal bool AddsOrRemoves { get; set; }
+        // Whether a type can have stopped being one that MVC finds: it is gone, or its header changed or can name another base (#8321).
+        internal bool MayLoseMvcTypes { get; set; }
         // Changed, added or removed embedded .resx entries as "BaseName::Key" (#8193).
         internal HashSet<string> Resources { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>Startup members run in every test host that loads the assembly: global hooks and module initializers.</summary>
     internal sealed record Part(Dictionary<string, Member> Members, Dictionary<string, Type> Types,
-        HashSet<string> Startup, HashSet<string> ModelConfigurations, HashSet<string> ModelConfigurationBases)
+        HashSet<string> Startup, HashSet<string> ModelConfigurations, HashSet<string> ModelConfigurationBases, HashSet<string>? MvcTypes = null)
     {
-        internal Part() : this([], [], [], [], []) { }
+        internal Part() : this([], [], [], [], [], []) { }
 
         internal Member Member(string key)
         {
@@ -161,6 +191,8 @@ internal sealed class Reachability
     private readonly Dictionary<string, HashSet<string>> _startup = new(StringComparer.OrdinalIgnoreCase);
     // The model configurations of every indexed assembly and their base types, also of those without any.
     private readonly Dictionary<string, HashSet<string>> _modelConfigurations = new(StringComparer.OrdinalIgnoreCase);
+    // For each type that MVC or Razor finds in an indexed assembly, the member that stands for what they do with it.
+    private readonly Dictionary<string, HashSet<string>> _mvcTypes = new(StringComparer.OrdinalIgnoreCase);
     private Graph? _graph;
 
     internal void Merge(string assembly, Part part)
@@ -188,6 +220,15 @@ internal sealed class Reachability
             if (source.Resources != null)
             {
                 (member.Resources ??= new(StringComparer.Ordinal)).UnionWith(source.Resources);
+            }
+
+            member.ListsTypes ??= source.ListsTypes;
+            member.UsesFound |= source.UsesFound;
+            member.ReadsAttributes |= source.ReadsAttributes;
+            member.FindsMvcTypes ??= source.FindsMvcTypes;
+            if (source.Fallbacks != null)
+            {
+                (member.Fallbacks ??= new(StringComparer.Ordinal)).UnionWith(source.Fallbacks);
             }
 
             member.Calls.UnionWith(source.Calls);
@@ -233,6 +274,11 @@ internal sealed class Reachability
             type.Uses.UnionWith(source.Uses);
             type.Parents.UnionWith(source.Parents);
             type.Tests.UnionWith(source.Tests);
+            if (source.Defaults != null)
+            {
+                (type.Defaults ??= new(StringComparer.Ordinal)).UnionWith(source.Defaults);
+            }
+
             foreach (var (slot, members) in source.Implements)
             {
                 if (!type.Implements.TryGetValue(slot, out var all))
@@ -258,6 +304,12 @@ internal sealed class Reachability
         }
 
         startup.UnionWith(part.Startup);
+        if (!_mvcTypes.TryGetValue(assembly, out var mvcTypes))
+        {
+            _mvcTypes.Add(assembly, mvcTypes = []);
+        }
+
+        mvcTypes.UnionWith(part.MvcTypes ?? []);
     }
 
     /// <summary>
@@ -348,7 +400,9 @@ internal sealed class Reachability
     internal (string? Hit, string? Unknown) Follow(string type, string method, IReadOnlyCollection<string> assemblies, IReadOnlySet<string> changed,
         Touched? touched = null, IReadOnlyCollection<string>? hosts = null) =>
         (_graph ??= new Graph(_all, _modelConfigurations)).Follow(type, method, assemblies.SelectMany(a => _startup.GetValueOrDefault(a) ?? [])
-            .Concat((hosts ?? []).Select(EntryPointKey)), changed, touched ?? Nothing);
+            .Concat((hosts ?? []).Select(EntryPointKey)), changed, touched ?? Nothing,
+            // An assembly without an index can have any of them.
+            assemblies.All(_mvcTypes.ContainsKey) ? assemblies.SelectMany(a => _mvcTypes[a]) : null);
 
     /// <summary>The key of a test host's own top-level statements, apart from the <c>Program::&lt;Main&gt;$</c> of other projects.</summary>
     internal static string EntryPointKey(string? assembly) => "<entry " + assembly + ">::<Main>$";
@@ -369,7 +423,7 @@ internal sealed class Reachability
     {
         private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers,
             bool FindsFields, bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers, bool OnlyRegisters, string[] Eager, int[] Asks, bool Positional,
-            string[] Resources);
+            string[] Resources, string? ListsTypes, bool UsesFound, bool ReadsAttributes, string? FindsMvcTypes, string[] Fallbacks);
         private sealed record TypeNode(int[] Bases, int[] Members, int[] Tests, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
@@ -389,6 +443,8 @@ internal sealed class Reachability
         // The types of libraries that a registration counts for, which code that asks for AnyLibraryType can ask for.
         private readonly int[] _libraryTypes;
         private readonly int _anyLibraryType;
+        // The attributes of all indexed code, which code that searches an assembly can create.
+        private readonly int[] _attributeTypes;
         // Registrations for types that nothing used yet in this run.
         private readonly Dictionary<int, List<int[]>> _waiting = [];
         // Dropped registrations/branches for types that nothing used yet in this run, mapped to the initializer/dispatcher key.
@@ -406,7 +462,7 @@ internal sealed class Reachability
         private string? _typeHit;
         // Judged once for all tests.
         private Touched? _touched;
-        private (int Types, int Members, int MembersChanged, int InterfaceMembersAdded, int Resources) _touchedCount;
+        private (int Types, int Members, int MembersChanged, int InterfaceMembersAdded, int Resources, int Redeclared) _touchedCount;
         private bool[] _touchedTypes = [];
         private bool[] _membersChanged = [];
         private bool[] _resourceMatched = [];
@@ -427,7 +483,8 @@ internal sealed class Reachability
                     Types(member.Names.Concat(ModelConfigurations(member))),
                     Types(member.Uses), member.Unknown, member.FindsMembers, member.FindsFields, member.InvokesMembers, Types(member.Attributes),
                     member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray(), member.OnlyRegisters && !member.Ordinary,
-                    member.Eager?.ToArray() ?? [], Types(member.Asks ?? []), member.Positional, member.Resources?.ToArray() ?? []);
+                    member.Eager?.ToArray() ?? [], Types(member.Asks ?? []), member.Positional, member.Resources?.ToArray() ?? [],
+                    member.ListsTypes, member.UsesFound, member.ReadsAttributes, member.FindsMvcTypes, member.Fallbacks?.ToArray() ?? []);
                 Set(nodes, Id(_members, key), node);
             }
 
@@ -452,6 +509,7 @@ internal sealed class Reachability
                 }
             }
 
+            _attributeTypes = source.Members.Values.SelectMany(member => member.Attributes).Distinct(StringComparer.Ordinal).Select(key => _types[key]).ToArray();
             _anyLibraryType = Id(_types, AnyLibraryType);
             _libraryTypes = source.Members.Values.SelectMany(member => member.Registers.Keys).Where(key => !source.Types.ContainsKey(key))
                 .Distinct(StringComparer.Ordinal).Select(key => _types[key]).ToArray();
@@ -499,7 +557,8 @@ internal sealed class Reachability
         // A change to a type also changes the types whose declarations use it, such as derived types.
         private void Touch(Touched touched)
         {
-            var counts = (touched.Types.Count, touched.Members.Count, touched.MembersChanged.Count, touched.InterfaceMembersAdded.Count, touched.Resources.Count);
+            var counts = (touched.Types.Count, touched.Members.Count, touched.MembersChanged.Count, touched.InterfaceMembersAdded.Count, touched.Resources.Count,
+                touched.Redeclared.Values.Sum(types => types.Count));
             if (_touched == touched && _touchedCount == counts)
             {
                 return;
@@ -636,6 +695,30 @@ internal sealed class Reachability
                 }
             }
 
+            // An interface call can have run the method before its declaration changed, and runs a default now. No call shows that.
+            foreach (var (method, types) in touched.Redeclared)
+            {
+                var redeclared = new Stack<string>(types);
+                var redeclaredSeen = new HashSet<string>(StringComparer.Ordinal);
+                while (redeclared.TryPop(out var key))
+                {
+                    if (!redeclaredSeen.Add(key))
+                    {
+                        continue;
+                    }
+
+                    if (_source.Types.GetValueOrDefault(key)?.Defaults?.Contains(method) == true)
+                    {
+                        pending.Push(key);
+                    }
+
+                    foreach (var child in derived.GetValueOrDefault(key) ?? [])
+                    {
+                        redeclared.Push(child);
+                    }
+                }
+            }
+
             var seen = new HashSet<string>(StringComparer.Ordinal);
             while (pending.TryPop(out var key))
             {
@@ -670,7 +753,8 @@ internal sealed class Reachability
 
         private string TypeName(int id) => _types.First(pair => pair.Value == id).Key;
 
-        internal (string? Hit, string? Unknown) Follow(string testType, string method, IEnumerable<string> startup, IReadOnlySet<string> changed, Touched touched)
+        internal (string? Hit, string? Unknown) Follow(string testType, string method, IEnumerable<string> startup, IReadOnlySet<string> changed, Touched touched,
+            IEnumerable<string>? mvcTypes)
         {
             Touch(touched);
             _run++;
@@ -743,6 +827,11 @@ internal sealed class Reachability
             }
 
             string? unknown = null;
+            string? listsTypes = null;
+            var usesFound = false;
+            var readsAttributes = false;
+            var foundAttributes = false;
+            var foundMvcTypes = false;
             while (_typeHit == null && _pending.TryPop(out var current))
             {
                 if (_nodes[current] is not { } node)
@@ -757,6 +846,12 @@ internal sealed class Reachability
 
                 // Creating such a factory may have run code before the edit, as the initializer runs: that code ran for every test.
                 if (node.Eager.Length > 0 && node.Eager.Any(touched.Initialized.Contains))
+                {
+                    return (node.Key, null);
+                }
+
+                // The call can have run a method whose declaration the edit changed, and binds to another type now.
+                if (node.Fallbacks.Length > 0 && node.Fallbacks.Any(touched.Redeclared.ContainsKey))
                 {
                     return (node.Key, null);
                 }
@@ -841,6 +936,36 @@ internal sealed class Reachability
                     unknown ??= $"{node.Key}, which uses {node.Unknown}";
                 }
 
+                if (node.FindsMvcTypes != null && !foundMvcTypes)
+                {
+                    foundMvcTypes = true;
+                    if (mvcTypes == null || touched.MayLoseMvcTypes)
+                    {
+                        unknown ??= $"{node.Key}, which uses {node.FindsMvcTypes}";
+                    }
+
+                    foreach (var key in mvcTypes ?? [])
+                    {
+                        Push(_members[key]);
+                    }
+                }
+
+                if (node.ListsTypes != null)
+                {
+                    listsTypes ??= $"{node.Key}, which uses {node.ListsTypes}";
+                }
+
+                usesFound |= node.UsesFound;
+                readsAttributes |= node.ReadsAttributes;
+                if (listsTypes != null && readsAttributes && !foundAttributes)
+                {
+                    foundAttributes = true;
+                    foreach (var attribute in _attributeTypes)
+                    {
+                        Name(attribute);
+                    }
+                }
+
                 var finds = _findsMembers || node.FindsMembers;
                 var invokes = _invokesMembers || node.InvokesMembers;
                 if (finds && (finds != _findsMembers || invokes != _invokesMembers))
@@ -913,8 +1038,19 @@ internal sealed class Reachability
                 }
             }
 
+            if (listsTypes != null && (usesFound || !KeepsTypes(changed, touched, _findsMembers || _findsFields)))
+            {
+                unknown ??= listsTypes;
+            }
+
             return _typeHit != null ? (_typeHit, null) : (null, unknown);
         }
+
+        /// <summary>Whether every change is an edit of a method body that leaves the types of the assembly as they are.</summary>
+        /// <param name="readsMembers">Whether code looks up members, also of the types that the compiler writes for a lambda or an iterator.</param>
+        private static bool KeepsTypes(IReadOnlySet<string> changed, Touched touched, bool readsMembers) =>
+            !touched.AddsOrRemoves && !touched.MayHaveDropped && touched.Types.Count == 0 && touched.Members.Count == 0 && touched.MembersChanged.Count == 0 &&
+            touched.InterfaceMembersAdded.Count == 0 && changed.All(key => touched.KeepsTypes.TryGetValue(key, out var writesTypes) && !(writesTypes && readsMembers));
 
         private void Push(int member)
         {
@@ -1506,6 +1642,16 @@ internal sealed class Reachability
                 part.ModelConfigurationBases.UnionWith(type.AllInterfaces.Where(ConfiguresEntity).Select(TypeKey));
             }
 
+            if (ExtendsMvc(type))
+            {
+                initializers.Unknown ??= "its own rules for the types that MVC finds";
+            }
+
+            if (IsMvcType(type))
+            {
+                AddMvcType(type, key);
+            }
+
             static bool ConfiguresEntity(INamedTypeSymbol type) =>
                 type.AllInterfaces.Any(contract => IsNamed(contract, "Microsoft.EntityFrameworkCore.IEntityTypeConfiguration"));
 
@@ -1551,6 +1697,16 @@ internal sealed class Reachability
                     AddNames(node.ValueTypes, [property.Type]);
                 }
 
+                if (member is IMethodSymbol { MethodKind: MethodKind.Conversion })
+                {
+                    if (!node.Implements.TryGetValue(Conversions, out var conversions))
+                    {
+                        node.Implements.Add(Conversions, conversions = []);
+                    }
+
+                    conversions.Add(Key(member));
+                }
+
                 if (member is IMethodSymbol { MethodKind: MethodKind.Destructor } || ImplicitMembers.Contains(SourceImpact.MemberName(member.Name)))
                 {
                     node.Callbacks.Add(Key(member));
@@ -1570,9 +1726,16 @@ internal sealed class Reachability
 
             foreach (var slot in type.AllInterfaces.SelectMany(contract => contract.GetMembers()))
             {
-                if (type.FindImplementationForInterfaceMember(slot) is { } implementation && InSource(implementation))
+                var implementation = type.FindImplementationForInterfaceMember(slot);
+                if (implementation != null && InSource(implementation))
                 {
                     AddImplementation(node, slot, implementation);
+                }
+
+                if (type.TypeKind != TypeKind.Interface && slot is IMethodSymbol &&
+                    !SymbolEqualityComparer.Default.Equals(implementation?.ContainingType, type))
+                {
+                    (node.Defaults ??= new(StringComparer.Ordinal)).Add(slot.Name);
                 }
             }
 
@@ -1600,6 +1763,43 @@ internal sealed class Reachability
                 members.Add(Key(member));
             }
         }
+
+        // MVC creates these and runs their actions, whose parameters it creates from the request and whose results it writes.
+        private void AddMvcType(INamedTypeSymbol type, string key)
+        {
+            var found = key + "::.mvc";
+            (part.MvcTypes ?? throw new InvalidOperationException("A part of the index lists its MVC types.")).Add(found);
+            var names = part.Member(found).Names;
+            AddNames(names, [type]);
+            foreach (var method in Bases(type).SelectMany(current => current.GetMembers()).OfType<IMethodSymbol>())
+            {
+                AddNames(names, method.Parameters.Select(parameter => parameter.Type).Append(method.ReturnType));
+            }
+        }
+
+        // As MVC and Razor decide it: a public class that can be created, by its name, attribute or base type.
+        private static bool IsMvcType(INamedTypeSymbol type)
+        {
+            if (type is not { TypeKind: TypeKind.Class, IsAbstract: false, IsStatic: false })
+            {
+                return false;
+            }
+
+            return type.Name.EndsWith("Controller", StringComparison.OrdinalIgnoreCase) || type.Name.EndsWith("ViewComponent", StringComparison.OrdinalIgnoreCase) ||
+                Bases(type).Any(current => IsNamed(current, "Microsoft.AspNetCore.Mvc.ControllerBase") || IsNamed(current, "Microsoft.AspNetCore.Mvc.RazorPages.PageModel") ||
+                    IsNamed(current, "Microsoft.AspNetCore.Mvc.Razor.RazorPageBase") || current.GetAttributes().Any(attribute => attribute.AttributeClass is { } applied &&
+                        Bases(applied).Any(candidate => IsNamed(candidate, "Microsoft.AspNetCore.Mvc.ControllerAttribute") ||
+                            IsNamed(candidate, "Microsoft.AspNetCore.Mvc.ViewComponentAttribute") ||
+                            IsNamed(candidate, "Microsoft.AspNetCore.Mvc.RazorPages.Infrastructure.PageModelAttribute")))) ||
+                type.AllInterfaces.Any(contract => IsNamed(contract, "Microsoft.AspNetCore.Components.IComponent") ||
+                    IsNamed(contract, "Microsoft.AspNetCore.Razor.TagHelpers.ITagHelper") || IsNamed(contract, "Microsoft.AspNetCore.Razor.TagHelpers.ITagHelperComponent"));
+        }
+
+        // Code of its own can make MVC find any type.
+        private static bool ExtendsMvc(INamedTypeSymbol type) =>
+            type.AllInterfaces.Any(contract => IsNamed(contract, "Microsoft.AspNetCore.Mvc.ApplicationParts.IApplicationFeatureProvider")) ||
+            Bases(type).Any(current => IsNamed(current, "Microsoft.AspNetCore.Mvc.ApplicationParts.ApplicationPart") ||
+                IsNamed(current, "Microsoft.AspNetCore.Mvc.ApplicationParts.ApplicationPartFactory"));
 
         private void AddMember(ISymbol symbol, SyntaxNode syntax)
         {
@@ -2363,6 +2563,8 @@ internal sealed class Reachability
                         AddSymbol(member, loopInfo.CurrentConversion.MethodSymbol);
                         AddSymbol(member, loopInfo.ElementConversion.MethodSymbol);
                         AddUses(member.Uses, loopInfo.ElementType);
+                        member.UsesFound |= loop is ForEachStatementSyntax each && CarriesFound(loopInfo.ElementType) &&
+                            !CarriesFound(model.GetDeclaredSymbol(each, token)?.Type);
                         if (loop is ForEachVariableStatementSyntax variables)
                         {
                             AddDeconstruction(member, model.GetDeconstructionInfo(variables));
@@ -2378,6 +2580,9 @@ internal sealed class Reachability
                     case ListPatternSyntax when model.GetOperation(node, token) is IListPatternOperation list:
                         AddSymbol(member, list.LengthSymbol);
                         AddSymbol(member, list.IndexerSymbol);
+                        break;
+                    case DeclarationPatternSyntax or VarPatternSyntax or RecursivePatternSyntax when model.GetOperation(node, token) is IPatternOperation pattern:
+                        member.UsesFound |= CarriesFound(pattern.InputType) && !CarriesFound(pattern.NarrowedType);
                         break;
                     case SlicePatternSyntax when model.GetOperation(node, token) is ISlicePatternOperation slice:
                         AddSymbol(member, slice.SliceSymbol);
@@ -2430,6 +2635,20 @@ internal sealed class Reachability
                 member.InvokesMembers = true;
             }
 
+            AddFoundUse(member, expression, info);
+            // A value whose type is only known at run time leaves with the type it has here, as a plain object does.
+            if (info is { ConvertedType.TypeKind: TypeKind.Dynamic, Type: { TypeKind: not TypeKind.Dynamic } known })
+            {
+                AddNames(member.Names, [known]);
+                AddAsks(member, [Unwrapped(known)]);
+            }
+            else if (expression is CastExpressionSyntax casted && info.Type?.TypeKind == TypeKind.Dynamic &&
+                model.GetTypeInfo(casted.Expression, token).Type is { TypeKind: not TypeKind.Dynamic } bound)
+            {
+                AddNames(member.Names, [bound]);
+                AddAsks(member, [Unwrapped(bound)]);
+            }
+
             if (conversion.IsReference && info.ConvertedType is { } target && info.Type is { } hidden)
             {
                 if (target.SpecialType == SpecialType.System_Object)
@@ -2440,7 +2659,9 @@ internal sealed class Reachability
                 }
 
                 // An interface such as ICustomAttributeProvider hides the assembly as well as object does.
-                if (HoldsAssembly(hidden) && !HoldsAssembly(target) && !InSource(target))
+                if (HoldsAssembly(hidden) && !HoldsAssembly(target) && !InSource(target) &&
+                    // A loop over an array converts it to enumerate it. What counts is the variable.
+                    !(expression.Parent is ForEachStatementSyntax loop && loop.Expression == expression && HoldsAssembly(model.GetDeclaredSymbol(loop, token)!.Type)))
                 {
                     member.Unknown ??= "an assembly passed as " + target.ToDisplayString();
                 }
@@ -2515,7 +2736,13 @@ internal sealed class Reachability
                 var symbol = model.GetSymbolInfo(expression, token);
                 // Reading a constant or an enum member calls nothing.
                 AddUses(member.Uses, symbol.Symbol?.ContainingType);
+                AddFallback(member, expression, symbol.Symbol);
                 if (NamesKnownType(member, expression, symbol.Symbol))
+                {
+                    return;
+                }
+
+                if (symbol.CandidateReason == CandidateReason.LateBound && AddLateBound(member, expression))
                 {
                     return;
                 }
@@ -2596,6 +2823,295 @@ internal sealed class Reachability
                     member.Unknown ??= "dynamic";
                 }
             }
+        }
+
+        // The slot of the conversions that types declare. The binder looks for them on the types of the values at run time.
+        private const string Conversions = "<run time>::conversion";
+
+        /// <summary>
+        /// Follows a call where only arguments are dynamic: the type it looks in and the name are known, so it runs an overload of that
+        /// name (#8323). False when it can run something else, or when its result goes on as a dynamic value.
+        /// </summary>
+        private bool AddLateBound(Member member, ExpressionSyntax expression)
+        {
+            var call = expression as InvocationExpressionSyntax ?? Whole(expression) as InvocationExpressionSyntax ??
+                expression.Ancestors().OfType<InvocationExpressionSyntax>().FirstOrDefault(candidate => candidate.Expression == expression);
+            if (call == null || model.GetOperation(call, token) is not IDynamicInvocationOperation { Operation: IDynamicMemberReferenceOperation reference } ||
+                reference.Instance is { Type: null or { TypeKind: TypeKind.Dynamic } })
+            {
+                return false;
+            }
+
+            // The binder at run time can also pick an overload that the compiler ruled out here.
+            var bound = model.GetSymbolInfo(call, token);
+            var candidates = bound.CandidateSymbols.Append(bound.Symbol).OfType<IMethodSymbol>().ToArray();
+            var receiver = reference.Instance?.Type ?? reference.ContainingType ?? candidates.FirstOrDefault()?.ContainingType;
+            if (candidates.Length == 0 || receiver is not INamedTypeSymbol named)
+            {
+                return false;
+            }
+
+            for (var container = named; container != null; container = reference.Instance == null ? container.ContainingType : null)
+            {
+                candidates = [.. candidates, .. Bases(container).Concat(container.AllInterfaces).SelectMany(type => type.GetMembers(reference.MemberName)).OfType<IMethodSymbol>()];
+            }
+
+            // A generic method learns its type argument from the value, and a library can read any member of the value.
+            if (candidates.Any(candidate => !InSource(candidate) || candidate.IsGenericMethod) || !EndsHere(call, candidates))
+            {
+                return false;
+            }
+
+            foreach (var candidate in candidates.Distinct<IMethodSymbol>(SymbolEqualityComparer.Default))
+            {
+                AddSymbol(member, candidate);
+                foreach (var parameter in candidate.Parameters)
+                {
+                    AddConversions(member, parameter.Type);
+                }
+            }
+
+            member.Dispatches.Add(Conversions);
+            return true;
+
+            // Whether the result is dropped or gets a static type at once. Awaiting a task gives another dynamic result.
+            bool EndsHere(ExpressionSyntax value, IMethodSymbol[] methods)
+            {
+                while (value.Parent is ParenthesizedExpressionSyntax or AwaitExpressionSyntax)
+                {
+                    if (value.Parent is AwaitExpressionSyntax && !methods.All(method =>
+                            IsNamed(method.ReturnType, "System.Threading.Tasks.Task") || IsNamed(method.ReturnType, "System.Threading.Tasks.ValueTask")))
+                    {
+                        return false;
+                    }
+
+                    value = (ExpressionSyntax)value.Parent;
+                }
+
+                if (value.Parent is ExpressionStatementSyntax ||
+                    value.Parent is ArrowExpressionClauseSyntax { Parent: BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax } arrow &&
+                    model.GetDeclaredSymbol(arrow.Parent!, token) is IMethodSymbol owner &&
+                    // The body of an async method that returns a task without a result drops it too.
+                    (owner.ReturnsVoid || owner.IsAsync && owner.ReturnType is INamedTypeSymbol { IsGenericType: false }))
+                {
+                    return true;
+                }
+
+                var target = value.Parent is CastExpressionSyntax cast ? model.GetTypeInfo(cast, token).Type : model.GetTypeInfo(value, token).ConvertedType;
+                if (target is null or { TypeKind: TypeKind.Dynamic } or { SpecialType: SpecialType.System_Object })
+                {
+                    return false;
+                }
+
+                AddConversions(member, target);
+                return true;
+            }
+        }
+
+        // The conversions that the target of a run-time conversion declares.
+        private void AddConversions(Member member, ITypeSymbol target)
+        {
+            foreach (var conversion in (Unwrapped(target) as INamedTypeSymbol is { } named ? Bases(named) : [])
+                         .SelectMany(type => type.GetMembers(WellKnownMemberNames.ImplicitConversionName).Concat(type.GetMembers(WellKnownMemberNames.ExplicitConversionName))))
+            {
+                AddSymbol(member, conversion);
+            }
+        }
+
+        // A call can only bind to a method of another type where the types that it looks in first have none that fits (#8324).
+        private void AddFallback(Member member, ExpressionSyntax expression, ISymbol? symbol)
+        {
+            if (expression is not SimpleNameSyntax name || symbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.ReducedExtension } method)
+            {
+                return;
+            }
+
+            ITypeSymbol? first;
+            if (name.Parent is MemberAccessExpressionSyntax access && access.Name == name)
+            {
+                first = model.GetTypeInfo(access.Expression, token).Type;
+                // The edit declares its methods in this repository, so a type of a library had none.
+                if (first is not (null or ITypeParameterSymbol) && !InSource(first))
+                {
+                    return;
+                }
+            }
+            else
+            {
+                first = name.Parent is MemberBindingExpressionSyntax || name.FirstAncestorOrSelf<TypeDeclarationSyntax>() is not { } declaration
+                    ? null
+                    : model.GetDeclaredSymbol(declaration, token);
+            }
+
+            if (!SymbolEqualityComparer.Default.Equals(first?.OriginalDefinition, (method.ReducedFrom ?? method).ContainingType?.OriginalDefinition))
+            {
+                (member.Fallbacks ??= new(StringComparer.Ordinal)).Add(method.Name);
+            }
+        }
+
+        // What follows tells apart code that only looks at types that a search found from code that can create or run them (#8322).
+        private readonly Dictionary<ITypeSymbol, bool> _carriesFound = new(SymbolEqualityComparer.Default);
+
+        // A type, a member, an assembly, or something that holds one, also through the types of its members.
+        private bool CarriesFound(ITypeSymbol? type)
+        {
+            if (type == null)
+            {
+                return false;
+            }
+
+            if (_carriesFound.TryGetValue(type, out var known))
+            {
+                return known;
+            }
+
+            // Types can refer to each other, so only a finished search tells that none of them holds one.
+            var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default) { type };
+            var pending = new Stack<ITypeSymbol>([type]);
+            while (pending.TryPop(out var current))
+            {
+                if (_carriesFound.TryGetValue(current, out known) ? known : current is INamedTypeSymbol found && (CarriesMember(found) || HoldsAssembly(found) ||
+                        IsNamed(found, "System.Reflection.ParameterInfo") || IsNamed(found, "System.RuntimeTypeHandle") || IsNamed(found, "System.RuntimeFieldHandle")))
+                {
+                    return _carriesFound[type] = true;
+                }
+
+                foreach (var next in Held(current))
+                {
+                    if (seen.Add(next))
+                    {
+                        pending.Push(next);
+                    }
+                }
+            }
+
+            foreach (var none in seen)
+            {
+                _carriesFound[none] = false;
+            }
+
+            return false;
+        }
+
+        // The types of what a value of the type can hold.
+        private IEnumerable<ITypeSymbol> Held(ITypeSymbol type) => type switch
+        {
+            IArrayTypeSymbol array => [array.ElementType],
+            INamedTypeSymbol named => named.TypeArguments
+                .Concat(named.IsTupleType ? named.TupleElements.Select(element => element.Type) : [])
+                .Concat((named.IsAnonymousType || InSource(named)) && named.TypeKind != TypeKind.Enum
+                    ? named.GetMembers().Where(member => !member.IsStatic).SelectMany(member => member switch
+                    {
+                        IPropertySymbol property => [property.Type],
+                        IFieldSymbol field => [field.Type],
+                        // The type can keep a parameter of its primary constructor without a member that shows it.
+                        IMethodSymbol { MethodKind: MethodKind.Constructor } constructor when
+                            constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(token) is TypeDeclarationSyntax) =>
+                            constructor.Parameters.Select(parameter => parameter.Type),
+                        _ => Enumerable.Empty<ITypeSymbol>()
+                    }).Concat(named.BaseType is { } root ? [root] : [])
+                    : []),
+            _ => []
+        };
+
+        private void AddFoundUse(Member member, ExpressionSyntax expression, TypeInfo info)
+        {
+            // A cast or a conversion that hides the type, such as to object, hides what later code does with it.
+            var hides = CarriesFound(info.Type) && info.ConvertedType is { } converted && !CarriesFound(converted) ||
+                (expression is CastExpressionSyntax cast && CarriesFound(model.GetTypeInfo(cast.Expression, token).Type) ||
+                    expression is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression } binary && CarriesFound(model.GetTypeInfo(binary.Left, token).Type)) &&
+                !CarriesFound(info.Type);
+            // A loop over an array converts it to enumerate it. What counts is the variable, which AddCode looks at.
+            if (hides && !IsRead(expression) && !(expression.Parent is CommonForEachStatementSyntax loop && loop.Expression == expression))
+            {
+                member.UsesFound = true;
+            }
+
+            // The name of a called method is part of the call.
+            var whole = expression.Parent is MemberAccessExpressionSyntax qualified && qualified.Name == expression || expression.Parent is MemberBindingExpressionSyntax
+                ? expression.Parent
+                : expression;
+            if (expression is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or SimpleNameSyntax or ElementAccessExpressionSyntax) ||
+                expression is SimpleNameSyntax && whole.Parent is InvocationExpressionSyntax called && called.Expression == whole ||
+                model.GetSymbolInfo(expression, token).Symbol is not { ContainingType: { } owner } symbol ||
+                symbol is not (IMethodSymbol or IPropertySymbol or IFieldSymbol or IEventSymbol))
+            {
+                return;
+            }
+
+            if (IsReflection(owner) && symbol.Name.StartsWith("GetCustomAttribute", StringComparison.Ordinal) && symbol.Name != "GetCustomAttributesData")
+            {
+                member.ReadsAttributes = true;
+                return;
+            }
+
+            // The code of the repository is followed, unless a type parameter hides what it gets.
+            if (InSource(symbol))
+            {
+                member.UsesFound |= symbol is IMethodSymbol generic && generic.TypeArguments.Any(CarriesFound) || AllTypeArguments(owner).Any(CarriesFound);
+                return;
+            }
+
+            if (OnlyReads(symbol, owner))
+            {
+                return;
+            }
+
+            var receiver = (expression as InvocationExpressionSyntax)?.Expression is MemberAccessExpressionSyntax access ? access.Expression : null;
+            var arguments = (expression switch
+            {
+                InvocationExpressionSyntax invocation => invocation.ArgumentList,
+                BaseObjectCreationExpressionSyntax creation => creation.ArgumentList,
+                ElementAccessExpressionSyntax element => element.ArgumentList,
+                _ => (BaseArgumentListSyntax?)null
+            })?.Arguments.Select(argument => argument.Expression) ?? [];
+            // typeof names its type, and that follows every member already.
+            member.UsesFound |= IsReflection(owner) && !IsNamed(owner, "System.Attribute") || arguments.Append(receiver).Any(value =>
+                    value is not (null or TypeOfExpressionSyntax) && CarriesFound(model.GetTypeInfo(value, token).Type ?? model.GetTypeInfo(value, token).ConvertedType)) ||
+                expression is SimpleNameSyntax && (symbol is IMethodSymbol { Parameters: var parameters }
+                    ? parameters.Any(parameter => CarriesFound(parameter.Type))
+                    : CarriesFound(symbol switch { IPropertySymbol property => property.Type, IFieldSymbol field => field.Type, _ => null }));
+        }
+
+        // Whether a value that loses its type goes to code that only compares it or writes its name.
+        private bool IsRead(ExpressionSyntax expression) => expression.Parent switch
+        {
+            ArgumentSyntax { Parent.Parent: ExpressionSyntax call } => model.GetSymbolInfo(call, token).Symbol is { ContainingType: { } owner } callee && !InSource(callee) &&
+                OnlyReads(callee, owner) && (owner.SpecialType is SpecialType.System_String or SpecialType.System_Object || IsNamed(owner, "System.Type")),
+            BinaryExpressionSyntax binary => binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression) || binary.IsKind(SyntaxKind.AddExpression),
+            InterpolationSyntax { Parent: InterpolatedStringExpressionSyntax text } => model.GetTypeInfo(text, token).ConvertedType?.SpecialType == SpecialType.System_String,
+            _ => false
+        };
+
+        private static bool IsReflection(INamedTypeSymbol type) => IsNamed(type, "System.Type") || IsNamed(type, "System.Attribute") ||
+            type.ContainingNamespace?.ToDisplayString() == "System.Reflection";
+
+        // Members outside the repository that only describe, compare or collect what they get, or hand it to code that is followed.
+        // GetReferencedAssemblies is not one: an edited body can be the first to use an assembly, which adds a reference.
+        private static bool OnlyReads(ISymbol symbol, INamedTypeSymbol owner)
+        {
+            var name = symbol.Name;
+            var space = owner.ContainingNamespace?.ToDisplayString() ?? "";
+            return owner.OriginalDefinition.ToDisplayString().Split('<')[0] switch
+            {
+                "System.Type" or "System.Reflection.TypeInfo" or "System.Reflection.MemberInfo" or "System.Reflection.MethodBase" or "System.Reflection.MethodInfo" or
+                    "System.Reflection.ConstructorInfo" or "System.Reflection.PropertyInfo" or "System.Reflection.FieldInfo" or "System.Reflection.EventInfo" or
+                    "System.Reflection.ParameterInfo" => name is not ("Invoke" or "InvokeMember" or "GetValue" or "SetValue" or "GetValueDirect" or "SetValueDirect" or
+                    "GetConstantValue" or "GetMethodBody" or "CreateDelegate" or "AddEventHandler" or "RemoveEventHandler" or "GetTypeFromProgID" or "GetTypeFromCLSID"),
+                "System.Reflection.Assembly" => name is "GetType" or "GetTypes" or "GetExportedTypes" or "GetForwardedTypes" or "DefinedTypes" or "ExportedTypes" or
+                    "GetName" or "FullName" or "ToString" or "Equals" or "GetHashCode" or "GetExecutingAssembly" or "GetEntryAssembly" or
+                    "GetCallingAssembly" or "GetAssembly" or "Load" or "GetModules" or "Modules" or "ManifestModule" or "IsDefined" or "CustomAttributes" or
+                    "GetCustomAttributesData" or "IsDynamic",
+                "System.Reflection.Module" => name is "GetType" or "GetTypes" or "FindTypes" or "Name" or "Assembly",
+                "System.Reflection.AssemblyName" or "System.Reflection.CustomAttributeData" or "System.Reflection.CustomAttributeTypedArgument" or
+                    "System.Reflection.CustomAttributeNamedArgument" or "System.Reflection.RuntimeReflectionExtensions" or "System.Reflection.IntrospectionExtensions" or
+                    "System.Reflection.CustomAttributeExtensions" or "System.Attribute" or "System.AppDomain" or
+                    "System.Linq.Enumerable" or "System.Array" or "System.String" or "System.Object" or "System.Nullable" or "System.ValueTuple" or "System.Tuple" or
+                    "System.Threading.Tasks.Task" or "System.Threading.Tasks.ValueTask" => name != "CreateInstance",
+                _ => owner.TypeKind == TypeKind.Delegate && space == "System" || space.StartsWith("System.Collections", StringComparison.Ordinal) ||
+                    space == "System.Linq" && owner.TypeKind == TypeKind.Interface ||
+                    space == "TUnit.Assertions" || space.StartsWith("TUnit.Assertions.", StringComparison.Ordinal)
+            };
         }
 
         private static bool InNameOf(ExpressionSyntax expression) =>
@@ -3351,12 +3867,25 @@ internal sealed class Reachability
                 return;
             }
 
+            if (owner == "System.Reflection.Assembly" && name is "GetType" or "GetTypes" or "GetExportedTypes" or "GetForwardedTypes" or "DefinedTypes" or "ExportedTypes" ||
+                owner == "System.Reflection.Module" && name is "GetType" or "GetTypes" or "FindTypes")
+            {
+                member.ListsTypes ??= owner + "." + name;
+                return;
+            }
+
+            // MVC and Razor find controllers, pages and components in the application's assemblies.
+            if (owner.StartsWith("Microsoft.", StringComparison.Ordinal) && LibrarySearch.FindsMvcTypes(name))
+            {
+                member.FindsMvcTypes ??= owner + "." + name;
+                return;
+            }
+
             var searches = owner switch
             {
-                "System.Reflection.Assembly" => name is "GetType" or "GetTypes" or "GetExportedTypes" or "GetForwardedTypes" or "CreateInstance" or
-                    "DefinedTypes" or "ExportedTypes" or "EntryPoint",
+                "System.Reflection.Assembly" => name is "CreateInstance" or "EntryPoint",
                 "System.Type" => symbol.IsStatic ? name is "GetType" or "GetTypeFromProgID" or "GetTypeFromCLSID" : name is "GetNestedType" or "GetNestedTypes",
-                "System.Reflection.Module" => name is "GetType" or "GetTypes" or "FindTypes" or "GetMethod" or "GetMethods" ||
+                "System.Reflection.Module" => name is "GetMethod" or "GetMethods" ||
                     name.StartsWith("Resolve", StringComparison.Ordinal),
                 "System.Delegate" => name == "CreateDelegate" && symbol is IMethodSymbol create &&
                     create.Parameters.Any(parameter => parameter.Type.SpecialType == SpecialType.System_String),
@@ -3366,7 +3895,8 @@ internal sealed class Reachability
                 "System.Reflection.CustomAttributeExtensions" or "System.Resources.ResourceManager" => false,
                 _ when owner.StartsWith("Microsoft.Extensions.FileProviders.", StringComparison.Ordinal) ||
                     owner.StartsWith("Microsoft.Extensions.Configuration.", StringComparison.Ordinal) => false,
-                _ => symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } && StartsApplication(type) ||
+                _ => symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } &&
+                        (StartsApplication(type) || !owner.StartsWith("Microsoft.", StringComparison.Ordinal) && ExtendsMvc(type)) ||
                     symbol is IMethodSymbol called && (called.Parameters.Any(parameter => HoldsAssembly(parameter.Type)) || SearchesAssembly(called))
             };
             if (searches)
@@ -3412,7 +3942,7 @@ internal sealed class Reachability
             return false;
         }
 
-        private static bool SearchesAssembly(IMethodSymbol method)
+        private bool SearchesAssembly(IMethodSymbol method)
         {
             if (InFramework(method))
             {
@@ -3421,17 +3951,16 @@ internal sealed class Reachability
 
             var space = method.ContainingType.ContainingNamespace.ToDisplayString();
 
-            // MVC and Razor find controllers, pages and components in the application's assemblies.
-            if (method.Name.Contains("Assembl", StringComparison.Ordinal) ||
-                method.Name is "AddControllers" or "AddControllersWithViews" or "AddMvc" or "AddMvcCore" or "AddRazorPages" or "MapRazorComponents")
+            if (method.Name.Contains("Assembl", StringComparison.Ordinal) || LibrarySearch.FindsMvcTypes(method.Name))
             {
                 return true;
             }
 
-            // Other libraries can search for handlers or endpoints when they register themselves.
+            // Other libraries can search for handlers or endpoints when they register themselves, if their code can search at all (#8320).
             return !space.StartsWith("Microsoft.", StringComparison.Ordinal) && method.TypeParameters.Length == 0 &&
                 method is { IsExtensionMethod: true, Parameters: [var receiver, ..] } &&
-                IsNamed(receiver.Type, "Microsoft.Extensions.DependencyInjection.IServiceCollection");
+                IsNamed(receiver.Type, "Microsoft.Extensions.DependencyInjection.IServiceCollection") &&
+                LibrarySearch.CanFindTypes(model.Compilation, method.ContainingAssembly);
         }
 
         private static bool HoldsAssembly(ITypeSymbol type) => type switch
