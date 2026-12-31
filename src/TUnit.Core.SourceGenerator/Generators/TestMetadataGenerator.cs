@@ -4168,7 +4168,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// declares a member of that name other than an override. C# overload resolution then removes the base methods
     /// once that member applies, so the call must go through the declaring type.
     /// </summary>
-    private static bool IsShadowedOnTargetType(IMethodSymbol declaringMethod, ITypeSymbol targetType)
+    internal static bool IsShadowedOnTargetType(IMethodSymbol declaringMethod, ITypeSymbol targetType)
     {
         for (var type = targetType; type is not null; type = type.BaseType)
         {

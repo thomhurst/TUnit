@@ -586,10 +586,26 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
 
         var fullyQualifiedType = targetType.GloballyQualified();
         var member = TestMetadataGenerator.ResolveMethodDataSourceMember(targetType, methodName, attr, compilation);
-        var memberAccess = $"{fullyQualifiedType}.{methodName}";
-        return new DataSourceAttribute.MethodDataSource(member is IPropertySymbol or IFieldSymbol
-            ? memberAccess
-            : $"{memberAccess}()");
+        if (member is not IMethodSymbol method)
+        {
+            var memberAccess = $"{fullyQualifiedType}.{methodName}";
+            return new DataSourceAttribute.MethodDataSource(member is IPropertySymbol or IFieldSymbol
+                ? memberAccess
+                : $"{memberAccess}()");
+        }
+
+        // Like the test factory, call a base method through its declaring type: on the target type C#
+        // binds a hiding property or unrelated overload instead (CS1955 for a property, #8285).
+        var declaringMethod = method;
+        while (declaringMethod.OverriddenMethod is { } overridden)
+        {
+            declaringMethod = overridden;
+        }
+
+        var receiverType = TestMetadataGenerator.IsShadowedOnTargetType(declaringMethod, targetType)
+            ? declaringMethod.ContainingType.GloballyQualified()
+            : fullyQualifiedType;
+        return new DataSourceAttribute.MethodDataSource($"{receiverType}.{methodName}()");
     }
 
     private static void GenerateAsyncDataSourceGeneratorWithPropertyWithAssignment(CodeWriter writer, DataSourceAttribute.AsyncDataSource attr)
