@@ -1170,6 +1170,56 @@ public class IgnoringMemberExpressionEquivalentTests
         await TUnitAssert.That(classCast.Message).Contains("which is never an array");
     }
 
+    private sealed class StringsHolder
+    {
+        public string[] Strings { get; set; } = [];
+    }
+
+    /// <summary>
+    /// Arrays of references are covariant, so ((object[])x.Strings).Length reads the length of the
+    /// string[] itself and resolves to the same path as the string overload. An int[] is never an
+    /// object[], so that cast stays rejected.
+    /// </summary>
+    [Test]
+    public async Task Array_Length_Through_A_Covariant_Array_Cast_Resolves_Like_The_String_Overload()
+    {
+        var actual = new StringsHolder { Strings = ["a", "b"] };
+        var expected = new { Strings = new { Length = 5 } };
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .WithPartialEquivalency())
+            .Throws<TUnitAssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Strings.Length");
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithPartialEquivalency()
+            .IgnoringMember(x => ((object[])x.Strings).Length);
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithPartialEquivalency()
+            .IgnoringMember(x => ((string[])(object[])(IList<string>)x.Strings).Length);
+
+        await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithPartialEquivalency()
+            .IgnoringMember(x => ((object[])(Array)x.Strings).Length);
+
+        // Arrays of value types are not covariant: an int[] is never an object[], whether the
+        // cast goes through object or through an interface the int[] implements.
+        var valueArrayCast = await GetRejection(new NumberHolder(), x => ((object[])(object)x.Numbers).Length);
+        await TUnitAssert.That(valueArrayCast.Message).Contains("which is never an array");
+
+        var valueInterfaceCast = await GetRejection(new NumberHolder(), x => ((object[])(object)(IList<int>)x.Numbers).Length);
+        await TUnitAssert.That(valueInterfaceCast.Message).Contains("which is never an array");
+
+        // A string is sealed and implements no IDisposable, so no IDisposable[] is a string[].
+        var unrelatedElementCast = await GetRejection(actual, x => ((IDisposable[])(object)x.Strings).Length);
+        await TUnitAssert.That(unrelatedElementCast.Message).Contains("which is never an array");
+    }
+
     public class StringIdBase
     {
         public string? Id { get; set; }

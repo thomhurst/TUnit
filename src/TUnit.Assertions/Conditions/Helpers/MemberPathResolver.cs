@@ -217,17 +217,62 @@ internal static class MemberPathResolver
                    $"exists beneath it. Select '{UnwrapChainConversion(array)}' itself to ignore it.";
         }
 
-        // Every type the value is seen as on the way must be one an array can be; otherwise the
+        // Every type the value is seen as on the way must be one the array can be; otherwise the
         // cast describes a value the comparison never meets as an array.
-        if (GetStaticTypes(array).FirstOrDefault(type => !type.IsAssignableFrom(array.Type)) is { } nonArray)
+        if (GetStaticTypes(array).FirstOrDefault(type => !CanBeArrayOf(type, array.Type)) is { } nonArray)
         {
-            return $"{prefix}, but the value is a '{nonArray.Name}', which is never an array, so equivalency " +
-                   $"comparison has no length to read beneath it. Select '{UnwrapChainConversion(array)}' itself " +
-                   "to ignore it.";
+            return $"{prefix}, but the value is a '{nonArray.Name}', which is never an array of " +
+                   $"'{array.Type.GetElementType()!.Name}', so equivalency comparison has no length to read beneath " +
+                   $"it. Select '{UnwrapChainConversion(array)}' itself to ignore it.";
         }
 
         return null;
     }
+
+    /// <summary>
+    /// Whether a value seen as <paramref name="type"/> can be an array of <paramref name="arrayType"/>
+    /// at runtime. Arrays of references are covariant: ((object[])x.Strings).Length reads the length
+    /// of a string[], and an IList&lt;string&gt; can be that same string[].
+    /// </summary>
+    private static bool CanBeArrayOf(Type type, Type arrayType)
+    {
+        if (type.IsAssignableFrom(arrayType) || arrayType.IsAssignableFrom(type))
+        {
+            return true;
+        }
+
+        var element = arrayType.GetElementType()!;
+
+        if (type.IsArray)
+        {
+            return type.GetArrayRank() == arrayType.GetArrayRank()
+                   && CanBeSameReference(type.GetElementType()!, element);
+        }
+
+        return type is { IsInterface: true, IsGenericType: true }
+               && IsGenericArrayInterface(type.GetGenericTypeDefinition())
+               && CanBeSameReference(type.GetGenericArguments()[0], element);
+    }
+
+    /// <summary>
+    /// Whether one object can be both a <paramref name="first"/> and a <paramref name="second"/>, as
+    /// the elements of one covariant array can. A class that is not sealed may have a subclass that
+    /// implements any interface.
+    /// </summary>
+    private static bool CanBeSameReference(Type first, Type second)
+        => !first.IsValueType
+           && !second.IsValueType
+           && (first.IsAssignableFrom(second)
+               || second.IsAssignableFrom(first)
+               || (first.IsInterface && !second.IsSealed)
+               || (second.IsInterface && !first.IsSealed));
+
+    private static bool IsGenericArrayInterface(Type definition)
+        => definition == typeof(IEnumerable<>)
+           || definition == typeof(ICollection<>)
+           || definition == typeof(IList<>)
+           || definition == typeof(IReadOnlyCollection<>)
+           || definition == typeof(IReadOnlyList<>);
 
     private static string HiddenNamesakeRejection(string prefix, Type type)
         => $"{prefix}, but '{type.Name}' also exposes a hidden member of that name declared with a different " +
