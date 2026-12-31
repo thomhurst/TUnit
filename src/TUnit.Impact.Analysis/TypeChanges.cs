@@ -446,9 +446,15 @@ internal sealed class TypeChanges
         {
             var nodes = method.DescendantNodes().ToArray();
             var functions = nodes.Where(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax).ToArray();
-            // What a variable is declared as, which decides the type of what a later assignment gives it.
-            var declarations = nodes.OfType<VariableDeclarationSyntax>().SelectMany(declaration => declaration.Variables, (declaration, variable) =>
-                (Name: variable.Identifier.ValueText, Type: Text(declaration.Type))).ToLookup(variable => variable.Name, variable => variable.Type, StringComparer.Ordinal);
+            // What decides the type of a variable: the type that it names or, with var, the value that it gets.
+            var declarations = nodes.Select<SyntaxNode, (string? Name, SyntaxNode Type)>(node => node switch
+            {
+                VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax declaration } variable =>
+                    (variable.Identifier.ValueText, declaration.Type.IsVar && variable.Initializer != null ? variable.Initializer : declaration.Type),
+                ForEachStatementSyntax loop => (loop.Identifier.ValueText, loop.Type.IsVar ? loop.Expression : loop.Type),
+                SingleVariableDesignationSyntax variable => (variable.Identifier.ValueText, Whole(variable)),
+                _ => default
+            }).Where(variable => variable.Name != null).ToLookup(variable => variable.Name!, variable => variable.Type, StringComparer.Ordinal);
             var shapes = nodes.Where(node => node is LocalFunctionStatementSyntax or QueryExpressionSyntax or AnonymousObjectCreationExpressionSyntax or
                     LiteralExpressionSyntax { RawKind: (int)SyntaxKind.Utf8StringLiteralExpression }).Select(Text)
                 // The type that these are converted to decides too: an expression tree needs no type for a lambda, and a span none for an array.
@@ -499,14 +505,33 @@ internal sealed class TypeChanges
                 .Select(Use).Order(StringComparer.Ordinal).ToArray();
             return (shapes, groups, captures);
 
-            // The code around an expression, up to its statement, which decides the type that it is converted to.
+            // The code around an expression, up to its statement, and the types of the variables in it. They decide which type it is
+            // converted to, such as by the method that gets it.
             string Use(SyntaxNode node)
             {
-                var whole = node.AncestorsAndSelf().TakeWhile(current => current is not (StatementSyntax or ArrowExpressionClauseSyntax or MethodDeclarationSyntax)).Last();
-                return Text(whole) + string.Concat(whole.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>()
-                    .Select(assignment => assignment.Left).OfType<IdentifierNameSyntax>()
-                    .SelectMany(target => declarations[target.Identifier.ValueText]).Select(type => " : " + type));
+                var parts = new List<string>();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var pending = new Queue<SyntaxNode>([Whole(node)]);
+                while (pending.TryDequeue(out var current))
+                {
+                    parts.Add(Text(current));
+                    foreach (var name in current.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+                    {
+                        if (seen.Add(name.Identifier.ValueText))
+                        {
+                            foreach (var type in declarations[name.Identifier.ValueText])
+                            {
+                                pending.Enqueue(type);
+                            }
+                        }
+                    }
+                }
+
+                return string.Join(" : ", parts);
             }
+
+            static SyntaxNode Whole(SyntaxNode node) =>
+                node.AncestorsAndSelf().TakeWhile(current => current is not (StatementSyntax or ArrowExpressionClauseSyntax or MethodDeclarationSyntax)).Last();
         }
 
         // The code that can name a variable. One that is too small only keeps tests.

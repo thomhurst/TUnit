@@ -49,7 +49,9 @@ public class ImpactReachabilityTests
         namespace Microsoft.AspNetCore.Mvc.ApplicationModels { public interface IApplicationModelConvention { } }
         namespace Matching
         {
-            public static class Creation { public static void CreateHandler(this Type type) { } }
+            public static class Creation { public static void CreateHandler(this Type type) { } public static Func<Type, string> Selector() => null!; }
+            public class TypeComparer : System.Collections.Generic.IComparer<Type> { public int Compare(Type? left, Type? right) => 0; }
+            public class TextComparer : System.Collections.Generic.IComparer<string> { public int Compare(string? left, string? right) => 0; }
             public class Matcher
             {
                 public static bool operator ==(Type type, Matcher matcher) => true;
@@ -851,6 +853,10 @@ public class ImpactReachabilityTests
     [Arguments("found types behind an object property", "class Tests { [Test] public void Check() => Library.Use(typeof(Tests).Assembly.GetTypes().SyncRoot); }")]
     [Arguments("found types cast by a query", "class Tests { [Test] public void Check() { foreach (var type in typeof(Tests).Assembly.GetTypes().Cast<object>()) Library.Use(type); } }")]
     [Arguments("found types copied to objects", "class Tests { [Test] public void Check() { var copy = new object[1]; typeof(Tests).Assembly.GetTypes().CopyTo(copy, 0); Library.Use(copy[0]); } }")]
+    [Arguments("found types sorted by a comparer of a library", "class Tests { [Test] public void Check() { var types = typeof(Tests).Assembly.GetTypes(); Array.Sort(types, new Matching.TypeComparer()); } }")]
+    [Arguments("found types sorted by a comparer of a library behind an interface", "class Tests { [Test] public void Check() { IComparer<Type> comparer = new Matching.TypeComparer(); _ = typeof(Tests).Assembly.GetTypes().Order(comparer).Count(); } }")]
+    [Arguments("found types sorted by a comparer that derives from one of a library", "class Mine : Matching.TypeComparer { } class Tests { [Test] public void Check() => _ = typeof(Tests).Assembly.GetTypes().Order(new Mine()).Count(); }")]
+    [Arguments("found types selected by a delegate of a library", "class Tests { [Test] public void Check() { var select = Matching.Creation.Selector(); _ = typeof(Tests).Assembly.GetTypes().Select(select).Count(); } }")]
     [Arguments("found types hidden by an operator of the code", """
         class Mine { public static bool operator +(Mine mine, object value) { Library.Use(value); return true; } }
         class Tests { [Test] public void Check() => _ = typeof(Tests).Assembly.GetTypes().Any(type => new Mine() + type); }
@@ -929,6 +935,7 @@ public class ImpactReachabilityTests
     [Arguments("creates a type by name through reflection", "public static void AddMine(this IServiceCollection services) => typeof(Activator).GetMethod(\"CreateInstance\", [typeof(string), typeof(string)])!.Invoke(null, [\"Fixture\", \"App\"]);", "unknown")]
     [Arguments("lists types through a dynamic call", "public static void AddMine(this IServiceCollection services) { dynamic assembly = System.Reflection.Assembly.GetEntryAssembly()!; assembly.GetTypes(); }", "unknown")]
     [Arguments("runs another method through reflection", "public static void AddMine(this IServiceCollection services) => typeof(Mine).GetMethod(\"Run\")!.Invoke(null, null);", "unaffected")]
+    [Arguments("looks a type up through a formatter", "public static void AddMine(this IServiceCollection services) => System.Runtime.Serialization.FormatterServices.GetTypeFromAssembly(System.Reflection.Assembly.GetEntryAssembly()!, \"App\");", "unknown")]
     [Arguments("creates a type it is given", "public static void AddMine(this IServiceCollection services) => Activator.CreateInstance(typeof(Mine));", "unaffected")]
     public async Task A_Library_Registration_Is_Followed_When_The_Library_Cannot_Search(string scenario, string member, string expected)
     {
@@ -998,6 +1005,7 @@ public class ImpactReachabilityTests
     [Arguments("modules", "foreach (var module in typeof(Tests).Assembly.GetModules()) module.GetTypes();", "unaffected")]
     [Arguments("shape", "foreach (var type in typeof(Tests).Assembly.GetExportedTypes().Where(type => type.IsClass && typeof(Service).IsAssignableFrom(type))) Library.Use(type.FullName + $\"{type}\" + string.Join(\", \", type.GetInterfaces().Select(face => face.Name)));", "unaffected")]
     [Arguments("sorted", "var all = typeof(Tests).Assembly.GetTypes().OrderBy(type => type.Name).ToArray(); Array.Reverse(all); Library.Use(all.Length + Array.IndexOf(all, typeof(Tests)) + all[0].Name);", "unaffected")]
+    [Arguments("names sorted by a comparer of a library", "Library.Use(typeof(Tests).Assembly.GetTypes().Select(type => type.Name).Order(new Matching.TextComparer()).Count() + typeof(Tests).Assembly.GetTypes().Distinct(EqualityComparer<Type>.Default).Count());", "unaffected")]
     [Arguments("grouped", "foreach (var group in typeof(Tests).Assembly.GetTypes().GroupBy(type => type.Namespace)) Library.Use(group.Key + group.Count());", "unaffected")]
     [Arguments("members", "Library.Use(typeof(Tests).Assembly.GetTypes().SelectMany(type => type.GetMethods()).Count(method => method.IsPublic));", "unaffected")]
     [Arguments("compared", "Library.Use(typeof(Tests).Assembly.GetTypes().Count(type => type != typeof(Tests) && type.BaseType == null && type.Assembly == typeof(Tests).Assembly && type.Module != null));", "unaffected")]
@@ -1025,6 +1033,10 @@ public class ImpactReachabilityTests
     [Arguments("lambda that becomes a delegate by a cast", "Library.Use((System.Linq.Expressions.Expression<Func<int>>)(() => 1));", "Library.Use((Func<int>)(() => 1));", "unknown")]
     [Arguments("lambda that becomes a delegate by its variable", "System.Linq.Expressions.Expression<Func<int>> f; f = () => 1;", "Func<int> f; f = () => 1;", "unknown")]
     [Arguments("collection that becomes a span", "int[] a = [1, 2, 3];", "ReadOnlySpan<int> a = [1, 2, 3];", "unknown")]
+    [Arguments("lambda for another receiver", "Tree sink = new(); sink.Accept(() => 1);", "Plain sink = new(); sink.Accept(() => 1);", "unknown")]
+    [Arguments("lambda for another inferred receiver", "var source = new Tree(); var sink = source; sink.Accept(() => 1);", "var source = new Plain(); var sink = source; sink.Accept(() => 1);", "unknown")]
+    [Arguments("lambda for another loop variable", "foreach (var sink in Trees) sink.Accept(() => 1);", "foreach (var sink in Plains) sink.Accept(() => 1);", "unknown")]
+    [Arguments("lambda next to another local", "var a = 1; Library.Use(new Func<int>(() => 1));", "var a = 2; Library.Use(new Func<int>(() => 1));", "unaffected")]
     [Arguments("lambda in a condition", "if (new List<int>().Any(a => a > 1)) { }", "if (new List<int>().Any(a => a > 1)) { Other(); }", "unaffected")]
     [Arguments("added local function", "", "void Local() { } Local();", "unknown")]
     [Arguments("added anonymous type", "", "Library.Use(new { A = 1 });", "unknown")]
@@ -1050,7 +1062,7 @@ public class ImpactReachabilityTests
         var source = Edit(code, body: body, before: before, app: app);
         await Assert.That(Outcome(source)).StartsWith(expected).Because(scenario);
         // The type of a lambda has members, which an edit around it can change.
-        await Assert.That(Outcome(source, method: "Members")).StartsWith(scenario is "same lambda" or "same switch" or "lambda in a condition" ? "unknown" : expected).Because(scenario);
+        await Assert.That(Outcome(source, method: "Members")).StartsWith(scenario is "same lambda" or "same switch" or "lambda in a condition" or "lambda next to another local" ? "unknown" : expected).Because(scenario);
     }
 
     // The compiler keeps each static method group in a field of a type that other method groups share.
@@ -1091,6 +1103,7 @@ public class ImpactReachabilityTests
     [Arguments("implementation", "interface IHandler2 { void Handle(Order order); } class Handler : IHandler2 { public void Handle(Order order) => App.Changed(); }", "IHandler2 handler = new Handler(); handler.Handle((dynamic)value);", "runs")]
     [Arguments("awaited", "class Handler { public Task Handle(Order order) => Task.CompletedTask; }", "Run().Wait(); async Task Run() => await new Handler().Handle((dynamic)value);", "unaffected")]
     [Arguments("conversion of the parameter", "class Text { public static implicit operator Text(Order order) { App.Changed(); return new(); } } class Handler { public void Handle(Text text) { } }", "new Handler().Handle((dynamic)value);", "runs")]
+    [Arguments("conversion of each parameter in an array", "class Text { public static implicit operator Text(Order order) { App.Changed(); return new(); } } class Handler { public void Handle(params Text[] texts) { } }", "new Handler().Handle((dynamic)value, (dynamic)value);", "runs")]
     [Arguments("conversion of the value", "class Paid : Order { public static implicit operator int(Paid order) { App.Changed(); return 1; } } class Handler { public void Handle(int id) { } }", "value = new Paid(); new Handler().Handle((dynamic)value);", "runs")]
     [Arguments("value that the method hands to a library", "class Loud : Order { public int Id { get { App.Changed(); return 1; } } } class Handler { public void Handle(object order) => Library.Use(order); }", "var loud = new Loud(); new Handler().Handle((dynamic)loud);", "runs")]
     [Arguments("indexer of the result", "class Handler { public int[] Handle(Order order) => [1]; }", "_ = new Handler().Handle((dynamic)value)[0];", "unknown")]

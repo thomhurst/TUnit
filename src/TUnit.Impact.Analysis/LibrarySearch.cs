@@ -80,7 +80,7 @@ internal static class LibrarySearch
             if (reader.GetUserString(text) is "GetTypes" or "GetExportedTypes" or "GetForwardedTypes" or "DefinedTypes" or "ExportedTypes" or
                 "get_DefinedTypes" or "get_ExportedTypes" or "FindTypes" or "EntryPoint" or "get_EntryPoint" or
                 // These find one type by its name. The text does not tell which overload it means.
-                "GetType" or "GetTypeFromProgID" or "GetTypeFromCLSID" or "CreateInstance" or "CreateInstanceFrom" or "ResolveType")
+                "GetType" or "GetTypeFromProgID" or "GetTypeFromCLSID" or "GetTypeFromAssembly" or "CreateInstance" or "CreateInstanceFrom" or "ResolveType")
             {
                 return true;
             }
@@ -117,6 +117,7 @@ internal static class LibrarySearch
             "Microsoft.Extensions.DependencyModel.DependencyContext" => true,
             // MEF finds the parts of an assembly, by its path, or of the assemblies in a folder.
             "System.ComponentModel.Composition.Hosting.AssemblyCatalog" or "System.ComponentModel.Composition.Hosting.DirectoryCatalog" or "System.ComponentModel.Composition.Hosting.ApplicationCatalog" => true,
+            "System.Runtime.Serialization.FormatterServices" => name == "GetTypeFromAssembly",
             _ when owner.StartsWith("System.", StringComparison.Ordinal) && !owner.StartsWith("System.Composition.", StringComparison.Ordinal) &&
                 !owner.StartsWith("System.ComponentModel.Composition.", StringComparison.Ordinal) => false,
             // Hands an assembly to another library, such as AddApplicationPart, or makes MVC search.

@@ -2889,6 +2889,11 @@ internal sealed class Reachability
                 foreach (var parameter in candidate.Parameters)
                 {
                     AddConversions(member, parameter.Type);
+                    // Each argument for a params array converts to the element type. C# allows no other params with dynamic arguments.
+                    if (parameter is { IsParams: true, Type: IArrayTypeSymbol array })
+                    {
+                        AddConversions(member, array.ElementType);
+                    }
                 }
             }
 
@@ -3091,6 +3096,9 @@ internal sealed class Reachability
                 return;
             }
 
+            // .NET can hand what it sorts or selects to this, and nothing follows its code.
+            member.UsesFound |= ReceivesFound(symbol);
+
             // The code of the repository is followed, unless a type parameter hides what it gets.
             if (InSource(symbol))
             {
@@ -3127,6 +3135,29 @@ internal sealed class Reachability
                 expression is SimpleNameSyntax && (symbol is IMethodSymbol { Parameters: var parameters }
                     ? parameters.Any(parameter => CarriesFound(parameter.Type))
                     : CarriesFound(symbol switch { IPropertySymbol property => property.Type, IFieldSymbol field => field.Type, _ => null }));
+
+            // A comparer or a delegate for found types that comes from a library.
+            bool ReceivesFound(ISymbol source)
+            {
+                var type = source switch
+                {
+                    IMethodSymbol { MethodKind: MethodKind.Constructor } => owner,
+                    IMethodSymbol method => method.ReturnType,
+                    IPropertySymbol property => property.Type,
+                    IFieldSymbol field => field.Type,
+                    _ => null
+                } as INamedTypeSymbol;
+                if (type == null || !IsOutside(owner) && !(source is IMethodSymbol { MethodKind: MethodKind.Constructor } && Bases(owner).Any(IsOutside)))
+                {
+                    return false;
+                }
+
+                return type.TypeKind == TypeKind.Delegate && type.TypeArguments.Any(argument => CarriesFound(argument) || HidesType(argument)) ||
+                    type.AllInterfaces.Append(type).Any(contract => contract.Name is "IComparer" or "IEqualityComparer" && InFramework(contract) &&
+                        (!contract.IsGenericType || contract.TypeArguments.Any(argument => CarriesFound(argument) || HidesType(argument))));
+            }
+
+            bool IsOutside(INamedTypeSymbol type) => !InSource(type) && !InFramework(type);
 
             bool Carries(ExpressionSyntax? value) => value is not (null or TypeOfExpressionSyntax) &&
                 CarriesFound(model.GetTypeInfo(value, token).Type ?? model.GetTypeInfo(value, token).ConvertedType);
