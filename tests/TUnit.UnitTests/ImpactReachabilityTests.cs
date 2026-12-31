@@ -49,17 +49,19 @@ public class ImpactReachabilityTests
         namespace Microsoft.AspNetCore.Mvc.ApplicationModels { public interface IApplicationModelConvention { } }
         namespace Matching
         {
+            public static class Creation { public static void CreateHandler(this Type type) { } }
             public class Matcher
             {
                 public static bool operator ==(Type type, Matcher matcher) => true;
                 public static bool operator !=(Type type, Matcher matcher) => false;
                 public static bool operator +(Matcher matcher, object value) => true;
                 public static Matcher operator -(Matcher matcher, Type type) => matcher;
+                public object this[Type type] => type;
                 public override bool Equals(object? other) => false;
                 public override int GetHashCode() => 0;
             }
         }
-        namespace System.ComponentModel.Composition.Hosting { public class DirectoryCatalog { } }
+        namespace System.ComponentModel.Composition.Hosting { public class DirectoryCatalog { } public class AssemblyCatalog { public AssemblyCatalog(string path) { } } }
         namespace Microsoft.AspNetCore.Components { public interface IComponent { } }
         namespace MessagePack
         {
@@ -837,6 +839,12 @@ public class ImpactReachabilityTests
     [Arguments("found types handed to an operator of a library", "class Tests { [Test] public void Check() => _ = typeof(Tests).Assembly.GetTypes().Any(type => type == new Matching.Matcher()); }")]
     [Arguments("found types hidden by an operator of a library", "class Tests { [Test] public void Check() => _ = typeof(Tests).Assembly.GetTypes().Any(type => new Matching.Matcher() + type); }")]
     [Arguments("found types handed to a compound operator of a library", "class Tests { [Test] public void Check() { var matcher = new Matching.Matcher(); foreach (var type in typeof(Tests).Assembly.GetTypes()) matcher -= type; } }")]
+    [Arguments("found types handed to an indexer of a library", "class Tests { [Test] public void Check() { var matcher = new Matching.Matcher(); foreach (var type in typeof(Tests).Assembly.GetTypes()) _ = matcher[type]; } }")]
+    [Arguments("found types handed to a conditional indexer of a library", "class Tests { [Test] public void Check() { Matching.Matcher? matcher = new(); foreach (var type in typeof(Tests).Assembly.GetTypes()) _ = matcher?[type]; } }")]
+    [Arguments("found types handed to an extension method of a library", "using Matching; class Tests { [Test] public void Check() { foreach (var type in typeof(Tests).Assembly.GetTypes()) type.CreateHandler(); } }")]
+    [Arguments("found types handed to a conditional extension method of a library", "using Matching; class Tests { [Test] public void Check() { foreach (var type in typeof(Tests).Assembly.GetTypes()) type?.CreateHandler(); } }")]
+    [Arguments("parts of a folder", "class Tests { [Test] public void Check() => Library.Use(new System.ComponentModel.Composition.Hosting.DirectoryCatalog()); }")]
+    [Arguments("parts of an assembly file", "class Tests { [Test] public void Check() => Library.Use(new System.ComponentModel.Composition.Hosting.AssemblyCatalog(\"App.dll\")); }")]
     [Arguments("found types hidden by an operator of the code", """
         class Mine { public static bool operator +(Mine mine, object value) { Library.Use(value); return true; } }
         class Tests { [Test] public void Check() => _ = typeof(Tests).Assembly.GetTypes().Any(type => new Mine() + type); }
@@ -906,6 +914,7 @@ public class ImpactReachabilityTests
     [Arguments("hands a module to a library", "public static void AddMine(this IServiceCollection services) => Library.Scan(System.Reflection.Assembly.GetEntryAssembly()!.ManifestModule);", "unknown")]
     [Arguments("adds MVC", "public static void AddMine(this IServiceCollection services) => services.AddControllers();", "unknown")]
     [Arguments("composes the parts of a folder", "public static void AddMine(this IServiceCollection services) => new System.ComponentModel.Composition.Hosting.DirectoryCatalog();", "unknown")]
+    [Arguments("composes the parts of an assembly file", "public static void AddMine(this IServiceCollection services) => new System.ComponentModel.Composition.Hosting.AssemblyCatalog(\"App.dll\");", "unknown")]
     [Arguments("composes the parts of an assembly", "public static void AddMine(this IServiceCollection services) => new System.Composition.Hosting.ContainerConfiguration().WithAssembly(null!);", "unknown")]
     [Arguments("lists types through an extension class", "public static void AddMine(this IServiceCollection services) => System.Reflection.AssemblyExtensions.GetTypes(System.Reflection.Assembly.GetEntryAssembly()!);", "unknown")]
     [Arguments("lists modules through an extension class", "public static void AddMine(this IServiceCollection services) => System.Reflection.AssemblyExtensions.GetModules(System.Reflection.Assembly.GetEntryAssembly()!);", "unaffected")]

@@ -115,8 +115,8 @@ internal static class LibrarySearch
             "System.Activator" => name == "CreateInstanceFrom" || name == "CreateInstance" && reader.GetBlobBytes(member.Signature).Contains((byte)SignatureTypeCode.String),
             "System.AppDomain" => name.StartsWith("CreateInstance", StringComparison.Ordinal),
             "Microsoft.Extensions.DependencyModel.DependencyContext" => true,
-            // MEF finds the parts of the assemblies in a folder.
-            "System.ComponentModel.Composition.Hosting.DirectoryCatalog" or "System.ComponentModel.Composition.Hosting.ApplicationCatalog" => true,
+            // MEF finds the parts of an assembly, by its path, or of the assemblies in a folder.
+            "System.ComponentModel.Composition.Hosting.AssemblyCatalog" or "System.ComponentModel.Composition.Hosting.DirectoryCatalog" or "System.ComponentModel.Composition.Hosting.ApplicationCatalog" => true,
             _ when owner.StartsWith("System.", StringComparison.Ordinal) && !owner.StartsWith("System.Composition.", StringComparison.Ordinal) &&
                 !owner.StartsWith("System.ComponentModel.Composition.", StringComparison.Ordinal) => false,
             // Hands an assembly to another library, such as AddApplicationPart, or makes MVC search.

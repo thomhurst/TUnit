@@ -2942,7 +2942,9 @@ internal sealed class Reachability
         // A call can only bind to a method of another type where the types that it looks in first have none that fits (#8324).
         private void AddFallback(Member member, ExpressionSyntax expression, ISymbol? symbol)
         {
-            if (expression is not SimpleNameSyntax name || symbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.ReducedExtension } method)
+            // A property or field that holds a delegate is called in the same way.
+            if (expression is not SimpleNameSyntax name || symbol is not (IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.ReducedExtension } or
+                    IPropertySymbol { Type.TypeKind: TypeKind.Delegate or TypeKind.Dynamic } or IFieldSymbol { Type.TypeKind: TypeKind.Delegate or TypeKind.Dynamic }))
             {
                 return;
             }
@@ -2969,16 +2971,16 @@ internal sealed class Reachability
                 scopes = first is INamedTypeSymbol inner ? [.. Containers(inner)] : [];
             }
 
-            var declaring = (method.ReducedFrom ?? method).ContainingType?.OriginalDefinition;
+            var declaring = ((symbol as IMethodSymbol)?.ReducedFrom ?? symbol).ContainingType?.OriginalDefinition;
             if (SymbolEqualityComparer.Default.Equals(first?.OriginalDefinition, declaring))
             {
                 return;
             }
 
             // An extension class or a using static directive can come from anywhere. One that has the method now can have hidden another before.
-            var inherits = method.MethodKind == MethodKind.Ordinary && scopes.Any(scope => Bases(scope).Concat(scope.AllInterfaces)
+            var inherits = symbol is not IMethodSymbol { MethodKind: MethodKind.ReducedExtension } && scopes.Any(scope => Bases(scope).Concat(scope.AllInterfaces)
                 .Any(type => SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, declaring)));
-            member.AddFallback(method.Name, inherits ? scopes.Select(TypeKey) : [AnyType]);
+            member.AddFallback(symbol.Name, inherits ? scopes.Select(TypeKey) : [AnyType]);
 
             static IEnumerable<INamedTypeSymbol> Containers(INamedTypeSymbol type)
             {
@@ -3073,7 +3075,7 @@ internal sealed class Reachability
                 ? expression.Parent
                 : expression;
             if (expression is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or SimpleNameSyntax or ElementAccessExpressionSyntax or
-                    BinaryExpressionSyntax or PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or AssignmentExpressionSyntax) ||
+                    ElementBindingExpressionSyntax or BinaryExpressionSyntax or PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or AssignmentExpressionSyntax) ||
                 expression is SimpleNameSyntax && whole.Parent is InvocationExpressionSyntax called && called.Expression == whole ||
                 model.GetSymbolInfo(expression, token).Symbol is not { ContainingType: { } owner } symbol ||
                 symbol is not (IMethodSymbol or IPropertySymbol or IFieldSymbol or IEventSymbol) ||
@@ -3101,7 +3103,12 @@ internal sealed class Reachability
                 return;
             }
 
-            var receiver = (expression as InvocationExpressionSyntax)?.Expression is MemberAccessExpressionSyntax access ? access.Expression : null;
+            var receiver = (expression as InvocationExpressionSyntax)?.Expression switch
+            {
+                MemberAccessExpressionSyntax access => access.Expression,
+                MemberBindingExpressionSyntax binding => binding.Ancestors().OfType<ConditionalAccessExpressionSyntax>().FirstOrDefault()?.Expression,
+                _ => null
+            };
             var arguments = expression switch
             {
                 BinaryExpressionSyntax binaryOperator => [binaryOperator.Left, binaryOperator.Right],
@@ -3122,6 +3129,7 @@ internal sealed class Reachability
                 InvocationExpressionSyntax invocation => invocation.ArgumentList,
                 BaseObjectCreationExpressionSyntax creation => creation.ArgumentList,
                 ElementAccessExpressionSyntax element => element.ArgumentList,
+                ElementBindingExpressionSyntax element => element.ArgumentList,
                 _ => (BaseArgumentListSyntax?)null
             })?.Arguments.Select(argument => argument.Expression) ?? [];
         }
@@ -3949,6 +3957,8 @@ internal sealed class Reachability
                     create.Parameters.Any(parameter => parameter.Type.SpecialType == SpecialType.System_String),
                 "System.Activator" or "System.AppDomain" => symbol is IMethodSymbol { Parameters: [{ Type.SpecialType: SpecialType.System_String }, ..] },
                 "System.Diagnostics.Process" => name == "Start",
+                "System.ComponentModel.Composition.Hosting.AssemblyCatalog" or "System.ComponentModel.Composition.Hosting.DirectoryCatalog" or
+                    "System.ComponentModel.Composition.Hosting.ApplicationCatalog" => symbol is IMethodSymbol { MethodKind: MethodKind.Constructor },
                 // These read attributes or embedded files.
                 "System.Reflection.CustomAttributeExtensions" or "System.Resources.ResourceManager" => false,
                 _ when owner.StartsWith("Microsoft.Extensions.FileProviders.", StringComparison.Ordinal) ||

@@ -1728,6 +1728,10 @@ public class ImpactTypeChangeTests
     [Test]
     [Arguments("a base type", "public class Root { public int Edited(long a) => 1; } public class Service : Root { public int Other() => 1; public int Edited(int a) => 1; }",
         "Edited(int a)", "Edited(string a)", "_ = new Service().Edited(1);")]
+    [Arguments("a delegate property of a base type", "public class Root { public System.Func<int, int> Edited => value => value + 10; } public class Service : Root { public int Other() => 1; public int Edited(int a) => a; }",
+        "public int Edited(int a)", "private int Edited(int a)", "_ = new Service().Edited(1);")]
+    [Arguments("a delegate field of a base type", "public class Root { public System.Func<int, int> Edited = value => value + 10; } public class Service : Root { public int Other() => 1; public int Edited(int a) => a; }",
+        "public int Edited(int a)", "private int Edited(int a)", "_ = new Service().Edited(1);")]
     [Arguments("a base type, for a call without a receiver", "public class Root { public int Edited(long a) => 1; } public class Service : Root { public int Other() => 1; public int Go() => Edited(1); public int Edited(int a) => 1; }",
         "Edited(int a)", "Edited(string a)", "_ = new Service().Go();")]
     [Arguments("a base type, for a method group", "public class Root { public int Edited(int a) => 1; } public class Service : Root { public int Other() => 1; public int Edited(object a) => 1; public int Edited(int a, int b) => 1; }",
