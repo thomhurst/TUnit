@@ -1,5 +1,6 @@
 using System.Globalization;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -153,6 +154,15 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
     /// </summary>
     private static readonly ConditionalWeakTable<MetadataReference, ReferenceData> s_referenceCache = new();
 
+    /// <summary>
+    /// Per-consumer counterpart of <see cref="s_referenceCache"/> for a compilation that sees the internals
+    /// of a referenced assembly through <c>InternalsVisibleTo</c>. Such a compilation can call that
+    /// assembly's <c>internal</c> constructors, which decide whether a generated call is ambiguous, so its
+    /// scan results must not be shared with compilations that cannot. Keyed by the consuming assembly's
+    /// identity, which is what <c>InternalsVisibleTo</c> grants access to.
+    /// </summary>
+    private static readonly ConditionalWeakTable<MetadataReference, ConcurrentDictionary<string, ReferenceData>> s_friendReferenceCache = new();
+
     // IMPORTANT: keep ReferenceData compilation-independent. Do not cache live ISymbol
     // instances here; symbols are tied to the compilation that produced them and become stale
     // when Roslyn creates the next compilation.
@@ -208,7 +218,8 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         // NuGet packages can't possibly contain extension methods on IAssertionSource<T>, and the
         // closure pre-filter is the single biggest perf win for the generator.
         var assertionsAssembly = assertionSource.ContainingAssembly;
-        var refResults = new List<ReferenceData>();
+        var relevantReferences = new List<(IAssemblySymbol Assembly, MetadataReference? Reference)>();
+        string? friendKey = null;
         foreach (var refAssembly in compilation.SourceModule.ReferencedAssemblySymbols)
         {
             var metadataRef = compilation.GetMetadataReference(refAssembly);
@@ -216,8 +227,20 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
             {
                 continue;
             }
+            relevantReferences.Add((refAssembly, metadataRef));
+            if (friendKey is null && refAssembly.GivesAccessTo(compilation.Assembly))
+            {
+                friendKey = compilation.Assembly.Identity.GetDisplayName(fullKey: true);
+            }
+        }
+
+        // The scan of one reference may look at the constructors of an assertion type from another, so a
+        // compilation that sees the internals of any of them gets its own cache entries.
+        var refResults = new List<ReferenceData>(relevantReferences.Count);
+        foreach (var (refAssembly, metadataRef) in relevantReferences)
+        {
             refResults.Add(GetOrComputeReferenceData(
-                compilation, metadataRef, refAssembly, assertionSource, assertionBase, assertionContext, shouldNameAttr, partialMarker, assertType));
+                compilation, metadataRef, friendKey, refAssembly, assertionSource, assertionBase, assertionContext, shouldNameAttr, partialMarker, assertType));
         }
 
         // Phase 2 — union dedup sets across all references.
@@ -459,11 +482,13 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
     /// Returns the cached <see cref="ReferenceData"/> for <paramref name="refAssembly"/>, or
     /// performs a one-shot scan and stores the result. The scan is dedup-free — the union dedup
     /// is applied at merge time, so a cache entry remains valid even when other references in
-    /// the compilation change.
+    /// the compilation change. A non-null <paramref name="friendKey"/> names a compilation that sees
+    /// internals of a referenced assembly; its results go to <see cref="s_friendReferenceCache"/>.
     /// </summary>
     private static ReferenceData GetOrComputeReferenceData(
         Compilation compilation,
         MetadataReference? metadataRef,
+        string? friendKey,
         IAssemblySymbol refAssembly,
         INamedTypeSymbol assertionSource,
         INamedTypeSymbol assertionBase,
@@ -475,6 +500,12 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         if (metadataRef is null)
         {
             return ScanReference(refAssembly, compilation, assertionSource, assertionBase, assertionContext, shouldNameAttr, partialMarker, assertType);
+        }
+
+        if (friendKey is not null)
+        {
+            return s_friendReferenceCache.GetValue(metadataRef, static _ => new ConcurrentDictionary<string, ReferenceData>(StringComparer.Ordinal))
+                .GetOrAdd(friendKey, _ => ScanReference(refAssembly, compilation, assertionSource, assertionBase, assertionContext, shouldNameAttr, partialMarker, assertType));
         }
 
         if (s_referenceCache.TryGetValue(metadataRef, out var cached))
@@ -1060,8 +1091,15 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         var matchedCtor = TryFindMatchingConstructor(
             returnType, assertionTypeArg, ctx.AssertionContext, ctorCandidates,
             suppliesNegation: suppliedSense is not null, forwardsNegation: forwardsNegation);
-        if (matchedCtor is null
-            || (suppliedSense is not null && IsNegatedCallAmbiguous(returnType, matchedCtor, ctorCandidates, ctx.Compilation)))
+        if (matchedCtor is null)
+        {
+            return;
+        }
+
+        if (suppliedSense is not null
+            && IsNegatedCallAmbiguous(
+                returnType, matchedCtor, ctorCandidates.Count + 1,
+                internalsVisible: GivesAccessTo(returnType.ContainingAssembly, ctx.Compilation.Assembly)))
         {
             return;
         }
@@ -1192,10 +1230,12 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
                 continue;
             }
 
-            var allMatch = true;
-            for (var i = 0; i < ctorCandidates.Count; i++)
+            // The emitted call passes every argument by value, which a ref or out parameter rejects.
+            var allMatch = AcceptsByValueArgument(ctor.Parameters[0]);
+            for (var i = 0; allMatch && i < ctorCandidates.Count; i++)
             {
-                if (!SymbolEqualityComparer.Default.Equals(ctor.Parameters[i + 1].Type, ctorCandidates[i].Type))
+                if (!AcceptsByValueArgument(ctor.Parameters[i + 1])
+                    || !SymbolEqualityComparer.Default.Equals(ctor.Parameters[i + 1].Type, ctorCandidates[i].Type))
                 {
                     allMatch = false;
                     break;
@@ -1235,68 +1275,148 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
 
     /// <summary>
     /// Whether C# cannot choose a constructor for <c>new T(context, arguments, negated: ...)</c>, which
-    /// would make the emitted code CS0121. A constructor that needs no default wins; among those that
-    /// do, equal argument types leave a tie. This asks what the compiler can call, not what
+    /// would make the emitted code CS0121. This asks what the compiler can call, not what
     /// <see cref="TryFindMatchingConstructor"/> would choose, so a constructor that omits a boolean or
-    /// is only visible inside its own assembly counts as well.
+    /// is <c>internal</c> counts as well. The arguments are passed by value, so a <c>ref</c> or <c>out</c>
+    /// parameter rules a constructor out, while an <c>in</c> or <c>ref readonly</c> one does not.
+    /// <para>
+    /// The candidates agree on every argument's type, so C#'s tie-breakers decide in this order: a
+    /// constructor that needs no default beats one that does, then a by-value parameter beats an
+    /// <c>in</c> or <c>ref readonly</c> one. The call is ambiguous when no candidate beats all others.
+    /// </para>
+    /// <para>
+    /// Whether an <c>internal</c> constructor is visible depends on the compilation that receives the
+    /// generated code, so the caller states it with <paramref name="internalsVisible"/>. Private and
+    /// protected constructors are never visible to it.
+    /// </para>
     /// </summary>
     private static bool IsNegatedCallAmbiguous(
         INamedTypeSymbol returnType,
         IMethodSymbol matchedCtor,
-        List<IParameterSymbol> ctorCandidates,
-        Compilation compilation)
+        int suppliedParameterCount,
+        bool internalsVisible)
     {
-        var suppliedParameterCount = ctorCandidates.Count + 1;
-        var callable = 0;
+        var candidates = new List<(IMethodSymbol Ctor, IParameterSymbol Negation)>();
         foreach (var ctor in returnType.InstanceConstructors)
         {
-            if (!IsCallable(ctor))
+            if (IsVisible(ctor) && TryGetCallableNegation(ctor) is { } negation)
             {
-                continue;
+                candidates.Add((ctor, negation));
             }
-
-            if (ctor.Parameters.Length == suppliedParameterCount + 1)
-            {
-                return false;
-            }
-
-            callable++;
         }
 
-        return callable > 1;
-
-        bool IsCallable(IMethodSymbol ctor)
+        if (candidates.Count < 2)
         {
-            if (ctor.Parameters.Length <= suppliedParameterCount
-                || !compilation.IsSymbolAccessibleWithin(ctor, compilation.Assembly))
+            return false;
+        }
+
+        foreach (var candidate in candidates)
+        {
+            var beatsAll = true;
+            foreach (var other in candidates)
+            {
+                if (!ReferenceEquals(candidate.Ctor, other.Ctor) && !IsBetter(candidate, other))
+                {
+                    beatsAll = false;
+                    break;
+                }
+            }
+
+            if (beatsAll)
             {
                 return false;
+            }
+        }
+
+        return true;
+
+        bool IsVisible(IMethodSymbol ctor) => ctor.DeclaredAccessibility switch
+        {
+            Accessibility.Public => true,
+            Accessibility.Internal or Accessibility.ProtectedOrInternal => internalsVisible,
+            _ => false,
+        };
+
+        // The parameter that receives `negated:`, when every other parameter is filled by position or
+        // has a default.
+        IParameterSymbol? TryGetCallableNegation(IMethodSymbol ctor)
+        {
+            if (ctor.Parameters.Length <= suppliedParameterCount)
+            {
+                return null;
             }
 
             for (var i = 0; i < suppliedParameterCount; i++)
             {
-                if (!SymbolEqualityComparer.Default.Equals(ctor.Parameters[i].Type, matchedCtor.Parameters[i].Type))
+                if (!AcceptsByValueArgument(ctor.Parameters[i])
+                    || !SymbolEqualityComparer.Default.Equals(ctor.Parameters[i].Type, matchedCtor.Parameters[i].Type))
                 {
-                    return false;
+                    return null;
                 }
             }
 
-            var acceptsNegation = false;
+            IParameterSymbol? negation = null;
             for (var i = suppliedParameterCount; i < ctor.Parameters.Length; i++)
             {
-                if (NegationConvention.IsNegationParameter(ctor.Parameters[i]))
+                var parameter = ctor.Parameters[i];
+                if (string.Equals(parameter.Name, NegationConvention.ParameterName, StringComparison.Ordinal))
                 {
-                    acceptsNegation = true;
+                    if (parameter.Type.SpecialType != SpecialType.System_Boolean
+                        || parameter.IsParams
+                        || !AcceptsByValueArgument(parameter))
+                    {
+                        return null;
+                    }
+
+                    negation = parameter;
                 }
-                else if (!ctor.Parameters[i].IsOptional)
+                else if (!parameter.IsOptional)
                 {
-                    return false;
+                    return null;
                 }
             }
 
-            return acceptsNegation;
+            return negation;
+        }
+
+        bool IsBetter((IMethodSymbol Ctor, IParameterSymbol Negation) candidate, (IMethodSymbol Ctor, IParameterSymbol Negation) other)
+        {
+            var candidateNeedsNoDefault = candidate.Ctor.Parameters.Length == suppliedParameterCount + 1;
+            var otherNeedsNoDefault = other.Ctor.Parameters.Length == suppliedParameterCount + 1;
+            if (candidateNeedsNoDefault != otherNeedsNoDefault)
+            {
+                return candidateNeedsNoDefault;
+            }
+
+            var better = false;
+            for (var i = 0; i <= suppliedParameterCount; i++)
+            {
+                var candidateByValue = (i < suppliedParameterCount ? candidate.Ctor.Parameters[i] : candidate.Negation).RefKind == RefKind.None;
+                var otherByValue = (i < suppliedParameterCount ? other.Ctor.Parameters[i] : other.Negation).RefKind == RefKind.None;
+                if (candidateByValue != otherByValue)
+                {
+                    if (!candidateByValue)
+                    {
+                        return false;
+                    }
+
+                    better = true;
+                }
+            }
+
+            return better;
         }
     }
+
+    /// <summary>
+    /// Whether a parameter takes an argument passed without <c>ref</c>, <c>out</c> or <c>in</c>, as every
+    /// argument of a generated constructor call is. <c>in</c> and <c>ref readonly</c> parameters do.
+    /// </summary>
+    private static bool AcceptsByValueArgument(IParameterSymbol parameter)
+        => parameter.RefKind is not (RefKind.Ref or RefKind.Out);
+
+    private static bool GivesAccessTo(IAssemblySymbol assembly, IAssemblySymbol toAssembly)
+        => SymbolEqualityComparer.Default.Equals(assembly, toAssembly) || assembly.GivesAccessTo(toAssembly);
 
     private static bool CanOmitConstructorParameter(IParameterSymbol parameter)
     {

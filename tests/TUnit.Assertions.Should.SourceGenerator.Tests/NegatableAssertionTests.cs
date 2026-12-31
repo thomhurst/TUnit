@@ -262,6 +262,118 @@ public class NegatableAssertionTests
         await Assert.That(output).Contains("(innerContext, expected, negated: true)");
     }
 
+    /// <summary>
+    /// The generated call passes its arguments by value. A constructor that takes one of them by <c>ref</c>
+    /// or <c>out</c> cannot be called that way, and one that takes it <c>in</c> or <c>ref readonly</c> loses
+    /// to a by-value parameter, so neither leaves the call ambiguous. Each rival is tried before and after
+    /// the constructor the pair uses, and compiling the generated code is part of the check.
+    /// </summary>
+    [Test]
+    [Arguments("ref AssertionContext<string> context, string expected", "", true)]
+    [Arguments("ref AssertionContext<string> context, string expected", "", false)]
+    [Arguments("AssertionContext<string> context, out string expected", "expected = string.Empty;", true)]
+    [Arguments("AssertionContext<string> context, out string expected", "expected = string.Empty;", false)]
+    [Arguments("in AssertionContext<string> context, string expected", "", true)]
+    [Arguments("AssertionContext<string> context, ref readonly string expected", "", false)]
+    public async Task Pair_whose_rival_takes_an_argument_by_reference_is_generated(string rivalParameters, string assignment, bool rivalFirst)
+    {
+        var rival = $$"""
+            public MentionsAssertion({{rivalParameters}}, System.Collections.IEqualityComparer? comparer = null, bool negated = false) : base(context)
+            {
+                {{assignment}}
+                _expected = expected;
+                _negated = negated;
+            }
+            """;
+
+        var output = GenerateForHandWrittenPair(rivalFirst ? $"{rival}\n{ComparisonConstructor}" : $"{ComparisonConstructor}\n{rival}");
+
+        await Assert.That(output).Contains("(innerContext, expected, negated: false)");
+        await Assert.That(output).Contains("(innerContext, expected, negated: true)");
+    }
+
+    /// <summary>
+    /// When the only constructor that fits a method takes an argument by <c>ref</c>, the generated call
+    /// cannot reach it, so the method gets no counterpart rather than one that does not compile.
+    /// </summary>
+    [Test]
+    public async Task Pair_whose_only_fitting_constructor_takes_an_argument_by_reference_is_skipped()
+    {
+        var output = GenerateForHandWrittenPair("""
+            public MentionsAssertion(ref AssertionContext<string> context, string expected, bool negated) : base(context)
+            {
+                _expected = expected;
+                _negated = negated;
+            }
+
+            public MentionsAssertion(AssertionContext<string> context, string expected, System.StringComparison comparison, bool negated) : base(context)
+            {
+                _expected = expected;
+                _comparison = comparison;
+                _negated = negated;
+            }
+            """);
+
+        await Assert.That(output).DoesNotContain("(innerContext, expected, negated:");
+        await Assert.That(output).Contains("(innerContext, expected, comparison, negated: true)");
+    }
+
+    /// <summary>
+    /// An <c>internal</c> rival takes part in overload resolution only for a consumer that sees the
+    /// library's internals. Both consumers share one reference, and with it the generator's per-reference
+    /// cache, so the order they are generated in must not decide what either of them gets.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Internal_rival_counts_only_for_a_consumer_that_sees_it(bool friendFirst)
+    {
+        var library = MetadataReference.CreateFromImage(Compile("Lib",
+            HandWrittenPair($$"""
+                {{ComparisonConstructor}}
+
+                internal MentionsAssertion(AssertionContext<string> context, string expected, System.Collections.IEqualityComparer? comparer = null, bool negated = false) : base(context)
+                {
+                    _expected = expected;
+                    _negated = negated;
+                }
+                """).Replace("namespace Lib;", "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Friend\")]\nnamespace Lib;"),
+            [], generator: null).Image);
+
+        // Compiling each consumer is part of the check: the friend would get CS0121 from the call.
+        string friendOutput, strangerOutput;
+        if (friendFirst)
+        {
+            friendOutput = GenerateConsumer("Friend", library, "");
+            strangerOutput = GenerateConsumer("Stranger", library, NotMentionCall);
+        }
+        else
+        {
+            strangerOutput = GenerateConsumer("Stranger", library, NotMentionCall);
+            friendOutput = GenerateConsumer("Friend", library, "");
+        }
+
+        await Assert.That(friendOutput).DoesNotContain("(innerContext, expected, negated:");
+        await Assert.That(strangerOutput).Contains("(innerContext, expected, negated: false)");
+        await Assert.That(strangerOutput).Contains("(innerContext, expected, negated: true)");
+    }
+
+    private const string NotMentionCall = """
+        public static async Task Negative(string value) => await value.Should().NotMention("b");
+        """;
+
+    private static string GenerateConsumer(string assemblyName, MetadataReference library, string methods)
+        => Compile(assemblyName, $$"""
+            using System.Threading.Tasks;
+            using TUnit.Assertions.Should;
+            using TUnit.Assertions.Should.Extensions;
+
+            public static class Calls
+            {
+                {{methods}}
+            }
+            """, [library], new ShouldExtensionGenerator()).Generated.Single(x => x.Contains("ShouldMentionsAssertionExtensions"));
+
     private const string ComparisonConstructor = """
         public MentionsAssertion(AssertionContext<string> context, string expected, System.StringComparison comparison = System.StringComparison.Ordinal, bool negated = false) : base(context)
         {
@@ -272,7 +384,11 @@ public class NegatableAssertionTests
         """;
 
     private static string GenerateForHandWrittenPair(string constructors)
-        => Compile("Lib", Mentions(constructors) + """
+        => Compile("Lib", HandWrittenPair(constructors), [], new ShouldExtensionGenerator())
+            .Generated.Single(x => x.Contains("ShouldMentionsAssertionExtensions"));
+
+    private static string HandWrittenPair(string constructors)
+        => Mentions(constructors) + """
 
             public static class MentionsAssertionExtensions
             {
@@ -288,7 +404,7 @@ public class NegatableAssertionTests
                 public static MentionsAssertion DoesNotMention(this IAssertionSource<string> source, string expected, System.StringComparison comparison)
                     => new(source.Context, expected, comparison, negated: true);
             }
-            """, [], new ShouldExtensionGenerator()).Generated.Single(x => x.Contains("ShouldMentionsAssertionExtensions"));
+            """;
 
     private static string Mentions(string constructors, string attributes = "") => $$"""
         using System.Threading.Tasks;
