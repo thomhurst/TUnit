@@ -424,8 +424,8 @@ internal sealed class TypeChanges
 
     /// <summary>
     /// Whether the compiler writes types for a method, such as for its lambdas or as an iterator, or null when an edit of its body can
-    /// change which ones. It does not see those for a params span, whose need depends on the types in the call, or for a dynamic value that
-    /// another file declares.
+    /// change which ones. It does not see those for a params span, whose need depends on the types in the call, for a dynamic value that
+    /// another file declares, or for a method group that is the operand of an operator, such as in handler + Run.
     /// </summary>
     internal static bool? WritesTypes(MethodDeclarationSyntax before, MethodDeclarationSyntax after)
     {
@@ -516,7 +516,9 @@ internal sealed class TypeChanges
 
         static bool IsHandedOn(ExpressionSyntax value)
         {
-            while (value.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax or SwitchExpressionArmSyntax ||
+            var isCast = false;
+            while (value.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax or SwitchExpressionArmSyntax or
+                    PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } ||
                 value.Parent is ConditionalExpressionSyntax choice && choice.Condition != value ||
                 value.Parent is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression })
             {
@@ -525,11 +527,15 @@ internal sealed class TypeChanges
                     return false;
                 }
 
+                isCast |= outer is CastExpressionSyntax;
                 value = outer;
             }
 
-            return value.Parent is ArgumentSyntax or EqualsValueClauseSyntax or AssignmentExpressionSyntax or ReturnStatementSyntax or ArrowExpressionClauseSyntax or
-                InitializerExpressionSyntax;
+            // A cast makes a delegate that can be called at once. Operators on delegates are left out: they look like those on numbers.
+            return isCast && value.Parent is (InvocationExpressionSyntax or MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax) ||
+                value.Parent is AssignmentExpressionSyntax assignment && assignment.Right == value ||
+                value.Parent is YieldStatementSyntax or ArgumentSyntax or EqualsValueClauseSyntax or ReturnStatementSyntax or ArrowExpressionClauseSyntax or
+                    InitializerExpressionSyntax;
         }
     }
 
