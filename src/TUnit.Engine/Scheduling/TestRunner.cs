@@ -371,6 +371,7 @@ public sealed class TestRunner
         {
             // First, execute all dependencies recursively (without holding the limiter
             // semaphore — avoids deadlocks in dependency chains sharing a limiter).
+            var heldSlot = slotOwner is { HoldsParallelSlot: true };
             foreach (var dependency in test.Dependencies)
             {
                 await ExecuteTestAsync(dependency.Test, slotOwner, cancellationToken, observeSlotWait, heldKeys).ConfigureAwait(false);
@@ -384,6 +385,14 @@ public sealed class TestRunner
                         test.Context.SkipReason = "Skipped due to failed dependencies";
                     }
                     break;
+                }
+
+                // A dependency run inline gives this flow's slot back while it waits for shared
+                // work, and keeps none if the run is cancelled meanwhile. A test that would still
+                // run is then left unstarted, like the tests the cancelled run never started.
+                if (heldSlot && !slotOwner!.HoldsParallelSlot)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
             }
 

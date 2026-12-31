@@ -282,6 +282,63 @@ public class SharedWorkSlotTests
         await Assert.That(limiter.AvailableSlots).IsEqualTo(1);
     }
 
+    // The dependency gave back its dependent's slot to wait for the fixture, and the cancelled
+    // run left the dependent without one. It is skipped for its dependency, as when it kept the
+    // slot, or else left unstarted rather than run without a slot.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DependencyCancelledWithoutTheSlot_DependentDoesNotRunWithoutOne(bool proceedOnFailure)
+    {
+        var limiter = new MaxParallelismLimiter(() => 1);
+        await using var engine = new EngineSlice(limiter, SharedWork.Fixture);
+        using var cancellation = new CancellationTokenSource();
+        var starting = engine.StartWithoutSlot(engine.CreateSharingTest("starter"));
+        var dependency = engine.CreateSharingTest("dependency");
+        var dependent = engine.CreateTest("dependent", [], [dependency], proceedOnFailure);
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([dependent]);
+
+        var execution = await engine.StartInSlotAsync(dependent, cancellation.Token);
+        await Assert.That(dependent.HoldsParallelSlot).IsFalse();
+
+        cancellation.Cancel();
+        await execution.WaitAsync(HangTimeout);
+
+        await Assert.That(dependency.State).IsNotEqualTo(TestState.Passed);
+        await Assert.That(engine.BodyRan(dependent).IsCompleted).IsFalse();
+        await Assert.That(dependent.HasStartedExecution).IsEqualTo(!proceedOnFailure);
+        await Assert.That(dependent.Context.SkipReason).IsEqualTo(proceedOnFailure ? null : "Skipped due to failed dependencies");
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(1);
+        await Assert.That(limiter.DependencyWaits).IsEqualTo(0);
+
+        engine.Gate.SetResult();
+        await starting.WaitAsync(HangTimeout);
+    }
+
+    // Without a cancelled run the dependency takes the slot back, so the dependent runs in it.
+    [Test]
+    public async Task DependencyWhoseSharedWorkFails_DependentThatProceedsRunsInItsSlot()
+    {
+        var limiter = new MaxParallelismLimiter(() => 1);
+        await using var engine = new EngineSlice(limiter, SharedWork.Fixture);
+        var starting = engine.StartWithoutSlot(engine.CreateSharingTest("starter"));
+        var dependency = engine.CreateSharingTest("dependency");
+        var dependent = engine.CreateTest("dependent", [], [dependency], proceedOnFailure: true);
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([dependent]);
+
+        var execution = await engine.StartInSlotAsync(dependent);
+        await Assert.That(dependent.HoldsParallelSlot).IsFalse();
+
+        engine.Gate.SetException(new InvalidOperationException("container did not start"));
+        await CatchAsync(starting);
+        await execution.WaitAsync(HangTimeout);
+
+        await Assert.That(dependency.State).IsEqualTo(TestState.Failed);
+        await Assert.That(engine.BodyRan(dependent).IsCompletedSuccessfully).IsTrue();
+        await Assert.That(engine.HeldSlotInBody(dependent)).IsTrue();
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(1);
+    }
+
     private static async Task<Exception?> CatchAsync(Task task)
     {
         try
@@ -390,9 +447,18 @@ public class SharedWorkSlotTests
 
         public AbstractExecutableTest CreateUnrelatedTest(string id) => CreateTest(id, []);
 
-        public AbstractExecutableTest CreateTest(string id, object[] fixtures, AbstractExecutableTest[]? dependencies = null, Type? testClass = null)
+        public AbstractExecutableTest CreateTest(string id, object[] fixtures, AbstractExecutableTest[]? dependencies = null, bool proceedOnFailure = false, Type? testClass = null)
         {
             var test = TestRunnerTests.CreateTest(id, dependencies, testClass: testClass);
+            if (proceedOnFailure)
+            {
+                test.Dependencies = [.. test.Dependencies.Select(dependency => new ResolvedDependency
+                {
+                    Test = dependency.Test,
+                    Metadata = TestDependency.FromMethodName(dependency.Test.TestId, proceedOnFailure: true)
+                })];
+            }
+
             test.Context.InternalExecutableTest = test;
             test.Context.TestDetails = new TestDetails([])
             {
@@ -445,6 +511,13 @@ public class SharedWorkSlotTests
         // What TestCoordinator and TestExecutor.ExecuteAsync do for each test, in the same order.
         async ValueTask ITestCoordinator.ExecuteTestAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
         {
+            // As TestCoordinator does, a test with a skip reason runs nothing of its own.
+            if (!string.IsNullOrEmpty(test.Context.SkipReason))
+            {
+                test.SetResult(TestState.Skipped);
+                return;
+            }
+
             try
             {
                 await _executor.EnsureClassAndAssemblyHooksExecutedAsync(test, cancellationToken);
