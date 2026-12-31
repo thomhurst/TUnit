@@ -245,13 +245,9 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
             return AssertionResult.Passed;
         }
 
-        // The same instance (or both null) is equivalent to itself, unless a registered comparer says
-        // otherwise. A comparer can hold a rule as well as an equality ("not whitespace"), so it has
-        // to see this value, or any value inside it, just as it would for two separate instances.
-        // The walk below reads a shared instance only once: reading its members twice could disagree
-        // when a getter is not stable between reads.
-        var isSameInstance = ReferenceEquals(actual, expected);
-        if (isSameInstance && (actual == null || _comparers == null))
+        // The same instance (or both null) is equivalent to itself. Reading its members twice could
+        // disagree when a getter is not stable between reads.
+        if (ReferenceEquals(actual, expected))
         {
             return AssertionResult.Passed;
         }
@@ -303,7 +299,7 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
         // But don't treat generic value types as primitive if they contain ignored types
         if (TypeHelper.IsPrimitiveOrWellKnownType(actualType) && !ContainsIgnoredGenericArgument(actualType))
         {
-            if (!isSameInstance && !Equals(actual, expected))
+            if (!Equals(actual, expected))
             {
                 return AssertionResult.Failed($"Property {path} did not match{Environment.NewLine}Expected: {FormatValue(expected)}{Environment.NewLine}Received: {FormatValue(actual)}");
             }
@@ -335,7 +331,7 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
             && !(actual is string) && !(expected is string))
         {
             var actualList = actualEnumerable.Cast<object?>().ToList();
-            var expectedList = isSameInstance ? actualList : expectedEnumerable.Cast<object?>().ToList();
+            var expectedList = expectedEnumerable.Cast<object?>().ToList();
 
             // Items have no member of their own to read a declared type from, so the collection's
             // element type stands in for one. That is what lets a comparer reach a DateTime in a
@@ -392,7 +388,7 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
         // and avoids false positives from empty member lists.
         if (expectedMembers.Length == 0)
         {
-            if (!isSameInstance && !Equals(actual, expected))
+            if (!Equals(actual, expected))
             {
                 var label = string.IsNullOrEmpty(path) ? "Objects" : $"Property {path}";
                 return AssertionResult.Failed($"{label} did not match{Environment.NewLine}Expected: {FormatValue(expected)}{Environment.NewLine}Received: {FormatValue(actual)}");
@@ -426,12 +422,8 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
 
             object? actualValue;
 
-            if (isSameInstance)
-            {
-                actualValue = expectedValue;
-            }
             // In partial equivalency mode, skip members that don't exist on actual
-            else if (_usePartialEquivalency)
+            if (_usePartialEquivalency)
             {
                 var actualMember = ReflectionHelper.GetMemberInfo(actualType, member.Name);
                 if (actualMember == null)
@@ -459,7 +451,7 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
         }
 
         // In non-partial mode, check for extra properties on actual
-        if (!_usePartialEquivalency && !isSameInstance)
+        if (!_usePartialEquivalency)
         {
             var actualMembers = ReflectionHelper.GetMembersToCompare(actualType);
             var expectedMemberNames = new HashSet<string>(expectedMembers.Select(m => m.Name));
