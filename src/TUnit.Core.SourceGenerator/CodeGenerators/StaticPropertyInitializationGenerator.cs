@@ -11,6 +11,7 @@ using Microsoft.CodeAnalysis.Text;
 using TUnit.Core.SourceGenerator.Extensions;
 using TUnit.Core.SourceGenerator.Helpers;
 using TUnit.Core.SourceGenerator.CodeGenerators.Helpers;
+using TUnit.Core.SourceGenerator.Generators;
 using TUnit.Core.SourceGenerator.Models;
 using TUnit.Core.SourceGenerator.CodeGenerators.Formatting;
 
@@ -235,7 +236,7 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
                         {
                             Property = property,
                             DataSourceAttribute = dataSourceAttr
-                        })));
+                        }, compilation)));
                 }
             }
         }
@@ -289,7 +290,7 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
         return result.ToEquatableArray();
     }
 
-    private static PropertyWithDataSourceModel ToPropertyWithDataSourceModel(PropertyWithDataSource staticProperty)
+    private static PropertyWithDataSourceModel ToPropertyWithDataSourceModel(PropertyWithDataSource staticProperty, Compilation compilation)
     {
         var containingType = new ContainingType(
             staticProperty.Property.ContainingType.GloballyQualified(),
@@ -316,7 +317,7 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
         // Custom constructors may remap arguments; instantiate them through IDataSourceAttribute below.
         else if (DataSourceAttributeHelper.IsBuiltIn(attr.AttributeClass, "MethodDataSourceAttribute"))
         {
-            sourceAttribute = ParseMethodDataSourceWithAssignment(attr, staticProperty.Property.ContainingType);
+            sourceAttribute = ParseMethodDataSourceWithAssignment(attr, staticProperty.Property.ContainingType, compilation);
         }
         // Preserve the supported source families; direct IDataSourceAttribute implementations
         // retain their existing fallback behavior (including reflection-only fixture sources).
@@ -503,7 +504,7 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
         {
             if (methodDataSource.Data is not null)
             {
-                writer.AppendLine($"var data = {methodDataSource.Data}();");
+                writer.AppendLine($"var data = {methodDataSource.Data};");
                 writer.AppendLine("value = await global::TUnit.Core.Helpers.DataSourceHelpers.ProcessDataSourceResultGeneric(data);");
             }
         }
@@ -552,7 +553,7 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
         return new DataSourceAttribute.ArgumentsDataSource(null);
     }
 
-    private static DataSourceAttribute ParseMethodDataSourceWithAssignment(AttributeData attr, INamedTypeSymbol containingType)
+    private static DataSourceAttribute ParseMethodDataSourceWithAssignment(AttributeData attr, INamedTypeSymbol containingType, Compilation compilation)
     {
         if (attr.ConstructorArguments.Length < 1)
         {
@@ -573,7 +574,9 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
         else
         {
             methodName = attr.ConstructorArguments[0].Value.ToInvariantString();
-            targetType = containingType;
+            targetType = attr.AttributeClass is { IsGenericType: true }
+                ? attr.AttributeClass.TypeArguments[0]
+                : containingType;
         }
 
         if (string.IsNullOrEmpty(methodName) || targetType == null)
@@ -582,7 +585,11 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
         }
 
         var fullyQualifiedType = targetType.GloballyQualified();
-        return new DataSourceAttribute.MethodDataSource($"{fullyQualifiedType}.{methodName}");
+        var member = TestMetadataGenerator.ResolveMethodDataSourceMember(targetType, methodName, attr, compilation);
+        var memberAccess = $"{fullyQualifiedType}.{methodName}";
+        return new DataSourceAttribute.MethodDataSource(member is IPropertySymbol or IFieldSymbol
+            ? memberAccess
+            : $"{memberAccess}()");
     }
 
     private static void GenerateAsyncDataSourceGeneratorWithPropertyWithAssignment(CodeWriter writer, DataSourceAttribute.AsyncDataSource attr)
