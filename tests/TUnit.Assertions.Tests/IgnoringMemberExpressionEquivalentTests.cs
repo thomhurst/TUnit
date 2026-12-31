@@ -1135,4 +1135,88 @@ public class IgnoringMemberExpressionEquivalentTests
         await TUnitAssert.That(exception!.Message).Contains("also inherits a property of that name");
         await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
     }
+
+    /// <summary>
+    /// ((int[])(object)x.Name).Length casts a string to an array. The comparison compares the
+    /// string whole, so "Name.Length" is never a path it tests, and accepting it would exclude
+    /// nothing - while x.Numbers.Length on a real array keeps resolving.
+    /// </summary>
+    [Test]
+    public async Task Array_Length_Of_A_Value_Cast_To_An_Array_Is_Rejected()
+    {
+        var actual = CreateEntity();
+        var expected = CreateEntity();
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => ((int[])(object)x.Name!).Length))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("compares as a single value");
+        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
+
+        var negated = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .IgnoringMember(x => ((int[])(object)x.Name!).Length))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(negated!.Message).Contains("compares as a single value");
+        await TUnitAssert.That(negated.ParamName).IsEqualTo("selector");
+
+        // A class is never an array either, so its cast has no length the comparison reads.
+        var classCast = await GetRejection(x => ((int[])(object)x.Order).Length);
+        await TUnitAssert.That(classCast.Message).Contains("which is never an array");
+    }
+
+    public class StringIdBase
+    {
+        public string? Id { get; set; }
+    }
+
+    public interface IHasIntId
+    {
+        int Id { get; }
+    }
+
+    public class IntIdHidingEntity : StringIdBase, IHasIntId
+    {
+        public new int Id { get; set; }
+    }
+
+    /// <summary>
+    /// A property hidden with a different type stays listed beside the one that hides it, and the
+    /// comparison skips every listed member whose path is excluded, so excluding "Id" would also
+    /// suppress a difference in the hidden string Id that the selector never read.
+    /// </summary>
+    [Test]
+    public async Task Member_That_Hides_An_Inherited_Member_Of_Another_Type_Is_Rejected()
+    {
+        var actual = new IntIdHidingEntity { Id = 1 };
+        var expected = new IntIdHidingEntity { Id = 1 };
+        ((StringIdBase)actual).Id = "a";
+        ((StringIdBase)expected).Id = "b";
+
+        var exception = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsEquivalentTo(expected)
+                    .IgnoringMember(x => x.Id))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(exception!.Message).Contains("also exposes a hidden member of that name");
+        await TUnitAssert.That(exception.ParamName).IsEqualTo("selector");
+
+        var negated = await TUnitAssert.That(async () =>
+                await TUnitAssert.That(actual)
+                    .IsNotEquivalentTo(expected)
+                    .IgnoringMember(x => x.Id))
+            .Throws<ArgumentException>();
+
+        await TUnitAssert.That(negated!.Message).Contains("also exposes a hidden member of that name");
+
+        // Through the interface it implements, the selector reads the same hiding member.
+        var throughInterface = await GetRejection(actual, x => ((IHasIntId)x).Id);
+        await TUnitAssert.That(throughInterface.Message).Contains("also exposes a hidden member of that name");
+    }
 }

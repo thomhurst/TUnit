@@ -46,6 +46,9 @@ internal static class MemberPathResolver
             // path the string overload spells, and arrays are collections, which are accepted.
             if (body is UnaryExpression { NodeType: ExpressionType.ArrayLength } arrayLength)
             {
+                // The casts in front of the array are unwrapped like any other, so the receiver
+                // is validated the way GetRejection validates the receiver of a member read.
+                rejection = GetArrayLengthRejection(selector, arrayLength.Operand) ?? rejection;
                 parts.Insert(0, "Length");
                 body = UnwrapChainConversion(arrayLength.Operand);
                 continue;
@@ -172,7 +175,10 @@ internal static class MemberPathResolver
                        "the path to IgnoringMember(string) to exclude the name knowingly.";
             }
 
-            return null;
+            // A member hidden with a different type stays listed beside the one that hides it, and
+            // the comparison skips every listed member whose path is excluded - including the
+            // hidden declaration the selector never read.
+            return HasHiddenNamesake(type, member) ? HiddenNamesakeRejection(prefix, type) : null;
         }
 
         // A type that does not implement the interface itself leaves it to a derived type.
@@ -187,7 +193,7 @@ internal static class MemberPathResolver
         // shares the name, the path would silently exclude that one instead.
         if (comparedMember is not null && IsImplementedBy(type, property, comparedMember))
         {
-            return null;
+            return HasHiddenNamesake(type, comparedMember) ? HiddenNamesakeRejection(prefix, type) : null;
         }
 
         return $"{prefix} through an interface that '{type.Name}' implements explicitly, or with a member that is " +
@@ -195,6 +201,39 @@ internal static class MemberPathResolver
                "corresponds to that implementation. Select the public member directly, or pass the path to " +
                "IgnoringMember(string).";
     }
+
+    /// <summary>
+    /// Why the comparison has no "Length" path beneath the array the selector reads the length of,
+    /// or null when it may. ((int[])(object)x.Name).Length casts a string to an array: the
+    /// comparison compares the string whole, so no path beneath it is ever tested.
+    /// </summary>
+    private static string? GetArrayLengthRejection(LambdaExpression selector, Expression array)
+    {
+        var prefix = $"The member selector '{selector}' reads the length of '{array}'";
+
+        if (IsComparedAsSingleValue(array))
+        {
+            return $"{prefix}, which equivalency comparison compares as a single value, so no member path " +
+                   $"exists beneath it. Select '{UnwrapChainConversion(array)}' itself to ignore it.";
+        }
+
+        // Every type the value is seen as on the way must be one an array can be; otherwise the
+        // cast describes a value the comparison never meets as an array.
+        if (GetStaticTypes(array).FirstOrDefault(type => !type.IsAssignableFrom(array.Type)) is { } nonArray)
+        {
+            return $"{prefix}, but the value is a '{nonArray.Name}', which is never an array, so equivalency " +
+                   $"comparison has no length to read beneath it. Select '{UnwrapChainConversion(array)}' itself " +
+                   "to ignore it.";
+        }
+
+        return null;
+    }
+
+    private static string HiddenNamesakeRejection(string prefix, Type type)
+        => $"{prefix}, but '{type.Name}' also exposes a hidden member of that name declared with a different " +
+           "type, and equivalency comparison compares both under the same path. The path is only a name, so the " +
+           "exclusion would also suppress the hidden member the selector never read. Rename one of the two, or " +
+           "pass the path to IgnoringMember(string) to exclude the name knowingly.";
 
     /// <summary>
     /// Whether the comparison compares the value whole, as it does primitive and well-known types.
@@ -282,12 +321,33 @@ internal static class MemberPathResolver
         }
         catch (AmbiguousMatchException)
         {
-            // That lookup cannot resolve the name at all: a comparison that needs it throws
-            // before any exclusion applies, so there is nothing the path could suppress here.
+            // Several properties share the name: a member hidden with a different type, or an
+            // override with a more specific type. The exclusion check runs before this lookup, so
+            // the comparison does not throw for an excluded path; HasHiddenNamesake tells the two apart.
             return false;
         }
 
         return byName is not null && !IsSameMember(byName, selected);
+    }
+
+    /// <summary>
+    /// Whether the members the comparison lists for the type include another declaration of the
+    /// selected member's name that is not the selected member or one it overrides or is overridden by.
+    /// </summary>
+    [RequiresUnreferencedCode("Reads the members of the type the member is read from.")]
+    private static bool HasHiddenNamesake(Type type, MemberInfo selected)
+    {
+        foreach (var member in ReflectionHelper.GetMembersToCompare(type))
+        {
+            if (member.Name == selected.Name
+                && !IsSameMember(member, selected)
+                && !IsSameMember(selected, member))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
