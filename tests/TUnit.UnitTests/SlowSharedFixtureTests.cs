@@ -113,6 +113,23 @@ public class SlowSharedFixtureTests
         await Assert.That(outer.InnerWasReady).IsTrue();
     }
 
+    // When a test starts them, an object reached by paths of different lengths starts at the deepest.
+    [Test]
+    public async Task EagerFixture_StartsASharedDependency_BeforeEveryFixtureThatHoldsIt()
+    {
+        await using var engine = new EngineSlice();
+        var root = await ResolveAsync<DiamondFixture>(SharedType.Keyed, eager: true);
+        var test = engine.CreateTest(root);
+
+        engine.Eager.Start([test]);
+        await root.Short.Dependency.Started.WaitAsync(HangTimeout);
+        await Assert.That(root.Long.Dependent.DependencyWasReady).IsNull();
+
+        root.Short.Dependency.Gate.SetResult();
+        await engine.Eager.WaitAsync().WaitAsync(HangTimeout);
+        await Assert.That(root.Long.Dependent.DependencyWasReady).IsTrue();
+    }
+
     [Test]
     public async Task EagerFixture_IsLeftToItsTests_WhenItsResourcesBelongToATestAttempt()
     {
@@ -805,6 +822,49 @@ public class SlowSharedFixtureTests
         }
 
         public void Dispose() => IsDisposed = true;
+    }
+
+    // Reaches Dependency first through Short, then again one level deeper through Long.Dependent.
+    private sealed class DiamondFixture : IAsyncInitializer
+    {
+        public DiamondFixture()
+        {
+            Short = new ShortPath(new GatedFixture<DiamondFixture>());
+            Long = new LongPath(new DependentFixture(Short.Dependency));
+        }
+
+        public ShortPath Short { get; }
+
+        public LongPath Long { get; }
+
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class ShortPath(GatedFixture<DiamondFixture> dependency) : IAsyncInitializer
+    {
+        public GatedFixture<DiamondFixture> Dependency { get; } = dependency;
+
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class LongPath(DependentFixture dependent) : IAsyncInitializer
+    {
+        public DependentFixture Dependent { get; } = dependent;
+
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class DependentFixture(GatedFixture<DiamondFixture> dependency) : IAsyncInitializer
+    {
+        public GatedFixture<DiamondFixture> Dependency { get; } = dependency;
+
+        public bool? DependencyWasReady { get; private set; }
+
+        public Task InitializeAsync()
+        {
+            DependencyWasReady = Dependency.Gate.Task.IsCompletedSuccessfully;
+            return Task.CompletedTask;
+        }
     }
 
     private class UndisposableFixture : ICancellableAsyncInitializer

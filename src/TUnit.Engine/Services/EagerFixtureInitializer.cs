@@ -1,5 +1,4 @@
 using TUnit.Core;
-using TUnit.Core.Discovery;
 using TUnit.Core.Interfaces;
 
 namespace TUnit.Engine.Services;
@@ -79,10 +78,10 @@ internal sealed class EagerFixtureInitializer(
 
     private void StartFixture(object fixture)
     {
-        ObjectGraph graph;
+        SortedList<int, HashSet<object>> levels;
         try
         {
-            graph = objectGraphDiscoveryService.DiscoverNestedObjectGraph(fixture);
+            levels = objectGraphDiscoveryService.DiscoverTrackableObjectGraph(fixture);
         }
         catch (Exception)
         {
@@ -90,7 +89,20 @@ internal sealed class EagerFixtureInitializer(
             return;
         }
 
-        var depths = graph.GetDepthsDescending().Select(depth => graph.GetObjectsAtDepth(depth).ToArray()).ToArray();
+        // An object reached by paths of different lengths starts at the deepest, as when a test starts it,
+        // so that it is ready before every object that holds it.
+        var seen = new HashSet<object>(Core.Helpers.ReferenceEqualityComparer<object>.Instance);
+        var depthList = new List<object[]>(levels.Count);
+        for (var i = levels.Count - 1; i >= 0; i--)
+        {
+            var objects = levels.Values[i].Where(seen.Add).ToArray();
+            if (objects.Length > 0)
+            {
+                depthList.Add(objects);
+            }
+        }
+
+        var depths = depthList.ToArray();
 
         // The resources of these belong to a test attempt, so there is nothing to initialize without one.
         if (depths.Any(static objects => objects.Any(static obj => obj is ITestAttemptInitializer)))

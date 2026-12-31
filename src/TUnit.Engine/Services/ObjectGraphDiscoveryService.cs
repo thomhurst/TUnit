@@ -43,6 +43,27 @@ internal sealed class ObjectGraphDiscoveryService
         return _discoverer.DiscoverNestedObjectGraph(rootObject, cancellationToken);
     }
 
+    /// <summary>
+    /// Discovers nested objects from a single root as tracking a test does: an object reached at several
+    /// depths is listed at each of them, so starting the deepest first starts it before all that hold it.
+    /// </summary>
+    public SortedList<int, HashSet<object>> DiscoverTrackableObjectGraph(object rootObject)
+    {
+        if (_discoverer is ObjectGraphDiscoverer discoverer)
+        {
+            return discoverer.DiscoverTrackableObjectGraph(rootObject, CancellationToken.None);
+        }
+
+        var graph = _discoverer.DiscoverNestedObjectGraph(rootObject);
+        var levels = new SortedList<int, HashSet<object>>();
+        foreach (var depth in graph.GetDepthsDescending())
+        {
+            levels[depth] = new HashSet<object>(graph.GetObjectsAtDepth(depth), Core.Helpers.ReferenceEqualityComparer<object>.Instance);
+        }
+
+        return levels;
+    }
+
     public async ValueTask VisitTestInstanceGraphAsync(object instance, TestContext context,
         ITestInstancePropertyExecutor? executor, Func<ObjectGraph, CancellationToken, Task> visit, CancellationToken cancellationToken)
     {
