@@ -934,9 +934,16 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         {
             var adapter = createAdapter(sourceType);
 
-            // Missing code can also surface at the first call instead of at creation. Calling an
-            // async iterator only allocates it, so this never reads the null source.
-            _ = adapter(null!, CancellationToken.None);
+            // Missing code can also surface at the first call or, for an async iterator, only at
+            // its first MoveNextAsync, so the probe enumerates once. EnumerateAsObjects<T> ends a
+            // null source at once, so this runs no user code and completes synchronously.
+            var probe = adapter(null!, CancellationToken.None).GetAsyncEnumerator();
+            var moveNext = probe.MoveNextAsync();
+
+            if (!moveNext.IsCompleted || moveNext.GetAwaiter().GetResult())
+            {
+                return EnumerateReflectively;
+            }
 
             return adapter;
         }
@@ -1040,6 +1047,12 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         object source,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        // Only the probe in CreateAdapterOrFallBack passes null: a real source is never null.
+        if (source is null)
+        {
+            yield break;
+        }
+
         await foreach (var item in ((IAsyncEnumerable<T>)source).WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             yield return item;

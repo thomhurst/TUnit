@@ -255,8 +255,34 @@ public class AsyncDataSourceReflectiveEnumerationTests
         await Assert.That(await Read(adapter, new StructEnumerated())).IsEquivalentTo(new object?[] { 1, 2 }, CollectionOrdering.Matching);
     }
 
+    // Calling an async iterator only allocates it, so a runtime missing the code for its
+    // MoveNext reports that at the first MoveNextAsync, after the call already succeeded.
+    [Test]
+    public async Task AdapterThatFailsAtItsFirstMoveNextFallsBackToTheReflectiveWalk()
+    {
+        var adapter = MethodDataSourceAttribute.CreateAdapterOrFallBack(
+            typeof(StructEnumerated),
+            static _ => static (_, _) => new FailsAtMoveNext());
+
+        await Assert.That(adapter.Method.Name).IsEqualTo(nameof(MethodDataSourceAttribute.EnumerateReflectively));
+        await Assert.That(await Read(adapter, new StructEnumerated())).IsEquivalentTo(new object?[] { 1, 2 }, CollectionOrdering.Matching);
+    }
+
+    private sealed class FailsAtMoveNext : IAsyncEnumerable<object?>, IAsyncEnumerator<object?>
+    {
+        public object? Current => null;
+
+        public IAsyncEnumerator<object?> GetAsyncEnumerator(CancellationToken cancellationToken = default) => this;
+
+        public ValueTask<bool> MoveNextAsync() => throw new NotSupportedException("no code was generated");
+
+        public ValueTask DisposeAsync() => default;
+    }
+
     // The fallback yields the same rows, so a delegate path that stopped working would otherwise
-    // go unnoticed and only cost the speed it exists for.
+    // go unnoticed and only cost the speed it exists for. The probe enumerates the delegate once,
+    // which must neither reject it nor leave state behind, for a value-type and a reference-type
+    // element alike.
     [Test]
     public async Task AdapterIsTheDelegateWhereDynamicCodeIsSupported()
     {
@@ -266,6 +292,17 @@ public class AsyncDataSourceReflectiveEnumerationTests
 
         await Assert.That(adapter.Method.Name).IsEqualTo("EnumerateAsObjects");
         await Assert.That(await Read(adapter, new StructEnumerated())).IsEquivalentTo(new object?[] { 1, 2 }, CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task AdapterIsTheDelegateForAReferenceTypeElement()
+    {
+        var adapter = MethodDataSourceAttribute.CreateAdapterOrFallBack(
+            typeof(RowsWithIntInterfaceFirst),
+            MethodDataSourceAttribute.CreateDelegateAdapter);
+
+        await Assert.That(adapter.Method.Name).IsEqualTo("EnumerateAsObjects");
+        await Assert.That(await Read(adapter, new RowsWithIntInterfaceFirst())).IsEquivalentTo(new object?[] { "first", "second" }, CollectionOrdering.Matching);
     }
 
     private static async Task<List<object?>> Read(
