@@ -276,6 +276,42 @@ public class ImpactTests
     }
 
     [Test]
+    public async Task Git_Does_Not_List_A_File_Deleted_Without_Staging()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var root = directory.FullName;
+            await Repository.GitAsync(root, "init", "--quiet");
+            await File.WriteAllTextAsync(Path.Combine(root, "App.csproj"), "<Project />");
+            await File.WriteAllTextAsync(Path.Combine(root, "Kept.cs"), "// kept");
+            await File.WriteAllTextAsync(Path.Combine(root, "Deleted.cs"), "// deleted");
+            await Repository.GitAsync(root, "add", ".");
+            await Repository.GitAsync(root, "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                "commit", "--no-gpg-sign", "--no-verify", "-m", "baseline");
+            File.Delete(Path.Combine(root, "Deleted.cs"));
+
+            var deleted = await Repository.ReadAsync("HEAD", root);
+            await Repository.GitAsync(root, "checkout", "--", "Deleted.cs");
+            var restored = await Repository.ReadAsync("HEAD", root);
+
+            await Assert.That(deleted.Files).IsEquivalentTo(["App.csproj", "Kept.cs"]);
+            await Assert.That(deleted.Changes).IsEquivalentTo(["Deleted.cs"]);
+            await Assert.That(restored.Files).IsEquivalentTo(["App.csproj", "Deleted.cs", "Kept.cs"]);
+        }
+        finally
+        {
+            // Git can mark objects read-only on Windows.
+            foreach (var file in directory.EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                file.Attributes = FileAttributes.Normal;
+            }
+
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
     public async Task Clean_Tree_Selects_Nothing()
     {
         await Assert.That(Plan()).IsEmpty();
