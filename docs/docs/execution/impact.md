@@ -270,11 +270,11 @@ Impact does not follow the XML documentation file that the compiler writes, or t
 Impact keeps a test when it cannot follow the code and its project depends on the change:
 
 - The code passes an assembly or module to a library outside .NET, or looks up a type by a computed name.
-- The code lists the types of an assembly, such as with `Assembly.GetTypes()`, unless the edit only changes method bodies and the test only looks at what it finds, such as names, base types or attributes. Listing the types of referenced assemblies always keeps the test. A body that gains or loses a lambda, a local function, an anonymous type, an array or a `switch` case can change the list, because the compiler writes types for those. Impact does not see the types that it writes for some `params` spans.
+- The code lists the types of an assembly, such as with `Assembly.GetTypes()`, unless the edit only changes method bodies and the test only looks at what it finds, such as names, base types or attributes. Listing the types of referenced assemblies always keeps the test. A body that gains or loses a lambda, a local function, an anonymous type, an array or a `switch` case can change the list, because the compiler writes types for those. Impact does not see the types that it writes for some `params` spans, or for operations on a `dynamic` value that another file declares.
 - The code uses `dynamic`, unless only arguments are dynamic, the methods of that name are yours and not generic, and the result is dropped or gets a static type at once.
 - The test starts a process, an Aspire project or a `WebApplicationFactory`.
 - The code calls a registration method of a library, an `IServiceCollection` extension that takes no type arguments, and that library or one it references can search assemblies or look up types by name. Impact reads that from the compiled library.
-- The code adds MVC or Razor, and the edit removes a type or changes its bases, attributes or modifiers, or your code decides itself what MVC finds, such as with an `IApplicationFeatureProvider`. Other edits only count when a controller, page, view component, tag helper or component of the test project or its references can reach them.
+- The code adds MVC or Razor, and the edit removes a type or changes its bases, attributes or modifiers, or your code decides itself what MVC finds, such as with an `IApplicationFeatureProvider` or an `IApplicationModelConvention`. Other edits only count when a controller, page, view component, tag helper or component of the test project or its references can reach them.
 
 A test that starts an application without a project reference to it needs a [declared link](#declare-other-links), as without this option.
 

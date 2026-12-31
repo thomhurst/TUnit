@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -423,12 +424,15 @@ internal sealed class TypeChanges
 
     /// <summary>
     /// Whether the compiler writes types for a method, such as for its lambdas or as an iterator, or null when an edit of its body can
-    /// change which ones. It does not see those for a static method group or a params span, whose need depends on the types in the call.
+    /// change which ones. It does not see those for a params span, whose need depends on the types in the call, or for a dynamic value that
+    /// another file declares.
     /// </summary>
     internal static bool? WritesTypes(MethodDeclarationSyntax before, MethodDeclarationSyntax after)
     {
         var (old, current) = (Written(before), Written(after));
-        if (!old.Shapes.SequenceEqual(current.Shapes, StringComparer.Ordinal) || !old.Groups.SetEquals(current.Groups) || old.Captures || current.Captures)
+        if (!old.Shapes.SequenceEqual(current.Shapes, StringComparer.Ordinal) || !old.Groups.SetEquals(current.Groups) || old.Captures || current.Captures ||
+            // Every operation on a dynamic value gets a type, and only its declaration, which can be anywhere in the file, names dynamic.
+            NamesDynamic.GetValue(before.SyntaxTree, FindDynamic).Value || NamesDynamic.GetValue(after.SyntaxTree, FindDynamic).Value)
         {
             return null;
         }
@@ -442,8 +446,7 @@ internal sealed class TypeChanges
             var shapes = functions.Concat(nodes.Where(node => node is AnonymousObjectCreationExpressionSyntax or CollectionExpressionSyntax or
                     InitializerExpressionSyntax { RawKind: (int)SyntaxKind.ArrayInitializerExpression } or StackAllocArrayCreationExpressionSyntax or
                     ImplicitStackAllocArrayCreationExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.Utf8StringLiteralExpression })).Select(Text)
-                .Concat(nodes.Where(node => node is YieldStatementSyntax or
-                    IdentifierNameSyntax { Identifier.ValueText: "dynamic" }).Select(node => node.Kind().ToString()).Distinct())
+                .Concat(nodes.Where(node => node is YieldStatementSyntax).Select(node => node.Kind().ToString()).Distinct())
                 // The number of cases, and whether they cover every value, decide whether the compiler writes a hash or an exception for them.
                 .Concat(nodes.Select(node => node switch
                 {
@@ -464,14 +467,59 @@ internal sealed class TypeChanges
                 _ => null
             }).OfType<string>().ToHashSet(StringComparer.Ordinal);
             var captures = functions.Any(function => function.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => declared.Contains(name.Identifier.ValueText)));
-            // A static method that is handed on is kept in a type of its own. By its name, as methods are written.
-            var groups = nodes.OfType<SimpleNameSyntax>().Where(name => char.IsUpper(name.Identifier.ValueText.FirstOrDefault()) &&
-                    (name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : (SyntaxNode)name).Parent is
-                        ArgumentSyntax or EqualsValueClauseSyntax or AssignmentExpressionSyntax or ReturnStatementSyntax or ArrowExpressionClauseSyntax)
+            // A static method that is handed on is kept in a type of its own. Any name that is not known to be a variable can be one.
+            var variables = nodes.Select(node => (Name: node switch
+            {
+                ParameterSyntax parameter => parameter.Identifier.ValueText,
+                VariableDeclaratorSyntax variable => variable.Identifier.ValueText,
+                SingleVariableDesignationSyntax variable => variable.Identifier.ValueText,
+                ForEachStatementSyntax loop => loop.Identifier.ValueText,
+                CatchDeclarationSyntax caught => caught.Identifier.ValueText,
+                _ => null
+            }, Scope: node)).Where(variable => variable.Name != null).ToLookup(variable => variable.Name!, variable => Scope(variable.Scope), StringComparer.Ordinal);
+            var fields = (method.Parent as TypeDeclarationSyntax)?.Members.SelectMany(member => member switch
+            {
+                BaseFieldDeclarationSyntax field => field.Declaration.Variables.Select(variable => variable.Identifier.ValueText),
+                PropertyDeclarationSyntax property => [property.Identifier.ValueText],
+                _ => []
+            }).ToHashSet(StringComparer.Ordinal) ?? [];
+            var groups = nodes.OfType<SimpleNameSyntax>().Where(name => name.Parent is MemberAccessExpressionSyntax access && access.Name == name
+                    ? IsHandedOn(access)
+                    : IsHandedOn(name) && !fields.Contains(name.Identifier.ValueText) &&
+                        !variables[name.Identifier.ValueText].Any(scope => scope.Span.Contains(name.Span)))
                 .Select(name => name.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
             return (shapes, groups, captures);
         }
+
+        // The code that can name a variable. One that is too small only keeps tests.
+        static SyntaxNode Scope(SyntaxNode variable) => variable is ForEachStatementSyntax ? variable : variable.Ancestors().First(node => node is
+            BlockSyntax or SwitchSectionSyntax or SwitchExpressionArmSyntax or ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or
+            UsingStatementSyntax or FixedStatementSyntax or CatchClauseSyntax or AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or MethodDeclarationSyntax);
+
+        static bool IsHandedOn(ExpressionSyntax value)
+        {
+            while (value.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax or SwitchExpressionArmSyntax ||
+                value.Parent is ConditionalExpressionSyntax choice && choice.Condition != value ||
+                value.Parent is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression })
+            {
+                if ((value.Parent is SwitchExpressionArmSyntax ? value.Parent.Parent : value.Parent) is not ExpressionSyntax outer)
+                {
+                    return false;
+                }
+
+                value = outer;
+            }
+
+            return value.Parent is ArgumentSyntax or EqualsValueClauseSyntax or AssignmentExpressionSyntax or ReturnStatementSyntax or ArrowExpressionClauseSyntax or
+                InitializerExpressionSyntax;
+        }
     }
+
+    // Whether a file names dynamic, which one edit can ask for each of its methods.
+    private static readonly ConditionalWeakTable<SyntaxTree, StrongBox<bool>> NamesDynamic = new();
+
+    private static StrongBox<bool> FindDynamic(SyntaxTree tree) =>
+        new(tree.GetRoot().DescendantNodes().Any(node => node is IdentifierNameSyntax { Identifier.ValueText: "dynamic" }));
 
     /// <summary>Every type and delegate, with the parts of a partial type together.</summary>
     private static Dictionary<string, SyntaxNode[]> Declarations(SyntaxNode root) => root.DescendantNodes()

@@ -84,10 +84,22 @@ internal sealed class Reachability
         // The member that makes MVC or Razor find controllers, pages and components in the assemblies of the test host.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? FindsMvcTypes { get; set; }
-        // Names of called methods that another type declares than the one the call looks in first: a base type, an extension class or a
-        // using static directive. Such a call can have bound to a method that the edit took away.
+        // Called methods that another type declares than the one the call looks in first: a base type, an extension class or a using static
+        // directive. By name, with the types whose members and bases the call looks in, or AnyType when it can look anywhere. Such a call
+        // can have bound to a method that the edit took away.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        public HashSet<string>? Fallbacks { get; set; }
+        public Dictionary<string, HashSet<string>>? Fallbacks { get; set; }
+
+        internal void AddFallback(string method, IEnumerable<string> types)
+        {
+            Fallbacks ??= new(StringComparer.Ordinal);
+            if (!Fallbacks.TryGetValue(method, out var all))
+            {
+                Fallbacks.Add(method, all = new(StringComparer.Ordinal));
+            }
+
+            all.UnionWith(types);
+        }
     }
 
     internal sealed class Type
@@ -226,9 +238,9 @@ internal sealed class Reachability
             member.UsesFound |= source.UsesFound;
             member.ReadsAttributes |= source.ReadsAttributes;
             member.FindsMvcTypes ??= source.FindsMvcTypes;
-            if (source.Fallbacks != null)
+            foreach (var (method, types) in source.Fallbacks ?? [])
             {
-                (member.Fallbacks ??= new(StringComparer.Ordinal)).UnionWith(source.Fallbacks);
+                member.AddFallback(method, types);
             }
 
             member.Calls.UnionWith(source.Calls);
@@ -418,12 +430,15 @@ internal sealed class Reachability
     internal static string MetadataName(string key) => string.Join(".", key.Split('.').Select(part =>
         part.IndexOf('<') is var start && start < 0 ? part : part[..start] + "`" + (part.Count(c => c == ',') + 1)));
 
+    // Stands for every type where a call can look for a method anywhere, which is not the key of a type.
+    private const string AnyType = "*";
+
     // Integer IDs and reused buffers: a large suite follows thousands of tests through tens of thousands of members.
     private sealed class Graph
     {
         private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers,
             bool FindsFields, bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers, bool OnlyRegisters, string[] Eager, int[] Asks, bool Positional,
-            string[] Resources, string? ListsTypes, bool UsesFound, bool ReadsAttributes, string? FindsMvcTypes, string[] Fallbacks);
+            string[] Resources, string? ListsTypes, bool UsesFound, bool ReadsAttributes, string? FindsMvcTypes, Dictionary<string, HashSet<string>>? Fallbacks);
         private sealed record TypeNode(int[] Bases, int[] Members, int[] Tests, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
@@ -464,6 +479,8 @@ internal sealed class Reachability
         private Touched? _touched;
         private (int Types, int Members, int MembersChanged, int InterfaceMembersAdded, int Resources, int Redeclared) _touchedCount;
         private bool[] _touchedTypes = [];
+        // The types in which a call can have found a method whose declaration changed: its type and those that inherit it, by its name.
+        private readonly Dictionary<string, HashSet<string>> _redeclaredIn = new(StringComparer.Ordinal);
         private bool[] _membersChanged = [];
         private bool[] _resourceMatched = [];
         // A changed type nested in this one, possibly removed.
@@ -484,7 +501,7 @@ internal sealed class Reachability
                     Types(member.Uses), member.Unknown, member.FindsMembers, member.FindsFields, member.InvokesMembers, Types(member.Attributes),
                     member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray(), member.OnlyRegisters && !member.Ordinary,
                     member.Eager?.ToArray() ?? [], Types(member.Asks ?? []), member.Positional, member.Resources?.ToArray() ?? [],
-                    member.ListsTypes, member.UsesFound, member.ReadsAttributes, member.FindsMvcTypes, member.Fallbacks?.ToArray() ?? []);
+                    member.ListsTypes, member.UsesFound, member.ReadsAttributes, member.FindsMvcTypes, member.Fallbacks);
                 Set(nodes, Id(_members, key), node);
             }
 
@@ -696,10 +713,12 @@ internal sealed class Reachability
             }
 
             // An interface call can have run the method before its declaration changed, and runs a default now. No call shows that.
+            _redeclaredIn.Clear();
             foreach (var (method, types) in touched.Redeclared)
             {
                 var redeclared = new Stack<string>(types);
                 var redeclaredSeen = new HashSet<string>(StringComparer.Ordinal);
+                _redeclaredIn.Add(method, redeclaredSeen);
                 while (redeclared.TryPop(out var key))
                 {
                     if (!redeclaredSeen.Add(key))
@@ -712,7 +731,7 @@ internal sealed class Reachability
                         pending.Push(key);
                     }
 
-                    foreach (var child in derived.GetValueOrDefault(key) ?? [])
+                    foreach (var child in (derived.GetValueOrDefault(key) ?? []).Concat(implementers.GetValueOrDefault(key) ?? []))
                     {
                         redeclared.Push(child);
                     }
@@ -851,7 +870,8 @@ internal sealed class Reachability
                 }
 
                 // The call can have run a method whose declaration the edit changed, and binds to another type now.
-                if (node.Fallbacks.Length > 0 && node.Fallbacks.Any(touched.Redeclared.ContainsKey))
+                if (_redeclaredIn.Count > 0 && node.Fallbacks?.Any(pair => _redeclaredIn.TryGetValue(pair.Key, out var types) &&
+                        (pair.Value.Contains(AnyType) || pair.Value.Overlaps(types))) == true)
                 {
                     return (node.Key, null);
                 }
@@ -1795,9 +1815,10 @@ internal sealed class Reachability
                     IsNamed(contract, "Microsoft.AspNetCore.Razor.TagHelpers.ITagHelper") || IsNamed(contract, "Microsoft.AspNetCore.Razor.TagHelpers.ITagHelperComponent"));
         }
 
-        // Code of its own can make MVC find any type.
+        // Code of its own can make MVC find any type, or add controllers and actions to what it found.
         private static bool ExtendsMvc(INamedTypeSymbol type) =>
-            type.AllInterfaces.Any(contract => IsNamed(contract, "Microsoft.AspNetCore.Mvc.ApplicationParts.IApplicationFeatureProvider")) ||
+            type.AllInterfaces.Any(contract => IsNamed(contract, "Microsoft.AspNetCore.Mvc.ApplicationParts.IApplicationFeatureProvider") ||
+                IsNamed(contract, "Microsoft.AspNetCore.Mvc.ApplicationModels.IApplicationModelConvention")) ||
             Bases(type).Any(current => IsNamed(current, "Microsoft.AspNetCore.Mvc.ApplicationParts.ApplicationPart") ||
                 IsNamed(current, "Microsoft.AspNetCore.Mvc.ApplicationParts.ApplicationPartFactory"));
 
@@ -2927,6 +2948,8 @@ internal sealed class Reachability
             }
 
             ITypeSymbol? first;
+            // Every type that the call looks in, which it does in order.
+            INamedTypeSymbol[] scopes;
             if (name.Parent is MemberAccessExpressionSyntax access && access.Name == name)
             {
                 first = model.GetTypeInfo(access.Expression, token).Type;
@@ -2935,17 +2958,34 @@ internal sealed class Reachability
                 {
                     return;
                 }
+
+                scopes = first is INamedTypeSymbol receiver ? [receiver] : [];
             }
             else
             {
                 first = name.Parent is MemberBindingExpressionSyntax || name.FirstAncestorOrSelf<TypeDeclarationSyntax>() is not { } declaration
                     ? null
                     : model.GetDeclaredSymbol(declaration, token);
+                scopes = first is INamedTypeSymbol inner ? [.. Containers(inner)] : [];
             }
 
-            if (!SymbolEqualityComparer.Default.Equals(first?.OriginalDefinition, (method.ReducedFrom ?? method).ContainingType?.OriginalDefinition))
+            var declaring = (method.ReducedFrom ?? method).ContainingType?.OriginalDefinition;
+            if (SymbolEqualityComparer.Default.Equals(first?.OriginalDefinition, declaring))
             {
-                (member.Fallbacks ??= new(StringComparer.Ordinal)).Add(method.Name);
+                return;
+            }
+
+            // An extension class or a using static directive can come from anywhere. One that has the method now can have hidden another before.
+            var inherits = method.MethodKind == MethodKind.Ordinary && scopes.Any(scope => Bases(scope).Concat(scope.AllInterfaces)
+                .Any(type => SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, declaring)));
+            member.AddFallback(method.Name, inherits ? scopes.Select(TypeKey) : [AnyType]);
+
+            static IEnumerable<INamedTypeSymbol> Containers(INamedTypeSymbol type)
+            {
+                for (var current = type; current != null; current = current.ContainingType)
+                {
+                    yield return current;
+                }
             }
         }
 
@@ -2993,14 +3033,15 @@ internal sealed class Reachability
             return false;
         }
 
-        // The types of what a value of the type can hold.
+        // The types of what a value of the type can hold. The members count as declared, next to the type arguments that they can have:
+        // those of a Node<T> with a Node<List<T>> would never end.
         private IEnumerable<ITypeSymbol> Held(ITypeSymbol type) => type switch
         {
             IArrayTypeSymbol array => [array.ElementType],
-            INamedTypeSymbol named => named.TypeArguments
+            INamedTypeSymbol named => AllTypeArguments(named)
                 .Concat(named.IsTupleType ? named.TupleElements.Select(element => element.Type) : [])
                 .Concat((named.IsAnonymousType || InSource(named)) && named.TypeKind != TypeKind.Enum
-                    ? named.GetMembers().Where(member => !member.IsStatic).SelectMany(member => member switch
+                    ? named.OriginalDefinition.GetMembers().Where(member => !member.IsStatic).SelectMany(member => member switch
                     {
                         IPropertySymbol property => [property.Type],
                         IFieldSymbol field => [field.Type],
@@ -3009,7 +3050,7 @@ internal sealed class Reachability
                             constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(token) is TypeDeclarationSyntax) =>
                             constructor.Parameters.Select(parameter => parameter.Type),
                         _ => Enumerable.Empty<ITypeSymbol>()
-                    }).Concat(named.BaseType is { } root ? [root] : [])
+                    }).Concat(named.OriginalDefinition.BaseType is { } root ? [root] : [])
                     : []),
             _ => []
         };

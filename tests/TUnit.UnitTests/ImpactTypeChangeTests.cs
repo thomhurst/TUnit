@@ -1746,6 +1746,21 @@ public class ImpactTypeChangeTests
         await Assert.That(Select(files, Edit(files, ("Lib.cs", old, text)))).IsEqualTo("Calls").Because(scenario);
     }
 
+    // The call looks in types that never had the edited method, so it cannot have run it.
+    [Test]
+    [Arguments("inherited call", "_ = new Other().Edited(1);")]
+    [Arguments("inherited call without a receiver", "_ = new Other().Go();")]
+    public async Task A_Call_Of_An_Unrelated_Method_With_The_Same_Name_Is_Not_Kept(string scenario, string use)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib; public class Root { public int Edited(int a) => 1; } public class Other : Root { public int Go() => Edited(1); } " +
+                "public class Base { public int Edited(long a) => 1; } public class Middle : Base { public int Edited(int a) => a; } public class Leaf : Middle { }",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void Unrelated() { " + use + " } [Test] public void Calls() => _ = new Leaf().Edited(1); }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "public int Edited(int a) => a;", "public int Edited(string a) => 1;")))).IsEqualTo("Calls").Because(scenario);
+    }
+
     [Test]
     public async Task A_Name_From_A_Static_Import_That_Binds_To_Another_Type_After_The_Edit_Is_Kept()
     {

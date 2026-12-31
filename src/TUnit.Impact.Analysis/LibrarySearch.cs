@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 
 namespace TUnit.ImpactAnalysis;
@@ -12,8 +11,8 @@ namespace TUnit.ImpactAnalysis;
 /// </summary>
 internal static class LibrarySearch
 {
-    // Whether the code of an assembly names such a member, by the path of its file.
-    private static readonly ConcurrentDictionary<string, bool> Known = new(StringComparer.Ordinal);
+    // Whether the code of an assembly names such a member, by its module version ID: a build can replace the file at a path.
+    private static readonly ConcurrentDictionary<Guid, bool> Known = new();
 
     /// <summary>The methods that make MVC and Razor find controllers, pages and components in the assemblies of the application.</summary>
     internal static bool FindsMvcTypes(string method) =>
@@ -29,13 +28,13 @@ internal static class LibrarySearch
         var pending = new Stack<IAssemblySymbol>([library]);
         while (pending.TryPop(out var assembly))
         {
-            if (compilation.GetMetadataReference(assembly) is not PortableExecutableReference { FilePath: { } path } || !File.Exists(path) ||
-                Known.GetOrAdd(path, Read))
+            if (compilation.GetMetadataReference(assembly) is not PortableExecutableReference { FilePath: { } path } || IsInReferenceFolder(path) ||
+                assembly.GetMetadata()?.GetModules() is not [var module, ..] || Known.GetOrAdd(module.GetModuleVersionId(), static (_, code) => Read(code), module))
             {
                 return true;
             }
 
-            foreach (var reference in assembly.Modules.SelectMany(module => module.ReferencedAssemblySymbols))
+            foreach (var reference in assembly.Modules.SelectMany(part => part.ReferencedAssemblySymbols))
             {
                 if (!InFramework(reference.Identity) && seen.Add(reference.Identity.Name))
                 {
@@ -54,32 +53,38 @@ internal static class LibrarySearch
         assembly.Name.StartsWith("System.", StringComparison.Ordinal) && Convert.ToHexString(assembly.PublicKeyToken.AsSpan()) is
             "B77A5C561934E089" or "B03F5F7F11D50A3A" or "7CEC85D7BEA7798E" or "CC7B13FFCD2DDD51" or "31BF3856AD364E35" or "ADB9793829DDAE60";
 
-    private static bool Read(string path)
+    // Packages keep reference assemblies in this folder. Not all of them have the attribute.
+    private static bool IsInReferenceFolder(string path) =>
+        Path.GetDirectoryName(path)?.Split('/', '\\').Contains("ref", StringComparer.OrdinalIgnoreCase) == true;
+
+    private static bool Read(ModuleMetadata module)
     {
-        // Packages keep reference assemblies in this folder. Not all of them have the attribute.
-        if (Path.GetDirectoryName(path)?.Split('/', '\\').Contains("ref", StringComparer.OrdinalIgnoreCase) == true)
+        try
+        {
+            var reader = module.GetMetadataReader();
+            var assemblyTypes = reader.TypeReferences.Where(handle => Name(reader, handle) is "System.Reflection.Assembly" or "System.Reflection.Module")
+                .Select(handle => CodedIndex.TypeDefOrRefOrSpec(handle)).ToHashSet();
+            return IsReferenceAssembly(reader) || NamesSearch(reader) || reader.MemberReferences.Any(handle => Finds(reader, reader.GetMemberReference(handle), assemblyTypes));
+        }
+        catch (Exception error) when (error is IOException or BadImageFormatException or InvalidOperationException)
         {
             return true;
         }
+    }
 
-        try
+    // Reflection and dynamic calls find a member by a text in the code, such as typeof(Assembly).GetMethod("GetTypes").
+    private static bool NamesSearch(MetadataReader reader)
+    {
+        for (var text = MetadataTokens.UserStringHandle(1); !text.IsNil && MetadataTokens.GetHeapOffset(text) < reader.GetHeapSize(HeapIndex.UserString); text = reader.GetNextHandle(text))
         {
-            using var stream = File.OpenRead(path);
-            using var image = new PEReader(stream);
-            if (!image.HasMetadata)
+            if (reader.GetUserString(text) is "GetTypes" or "GetExportedTypes" or "GetForwardedTypes" or "DefinedTypes" or "ExportedTypes" or
+                "get_DefinedTypes" or "get_ExportedTypes" or "FindTypes")
             {
                 return true;
             }
+        }
 
-            var reader = image.GetMetadataReader();
-            var assemblyTypes = reader.TypeReferences.Where(handle => Name(reader, handle) is "System.Reflection.Assembly" or "System.Reflection.Module")
-                .Select(handle => CodedIndex.TypeDefOrRefOrSpec(handle)).ToHashSet();
-            return IsReferenceAssembly(reader) || reader.MemberReferences.Any(handle => Finds(reader, reader.GetMemberReference(handle), assemblyTypes));
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException)
-        {
-            return true;
-        }
+        return false;
     }
 
     private static bool IsReferenceAssembly(MetadataReader reader) => reader.IsAssembly && reader.GetAssemblyDefinition().GetCustomAttributes().Any(handle =>
@@ -100,6 +105,8 @@ internal static class LibrarySearch
         {
             "System.Reflection.Assembly" => name is "GetType" or "GetTypes" or "GetExportedTypes" or "GetForwardedTypes" or "CreateInstance" or
                 "get_DefinedTypes" or "get_ExportedTypes" or "get_EntryPoint",
+            // The same as extension methods.
+            "System.Reflection.AssemblyExtensions" => name is "GetTypes" or "GetExportedTypes",
             "System.Reflection.Module" => name is "GetType" or "GetTypes" or "FindTypes" || name.StartsWith("Resolve", StringComparison.Ordinal),
             // The static ones look a type up by its name.
             "System.Type" => name is "GetType" or "GetTypeFromProgID" or "GetTypeFromCLSID" && !reader.GetBlobReader(member.Signature).ReadSignatureHeader().IsInstance,
