@@ -28,7 +28,7 @@ public class EncodingIsSingleByteAssertion : Assertion<System.Text.Encoding>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)

@@ -18,6 +18,14 @@ public class MyTestClass
 }
 ```
 
+## Run or skip tests by operating system
+
+Import `TUnit.Core.Enums` for the `OS` flags. Use `[RunOn(OS.Windows | OS.MacOS)]` to run a test on either Windows or macOS. Use `[ExcludeOn(OS.Android | OS.iOS)]` to skip a test on Android or iOS.
+
+On modern .NET, the available flags are `OS.Windows`, `OS.Linux`, `OS.MacOS`, `OS.Browser`, `OS.Android`, `OS.iOS`, `OS.tvOS` and `OS.MacCatalyst`. .NET reports Android separately from Linux, so the existing Linux check excludes Android. To cover both, use `OS.Linux | OS.Android`. TUnit checks Mac Catalyst separately, so use `OS.iOS | OS.MacCatalyst` for both Apple targets.
+
+On .NET Framework, only Windows, Linux and macOS checks are available. The old spelling `OS.MacOs` still works in 1.x. Use `OS.MacOS` in new code.
+
 ## Custom Logic
 
 The `SkipAttribute` can be inherited and custom logic plugged into it, so it only skips the test if it meets certain criteria.

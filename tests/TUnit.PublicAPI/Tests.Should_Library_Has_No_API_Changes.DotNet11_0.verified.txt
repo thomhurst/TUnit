@@ -358,8 +358,10 @@ namespace .
     {
         public static ..ShouldAssertion<bool> BeFalse(this ..IShouldSource<bool> source) { }
         public static ..ShouldAssertion<bool?> BeFalse(this ..IShouldSource<bool?> source) { }
+        public static ..ShouldAssertion<object> BeFalse(this ..IShouldSource<object> source) { }
         public static ..ShouldAssertion<bool> BeTrue(this ..IShouldSource<bool> source) { }
         public static ..ShouldAssertion<bool?> BeTrue(this ..IShouldSource<bool?> source) { }
+        public static ..ShouldAssertion<object> BeTrue(this ..IShouldSource<object> source) { }
     }
     public static class ShouldByteAssertions
     {
@@ -884,6 +886,15 @@ namespace .
     {
         public static ..ShouldAssertion<string> StartWith(this ..IShouldSource<string> source, string expected, [.("expected")] string? expectedExpression = null) { }
         public static ..ShouldAssertion<string> StartWith(this ..IShouldSource<string> source, string expected,  comparison, [.("expected")] string? expectedExpression = null, [.("comparison")] string? comparisonExpression = null) { }
+    }
+    public static class ShouldTimeIsCloseToAssertionExtensions
+    {
+        public static ..ShouldAssertion<> BeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ..ShouldAssertion<> BeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ..ShouldAssertion<> BeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ..ShouldAssertion<> NotBeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ..ShouldAssertion<> NotBeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
+        public static ..ShouldAssertion<> NotBeCloseTo(this ..IShouldSource<> source,  expected,  tolerance, [.("expected")] string? expectedExpression = null, [.("tolerance")] string? toleranceExpression = null) { }
     }
     public static class ShouldTimeOnlyAssertionExtensions
     {

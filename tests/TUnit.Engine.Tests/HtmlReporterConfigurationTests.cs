@@ -21,6 +21,7 @@ public class HtmlReporterConfigurationTests
     private string? _disableArtifactUpload;
     private string? _aggregateReports;
     private string? _aggregateDirectory;
+    private string? _gitHubToken;
 
     [Before(HookType.Test)]
     public void SnapshotConfiguration()
@@ -33,12 +34,15 @@ public class HtmlReporterConfigurationTests
         _disableArtifactUpload = Environment.GetEnvironmentVariable("TUNIT_DISABLE_ARTIFACT_UPLOAD");
         _aggregateReports = Environment.GetEnvironmentVariable("TUNIT_AGGREGATE_REPORTS");
         _aggregateDirectory = Environment.GetEnvironmentVariable("TUNIT_AGGREGATE_DIR");
+        _gitHubToken = Environment.GetEnvironmentVariable("GITHUB_TOKEN");
 
         Environment.SetEnvironmentVariable("TUNIT_DISABLE_HTML_REPORTER", null);
         Environment.SetEnvironmentVariable("TUNIT_DISABLE_JSON_REPORT", null);
         Environment.SetEnvironmentVariable("TUNIT_DISABLE_ARTIFACT_UPLOAD", null);
         Environment.SetEnvironmentVariable("TUNIT_AGGREGATE_REPORTS", null);
         Environment.SetEnvironmentVariable("TUNIT_AGGREGATE_DIR", null);
+        // In CI, the reports these tests generate would otherwise be published to the pull request.
+        Environment.SetEnvironmentVariable("GITHUB_TOKEN", null);
     }
 
     [After(HookType.Test)]
@@ -52,6 +56,7 @@ public class HtmlReporterConfigurationTests
         Environment.SetEnvironmentVariable("TUNIT_DISABLE_ARTIFACT_UPLOAD", _disableArtifactUpload);
         Environment.SetEnvironmentVariable("TUNIT_AGGREGATE_REPORTS", _aggregateReports);
         Environment.SetEnvironmentVariable("TUNIT_AGGREGATE_DIR", _aggregateDirectory);
+        Environment.SetEnvironmentVariable("GITHUB_TOKEN", _gitHubToken);
     }
 
     [Test]

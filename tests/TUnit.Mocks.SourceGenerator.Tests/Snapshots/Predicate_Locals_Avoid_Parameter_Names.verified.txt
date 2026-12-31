@@ -110,6 +110,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IService;M0:Send`0(0:string~0:string~0:string)|void;M1:Escaped`0(0:string~0:string)|void;M2:Generic`1(0:__fa_value_1~1:int)|void;";
         public static IService_Send_M0_MockCall Send(this global::TUnit.Mocks.Mock<global::IService> mock, global::TUnit.Mocks.Arguments.Arg<string> value, global::TUnit.Mocks.Arguments.Arg<string> __fa_value, global::TUnit.Mocks.Arguments.Arg<string> __fa_value_1)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { value.Matcher, __fa_value.Matcher, __fa_value_1.Matcher };
@@ -276,7 +277,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IService_Send_M0_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<IService_Send_M0_MockCall>
     {
-        internal IService_Send_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IService_Send_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>
@@ -297,7 +298,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IService_Escaped_M1_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<IService_Escaped_M1_MockCall>
     {
-        internal IService_Escaped_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IService_Escaped_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>
@@ -318,7 +319,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IService_Generic_M2_MockCall<__fa_value_1> : global::TUnit.Mocks.VoidMockMethodCallBase<IService_Generic_M2_MockCall<__fa_value_1>>
     {
-        internal IService_Generic_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IService_Generic_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>

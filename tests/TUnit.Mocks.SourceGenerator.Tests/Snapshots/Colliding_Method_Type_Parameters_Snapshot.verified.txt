@@ -366,6 +366,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_IConstrained_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.IConstrained<T>;M0:Select`2(0:TMethod)|TOther;";
         extension<T>(global::TUnit.Mocks.Mock<global::TestNamespace.IConstrained<T>> mock)
         {
             public TestNamespace_IConstrained_T__Select_M0_MockCall<TMethod, TOther, T> Select<TMethod, TOther>(global::TUnit.Mocks.Arguments.Arg<TMethod> value) where TOther : TMethod
@@ -448,7 +449,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_IConstrained_T__Select_M0_MockCall<TMethod, TOther, T> : global::TUnit.Mocks.MockMethodCallBase<TestNamespace_IConstrained_T__Select_M0_MockCall<TMethod, TOther, T>, TOther> where TOther : TMethod
     {
-        internal TestNamespace_IConstrained_T__Select_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public TestNamespace_IConstrained_T__Select_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -604,6 +605,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_IMethodNamed_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.IMethodNamed<T>;M0:TMethod`1(0:TMethod2)|void;";
         extension<T>(global::TUnit.Mocks.Mock<global::TestNamespace.IMethodNamed<T>> mock)
         {
             public TestNamespace_IMethodNamed_T__TMethod_M0_MockCall<TMethod2, T> TMethod<TMethod2>(global::TUnit.Mocks.Arguments.Arg<TMethod2> value)
@@ -686,7 +688,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_IMethodNamed_T__TMethod_M0_MockCall<TMethod2, T> : global::TUnit.Mocks.VoidMockMethodCallBase<TestNamespace_IMethodNamed_T__TMethod_M0_MockCall<TMethod2, T>>
     {
-        internal TestNamespace_IMethodNamed_T__TMethod_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public TestNamespace_IMethodNamed_T__TMethod_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>
@@ -839,6 +841,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_IOutbox_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.IOutbox<T>;P0:Db[]|T;M1:Invoke`1(0:object)|TMethod;";
         extension<T>(global::TUnit.Mocks.Mock<global::TestNamespace.IOutbox<T>> mock)
         {
             public TestNamespace_IOutbox_T__Invoke_M1_MockCall<TMethod, T> Invoke<TMethod>(global::TUnit.Mocks.Arguments.Arg<object> message)
@@ -927,7 +930,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_IOutbox_T__Invoke_M1_MockCall<TMethod, T> : global::TUnit.Mocks.MockMethodCallBase<TestNamespace_IOutbox_T__Invoke_M1_MockCall<TMethod, T>, TMethod>
     {
-        internal TestNamespace_IOutbox_T__Invoke_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public TestNamespace_IOutbox_T__Invoke_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -1100,6 +1103,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_IParameterNamed_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.IParameterNamed<T>;M0:Invoke`1(0:int~0:TMethod2)|void;";
         extension<T>(global::TUnit.Mocks.Mock<global::TestNamespace.IParameterNamed<T>> mock)
         {
             public TestNamespace_IParameterNamed_T__Invoke_M0_MockCall<TMethod2, T> Invoke<TMethod2>(global::TUnit.Mocks.Arguments.Arg<int> TMethod, global::TUnit.Mocks.Arguments.Arg<TMethod2> value)
@@ -1212,7 +1216,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_IParameterNamed_T__Invoke_M0_MockCall<TMethod2, T> : global::TUnit.Mocks.VoidMockMethodCallBase<TestNamespace_IParameterNamed_T__Invoke_M0_MockCall<TMethod2, T>>
     {
-        internal TestNamespace_IParameterNamed_T__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public TestNamespace_IParameterNamed_T__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>
@@ -1400,6 +1404,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_IStore_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.IStore<T>;M0:Put`1(0:TKey~0:T)|void;M1:Convert`1(0:TMethod)|T;";
         extension<T>(global::TUnit.Mocks.Mock<global::TestNamespace.IStore<T>> mock)
         {
             public TestNamespace_IStore_T__Put_M0_MockCall<TKey, T> Put<TKey>(global::TUnit.Mocks.Arguments.Arg<TKey> key, global::TUnit.Mocks.Arguments.Arg<T> value) where TKey : notnull
@@ -1543,7 +1548,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_IStore_T__Put_M0_MockCall<TKey, T> : global::TUnit.Mocks.VoidMockMethodCallBase<TestNamespace_IStore_T__Put_M0_MockCall<TKey, T>> where TKey : notnull
     {
-        internal TestNamespace_IStore_T__Put_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public TestNamespace_IStore_T__Put_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>
@@ -1564,7 +1569,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_IStore_T__Convert_M1_MockCall<TMethod, T> : global::TUnit.Mocks.MockMethodCallBase<TestNamespace_IStore_T__Convert_M1_MockCall<TMethod, T>, T>
     {
-        internal TestNamespace_IStore_T__Convert_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public TestNamespace_IStore_T__Convert_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -1737,6 +1742,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_ITaken_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.ITaken<T>;M0:Use`2(0:TMethod2~0:TMethod)|void;";
         extension<T>(global::TUnit.Mocks.Mock<global::TestNamespace.ITaken<T>> mock)
         {
             public TestNamespace_ITaken_T__Use_M0_MockCall<TMethod2, TMethod, T> Use<TMethod2, TMethod>(global::TUnit.Mocks.Arguments.Arg<TMethod2> first, global::TUnit.Mocks.Arguments.Arg<TMethod> second)
@@ -1849,7 +1855,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_ITaken_T__Use_M0_MockCall<TMethod2, TMethod, T> : global::TUnit.Mocks.VoidMockMethodCallBase<TestNamespace_ITaken_T__Use_M0_MockCall<TMethod2, TMethod, T>>
     {
-        internal TestNamespace_ITaken_T__Use_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public TestNamespace_ITaken_T__Use_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>

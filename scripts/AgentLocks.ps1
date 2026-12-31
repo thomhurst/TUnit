@@ -164,6 +164,24 @@ $lockKey = "tunit:agent-lock:$LockName"
 $metaKey = "tunit:agent-lock-meta:$LockName"
 $deferKey = "tunit:agent-defer:$LockName"
 
+# Stop Redis after ten minutes with no caller and no held lock: one always-running
+# container keeps Docker's whole VM in memory. Every verb starts it again, and the
+# append-only file keeps locks and deferrals. The watcher opens one connection per
+# check, so any larger step in the count means a caller used Redis.
+$redisCommand = @'
+(
+  idle=0 last=0
+  while sleep 60; do
+    set -- $(printf 'INFO stats\nKEYS *:agent-lock:*\n' | redis-cli | tr -d '\r' |
+      awk -F: '/^total_connections_received:/ { seen = $2 } /:agent-lock:/ { held = 1 } END { print seen + 0, held + 0 }')
+    if [ $1 -eq $((last + 1)) ] && [ $2 -eq 0 ]; then idle=$((idle + 1)); else idle=0; fi
+    last=$1
+    [ $idle -lt 10 ] || redis-cli shutdown
+  done
+) &
+exec docker-entrypoint.sh redis-server --save '' --appendonly yes --appendfsync everysec
+'@.Replace("`r", '')
+
 function Ensure-AgentRedis {
     # One inspect tells missing vs stopped vs running: error exit = missing,
     # 'false' = stopped, 'true' = running. Warm path (the common loop case) costs
@@ -183,8 +201,8 @@ function Ensure-AgentRedis {
         $found = $LASTEXITCODE -eq 0
     }
     if (-not $found) {
-        docker run -d --name $redisContainer --restart unless-stopped -v "${redisContainer}-data:/data" redis:7-alpine `
-            redis-server --save '' --appendonly yes --appendfsync everysec 2>$null | Out-Null
+        docker run -d --name $redisContainer --restart no -v "${redisContainer}-data:/data" redis:7-alpine `
+            sh -c $redisCommand 2>$null | Out-Null
     }
     else {
         docker start $redisContainer | Out-Null
@@ -219,7 +237,7 @@ function Read-Token {
     if ($t) { $t.Trim() } else { $null }
 }
 
-if ($Verb -ne 'status') { Ensure-AgentRedis }
+Ensure-AgentRedis
 
 switch ($Verb) {
 

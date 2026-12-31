@@ -8,7 +8,7 @@ public sealed class ITestEnum_T_Mock<T> : global::TUnit.Mocks.Mock<global::ITest
     internal ITestEnum_T_Mock(global::ITestEnum<T> mockObject, global::TUnit.Mocks.MockEngine<global::ITestEnum<T>> engine)
         : base(mockObject, engine) { }
 
-    global::System.Collections.Generic.IEnumerator<T> global::System.Collections.Generic.IEnumerable<T>.GetEnumerator() => Object.GetEnumerator();
+    global::System.Collections.Generic.IEnumerator<T> global::System.Collections.Generic.IEnumerable<T>.GetEnumerator() => ((global::System.Collections.Generic.IEnumerable<T>)Object).GetEnumerator();
 
     global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => ((global::System.Collections.IEnumerable)Object).GetEnumerator();
 }
@@ -79,6 +79,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ITestEnum_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ITestEnum<T>;M0:GetEnumerator`0()|global::System.Collections.Generic.IEnumerator<T>;";
         public static global::TUnit.Mocks.MockMethodCall<global::System.Collections.Generic.IEnumerator<T>> GetEnumerator<T>(this global::TUnit.Mocks.Mock<global::ITestEnum<T>> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();

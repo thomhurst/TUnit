@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using TUnit.Core.Discovery;
 
 namespace TUnit.Core.Interfaces.SourceGenerator;
 
@@ -66,6 +67,17 @@ public sealed class PropertyInjectionMetadata
         init => _sourceGenGetter = value;
     }
 
+    // Keep the resolved declaration with the cached delegate. A legacy registration
+    // can name a derived type even though discovery reads the base property.
+    private sealed class ReflectedGetter(PropertyInfo property)
+    {
+        internal Type? DeclaringType => property.DeclaringType;
+        internal object? Read(object instance) => ObjectGraphDiscoverer.ReadReflectedGetter(property, instance);
+    }
+
+    internal static Func<object, object?> CreateReflectedGetter(PropertyInfo property) => new ReflectedGetter(property).Read;
+    internal Type GetterDeclaringType => (GetOrCreateGetter()?.Target as ReflectedGetter)?.DeclaringType ?? ContainingType;
+
     /// <summary>
     /// Returns a delegate that reads the property value from a given instance, or <c>null</c>
     /// when the property is not readable (callers should skip such properties). Uses the
@@ -89,15 +101,42 @@ public sealed class PropertyInjectionMetadata
             return ReferenceEquals(cached, s_notReadableSentinel) ? null : cached;
         }
 
-        var property = ContainingType.GetProperty(PropertyName);
-        var computed = property is null || !property.CanRead
-            ? s_notReadableSentinel
-            : (Func<object, object?>)(obj => property.GetValue(obj));
+        // Legacy registrations can name a derived type instead of the annotated declaration.
+        PropertyInfo? property = null;
+        for (var type = ContainingType; type != null && property == null; type = type.BaseType)
+        {
+            property = type.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+                BindingFlags.Static | BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null);
+        }
+        property ??= ContainingType.GetProperty(PropertyName);
+        var computed = property is not null && FindReadableDeclaration(property) is { } readable
+            ? CreateReflectedGetter(readable)
+            : s_notReadableSentinel;
 
         // Benign race: both racers compute equivalent delegates; CompareExchange makes the
         // winner visible to any subsequent reader without a lock.
         Interlocked.CompareExchange(ref _cachedGetter, computed, null);
         var winner = _cachedGetter!;
         return ReferenceEquals(winner, s_notReadableSentinel) ? null : winner;
+    }
+
+    /// <summary>
+    /// Returns the declaration to read <paramref name="property"/> through, or null when it is not readable.
+    /// A setter-only override inherits the getter from its virtual slot. A new write-only property has its
+    /// own slot and must not read the hidden property.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2075",
+        Justification = "The base declaration is preserved with the annotated type whose properties are injected.")]
+    internal static PropertyInfo? FindReadableDeclaration(PropertyInfo property)
+    {
+        if (property is { CanRead: false, SetMethod.IsVirtual: true } &&
+            property.SetMethod.GetBaseDefinition().DeclaringType is { } origin && origin != property.DeclaringType &&
+            origin.GetProperty(property.Name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+                BindingFlags.DeclaredOnly, null, property.PropertyType, Type.EmptyTypes, null) is { } inherited)
+        {
+            property = inherited;
+        }
+
+        return property.CanRead ? property : null;
     }
 }

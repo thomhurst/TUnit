@@ -1,5 +1,4 @@
-﻿using System.Runtime.InteropServices;
-using TUnit.Core.Enums;
+﻿using TUnit.Core.Enums;
 
 namespace TUnit.Core;
 
@@ -29,16 +28,16 @@ namespace TUnit.Core;
 ///
 /// // Skip on both Windows and Linux
 /// [Test, ExcludeOn(OS.Windows | OS.Linux)]
-/// public void MacOsOnlyTest()
+/// public void NonWindowsAndNonLinuxTest()
 /// {
-///     // This test will only run on macOS
+///     // This test will run on macOS and other non-Windows, non-Linux platforms
 /// }
 ///
-/// // Skip on all supported platforms (essentially always skips the test)
-/// [Test, ExcludeOn(OS.Windows | OS.Linux | OS.MacOs | OS.Browser)]
-/// public void NeverRunTest()
+/// // Skip on desktop platforms and browsers
+/// [Test, ExcludeOn(OS.Windows | OS.Linux | OS.MacOS | OS.Browser)]
+/// public void SkipDesktopAndBrowserTest()
 /// {
-///     // This test will not run on any supported platform
+///     // This test will skip desktop platforms and browsers
 /// }
 /// </code>
 /// </example>
@@ -49,18 +48,5 @@ public sealed class ExcludeOnAttribute(OS OperatingSystem) : SkipAttribute($"Thi
 {
     /// <inheritdoc />
     public override Task<bool> ShouldSkip(TestRegisteredContext context)
-    {
-        // Check if the current platform matches any of the excluded operating systems
-        var shouldSkip =
-            OperatingSystem.HasFlag(OS.Windows) && RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            || (OperatingSystem.HasFlag(OS.Linux) && RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-            || (OperatingSystem.HasFlag(OS.MacOs) && RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-#if NET
-            || (OperatingSystem.HasFlag(OS.Browser) && System.OperatingSystem.IsBrowser())
-#endif
-            ;
-
-        // Return true if the test should be skipped (if we're on an excluded OS)
-        return Task.FromResult(shouldSkip);
-    }
+        => Task.FromResult(OperatingSystem.MatchesCurrentPlatform());
 }

@@ -32,7 +32,7 @@ public sealed class IEnumerableString_ContainsMatchAsync_String_Assertion : Asse
 
         if (exception != null)
         {
-            return AssertionResult.Failed($"threw {exception.GetType().FullName}");
+            return AssertionResult.Failed($"threw {exception.GetType().FullName}", exception);
         }
 
         if (value is null)

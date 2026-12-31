@@ -154,6 +154,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IAsyncService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IAsyncService;M0:GetValueAsync`0(0:string)|global::System.Threading.Tasks.Task<string>;M1:DoWorkAsync`0()|global::System.Threading.Tasks.Task;M2:ComputeAsync`0(0:int)|global::System.Threading.Tasks.ValueTask<int>;M3:InitializeAsync`0(0:global::System.Threading.CancellationToken)|global::System.Threading.Tasks.ValueTask;";
         public static IAsyncService_GetValueAsync_M0_MockCall GetValueAsync(this global::TUnit.Mocks.Mock<global::IAsyncService> mock, global::TUnit.Mocks.Arguments.Arg<string> key)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { key.Matcher };
@@ -250,7 +251,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IAsyncService_GetValueAsync_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<IAsyncService_GetValueAsync_M0_MockCall, string>
     {
-        internal IAsyncService_GetValueAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IAsyncService_GetValueAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -332,7 +333,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IAsyncService_DoWorkAsync_M1_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<IAsyncService_DoWorkAsync_M1_MockCall>
     {
-        internal IAsyncService_DoWorkAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IAsyncService_DoWorkAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Return a pre-built Task directly (e.g., from a TaskCompletionSource).</summary>
@@ -346,7 +347,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IAsyncService_ComputeAsync_M2_MockCall : global::TUnit.Mocks.MockMethodCallBase<IAsyncService_ComputeAsync_M2_MockCall, int>
     {
-        internal IAsyncService_ComputeAsync_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IAsyncService_ComputeAsync_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -436,7 +437,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IAsyncService_InitializeAsync_M3_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<IAsyncService_InitializeAsync_M3_MockCall>
     {
-        internal IAsyncService_InitializeAsync_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IAsyncService_InitializeAsync_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Return a pre-built ValueTask directly (e.g., from a TaskCompletionSource).</summary>

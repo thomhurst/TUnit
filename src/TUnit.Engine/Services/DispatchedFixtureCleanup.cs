@@ -176,6 +176,12 @@ internal sealed class DispatchedFixtureCleanup
             Volatile.Write(ref s_detached, [.. s_detached, test]);
             SignalCapacityChange();
         }
+        Retain(execution);
+    }
+
+    // Cancelled static initialization owns resources but has no test or parallel constraints.
+    internal void Retain(Task execution)
+    {
         lock (_lock) _pending = _pending is { IsCompleted: false } previous ? Task.WhenAll(previous, ObserveAsync(execution)) : ObserveAsync(execution);
     }
 

@@ -4,6 +4,7 @@ namespace TUnit.Core.Interfaces;
 /// Resolves data sources at compile-time for AOT-safe test execution.
 /// This interface enables source generators to evaluate data attributes during build.
 /// </summary>
+[Obsolete("TUnit does not use this type. Implement IDataSourceAttribute for custom data sources. This type will be removed in TUnit v2.")]
 public interface ICompileTimeDataResolver
 {
     /// <summary>
@@ -39,6 +40,7 @@ public interface ICompileTimeDataResolver
 /// Resolved data for source generation.
 /// Contains all data that was successfully resolved at compile-time.
 /// </summary>
+[Obsolete("TUnit does not use this type. Implement IDataSourceAttribute for custom data sources. This type will be removed in TUnit v2.")]
 public sealed class CompileTimeResolvedData
 {
     /// <summary>

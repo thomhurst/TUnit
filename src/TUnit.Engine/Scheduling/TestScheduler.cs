@@ -186,6 +186,7 @@ internal sealed class TestScheduler : ITestScheduler
             // lock entirely. Once enabled, the flag is monotonic — dynamic batches
             // that introduce NIP later (see ExecuteDynamicBatchAsync) keep it on.
             MarkGlobalNotInParallelTests(groupedTests);
+            MarkKeyedNotInParallelTests(groupedTests);
 
             // Execute tests according to their grouping
             await ExecuteGroupedTestsAsync(groupedTests, cancellationToken).ConfigureAwait(false);
@@ -474,7 +475,18 @@ internal sealed class TestScheduler : ITestScheduler
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
-    private async Task ExecuteAllPhasesAsync(GroupedTests groupedTests, CancellationToken cancellationToken)
+    /// <param name="groupedTests">The tests to run.</param>
+    /// <param name="cancellationToken">Stops the run.</param>
+    /// <param name="earlierGroups">
+    /// Completes once the ParallelGroups of earlier dynamic batches have finished; this batch's
+    /// groups start only then, so different groups never overlap. <c>null</c> for the main set.
+    /// </param>
+    /// <param name="groupsDone">Completed once this batch's groups have finished.</param>
+    /// <param name="keyedQueued">
+    /// Completed once this batch's keyed tests (outside ParallelGroups) have taken or queued
+    /// for their keys.
+    /// </param>
+    private async Task ExecuteAllPhasesAsync(GroupedTests groupedTests, CancellationToken cancellationToken, Task? earlierGroups = null, TaskCompletionSource? groupsDone = null, TaskCompletionSource? keyedQueued = null)
     {
         // Unconstrained Parallel and KeyedNotInParallel buckets share no state — keyed tests
         // only block other tests sharing a key (per docs/parallelism.md). Running them
@@ -497,7 +509,11 @@ internal sealed class TestScheduler : ITestScheduler
         {
             if (_logger.IsTraceEnabled)
                 await _logger.LogTraceAsync($"Starting {groupedTests.KeyedNotInParallel.Length} keyed NotInParallel tests").ConfigureAwait(false);
-            keyedPhase = _constraintKeyScheduler.ExecuteTestsWithConstraintsAsync(groupedTests.KeyedNotInParallel, cancellationToken).AsTask();
+            keyedPhase = _constraintKeyScheduler.ExecuteTestsWithConstraintsAsync(groupedTests.KeyedNotInParallel, cancellationToken, keyedQueued).AsTask();
+        }
+        else
+        {
+            keyedQueued?.TrySetResult();
         }
 
         Task? parallelPhase = null;
@@ -510,6 +526,11 @@ internal sealed class TestScheduler : ITestScheduler
         }
 
         await RunPhasesConcurrentlyAsync(keyedPhase, parallelPhase).ConfigureAwait(false);
+
+        if (earlierGroups is not null && (groupedTests.ParallelGroups.Count > 0 || groupedTests.ConstrainedParallelGroups.Count > 0))
+        {
+            await earlierGroups.ConfigureAwait(false);
+        }
 
         // Each ParallelGroup runs to completion before the next — tests are bucketed
         // into a group precisely because they must not overlap with tests in another group.
@@ -551,6 +572,8 @@ internal sealed class TestScheduler : ITestScheduler
             await RunPhasesConcurrentlyAsync(groupKeyedPhase, unconstrainedPhase).ConfigureAwait(false);
         }
 
+        groupsDone?.TrySetResult();
+
         if (groupedTests.NotInParallel.Length > 0)
         {
             if (_logger.IsTraceEnabled)
@@ -562,58 +585,68 @@ internal sealed class TestScheduler : ITestScheduler
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
     private async Task ProcessDynamicTestQueueAsync(CancellationToken cancellationToken)
     {
-        var dynamicTests = new List<AbstractExecutableTest>();
+        // Batches run side by side rather than one after another: a batch can wait for a
+        // [NotInParallel] key, or the global lock, held by a running test that in turn waits
+        // for a dynamic test that arrives in a later batch. Awaiting each batch before reading
+        // the queue again would then never schedule that later test.
+        var batches = new List<Task>();
 
-        // Use async signaling instead of polling to eliminate IOCP overhead
-        while (await WaitForDynamicTestsAsync(cancellationToken).ConfigureAwait(false))
+        // ParallelGroups still run one batch after another: each batch's groups wait for
+        // those of the batches before it (see ExecuteAllPhasesAsync). Keyed tests queue for
+        // their keys in batch order too, so a later batch's test cannot take a key ahead of
+        // an earlier batch's: queueing never waits for a test, so this cannot block a batch.
+        var tail = (Groups: Task.CompletedTask, KeyedQueued: Task.CompletedTask);
+        try
         {
-            // Dequeue all currently available tests (batch processing)
-            while (_dynamicTestQueue.TryDequeue(out var test))
+            // Use async signaling instead of polling to eliminate IOCP overhead
+            while (await WaitForDynamicTestsAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (test != null)
-                {
-                    dynamicTests.Add(test);
-                }
+                tail = StartDynamicBatch(batches, tail, "Executing {0} dynamic test(s)", cancellationToken);
+                batches.RemoveAll(static batch => batch.Status == TaskStatus.RanToCompletion);
             }
 
-            // Execute the batch of dynamic tests if any were found
-            if (dynamicTests.Count > 0)
+            // Cancelled (fail-fast or run abort): the queued tests would only be cancelled too,
+            // and the phases would throw on the cancelled token, so stop here.
+            if (cancellationToken.IsCancellationRequested)
             {
-                TrackDynamicTests(dynamicTests);
-
-                if (_logger.IsTraceEnabled)
-                    await _logger.LogTraceAsync($"Executing {dynamicTests.Count} dynamic test(s)").ConfigureAwait(false);
-
-                await ExecuteDynamicBatchAsync(dynamicTests, cancellationToken).ConfigureAwait(false);
-                dynamicTests.Clear();
+                return;
             }
-        }
 
-        // Cancelled (fail-fast or run abort): the queued tests would only be cancelled too, and
-        // the phases would throw on the cancelled token, so stop here.
-        if (cancellationToken.IsCancellationRequested)
+            // Process any remaining tests after queue completion
+            _ = StartDynamicBatch(batches, tail, "Executing {0} remaining dynamic test(s)", cancellationToken);
+        }
+        finally
         {
-            return;
+            await Task.WhenAll(batches).ConfigureAwait(false);
         }
+    }
 
-        // Process any remaining tests after queue completion
+    // Returns the tasks that complete once this batch's ParallelGroups have finished, and once
+    // its keyed tests have queued for their keys, each also covering every batch before it.
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
+    private (Task Groups, Task KeyedQueued) StartDynamicBatch(List<Task> batches, (Task Groups, Task KeyedQueued) earlier, string traceFormat, CancellationToken cancellationToken)
+    {
+        List<AbstractExecutableTest>? dynamicTests = null;
+
+        // Dequeue all currently available tests (batch processing)
         while (_dynamicTestQueue.TryDequeue(out var test))
         {
             if (test != null)
             {
-                dynamicTests.Add(test);
+                (dynamicTests ??= []).Add(test);
             }
         }
 
-        if (dynamicTests.Count > 0)
+        if (dynamicTests is null)
         {
-            TrackDynamicTests(dynamicTests);
-
-            if (_logger.IsTraceEnabled)
-                await _logger.LogTraceAsync($"Executing {dynamicTests.Count} remaining dynamic test(s)").ConfigureAwait(false);
-
-            await ExecuteDynamicBatchAsync(dynamicTests, cancellationToken).ConfigureAwait(false);
+            return earlier;
         }
+
+        TrackDynamicTests(dynamicTests);
+        var groupsDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var keyedQueued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        batches.Add(ExecuteDynamicBatchAsync(dynamicTests, traceFormat, earlier.Groups, groupsDone, earlier.KeyedQueued, keyedQueued, cancellationToken));
+        return (groupsDone.Task, keyedQueued.Task);
     }
 
     // Only the queue processor writes this, and the cancelled-run report reads it after the
@@ -640,19 +673,64 @@ internal sealed class TestScheduler : ITestScheduler
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
-    private async Task ExecuteDynamicBatchAsync(List<AbstractExecutableTest> dynamicTests, CancellationToken cancellationToken)
+    private async Task ExecuteDynamicBatchAsync(
+        List<AbstractExecutableTest> dynamicTests,
+        string traceFormat,
+        Task earlierGroups,
+        TaskCompletionSource groupsDone,
+        Task earlierKeyedQueued,
+        TaskCompletionSource keyedQueued,
+        CancellationToken cancellationToken)
     {
-        // Strip constraints on dynamically added tests too when auditing so they are
-        // included in the audit report rather than silently obeying constraints.
-        _auditTracker?.StripConstraints(dynamicTests);
+        try
+        {
+            // Off the queue processor's thread, so it can read the next batch while this one runs.
+            await Task.Yield();
 
-        // Route through the same phase pipeline as the main test set so dynamically-added
-        // tests with [NotInParallel(key)], [ParallelGroup(...)] etc. honour their constraints
-        // instead of being silently dropped.
-        var groupedDynamicTests = await _groupingService.GroupTestsByConstraintsAsync(dynamicTests.ToArray()).ConfigureAwait(false);
-        MarkDependencyRelatedTestsForExecutionDedup(dynamicTests);
-        MarkGlobalNotInParallelTests(groupedDynamicTests);
-        await ExecuteAllPhasesAsync(groupedDynamicTests, cancellationToken).ConfigureAwait(false);
+            if (_logger.IsTraceEnabled)
+                await _logger.LogTraceAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture, traceFormat, dynamicTests.Count)).ConfigureAwait(false);
+
+            // Strip constraints on dynamically added tests too when auditing so they are
+            // included in the audit report rather than silently obeying constraints.
+            _auditTracker?.StripConstraints(dynamicTests);
+
+            // Route through the same phase pipeline as the main test set so dynamically-added
+            // tests with [NotInParallel(key)], [ParallelGroup(...)] etc. honour their constraints
+            // instead of being silently dropped.
+            var groupedDynamicTests = await _groupingService.GroupTestsByConstraintsAsync(dynamicTests.ToArray()).ConfigureAwait(false);
+            MarkDependencyRelatedTestsForExecutionDedup(dynamicTests);
+            MarkGlobalNotInParallelTests(groupedDynamicTests);
+            MarkKeyedNotInParallelTests(groupedDynamicTests);
+
+            // A later batch's groups wait for this one's and, through it, for every earlier one.
+            // A batch without groups hands on the earlier task at once, so later groups do not
+            // wait for its other tests (which may wait for a key that a later test frees).
+            var hasGroups = groupedDynamicTests.ParallelGroups.Count > 0 || groupedDynamicTests.ConstrainedParallelGroups.Count > 0;
+            if (!hasGroups)
+            {
+                _ = CompleteAfterAsync(earlierGroups, groupsDone);
+            }
+
+            // The earlier batches' keyed tests have only to queue, not to run, so this wait
+            // is short and never waits on a test.
+            await earlierKeyedQueued.ConfigureAwait(false);
+
+            // With groups, ExecuteAllPhasesAsync awaits the earlier task before them and
+            // completes groupsDone after them.
+            await ExecuteAllPhasesAsync(groupedDynamicTests, cancellationToken, earlierGroups, hasGroups ? groupsDone : null, keyedQueued).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Failure paths. The earlier tasks never fault: each batch completes its own.
+            await CompleteAfterAsync(earlierKeyedQueued, keyedQueued).ConfigureAwait(false);
+            await CompleteAfterAsync(earlierGroups, groupsDone).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task CompleteAfterAsync(Task earlier, TaskCompletionSource done)
+    {
+        await earlier.ConfigureAwait(false);
+        done.TrySetResult();
     }
 
     internal static void MarkDependencyRelatedTestsForExecutionDedup(IEnumerable<AbstractExecutableTest> tests)
@@ -717,6 +795,24 @@ internal sealed class TestScheduler : ITestScheduler
         for (var i = 0; i < grouped.NotInParallel.Length; i++)
         {
             grouped.NotInParallel[i].RequiresGlobalNotInParallelLock = true;
+        }
+    }
+
+    // Records each keyed test's keys before any test runs: a test that depends on a keyed test
+    // runs it inline, outside the keyed scheduler, and takes these keys for it (TestRunner).
+    private static void MarkKeyedNotInParallelTests(GroupedTests grouped)
+    {
+        foreach (var (test, keys, _) in grouped.KeyedNotInParallel)
+        {
+            test.ConstraintKeys = keys;
+        }
+
+        foreach (var group in grouped.ConstrainedParallelGroups.Values)
+        {
+            foreach (var (test, keys, _) in group.KeyedTests)
+            {
+                test.ConstraintKeys = keys;
+            }
         }
     }
 

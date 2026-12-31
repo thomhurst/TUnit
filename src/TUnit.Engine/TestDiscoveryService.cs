@@ -26,12 +26,17 @@ internal sealed class TestDiscoveryResult
 /// Unified test discovery service using the pipeline architecture with streaming support
 internal sealed class TestDiscoveryService : IDataProducer
 {
+    private readonly TestShard? _shard;
     private readonly TestExecutor _testExecutor;
     private readonly TestBuilderPipeline _testBuilderPipeline;
     private readonly TestFilterService _testFilterService;
     private readonly MetadataDependencyExpander _dependencyExpander;
     private readonly ConcurrentQueue<AbstractExecutableTest> _cachedTests = new();
     private readonly TestDependencyResolver _dependencyResolver;
+
+#if NET
+    internal ImpactSession Impact { get; set; } = null!;
+#endif
 
     public string Uid => "TUnit";
     public string Version => "2.0.0";
@@ -46,8 +51,10 @@ internal sealed class TestDiscoveryService : IDataProducer
         TestBuilderPipeline testBuilderPipeline,
         TestFilterService testFilterService,
         MetadataDependencyExpander dependencyExpander,
-        TestDependencyResolver dependencyResolver)
+        TestDependencyResolver dependencyResolver,
+        TestShard? shard)
     {
+        _shard = shard;
         _testExecutor = testExecutor;
         _dependencyResolver = dependencyResolver;
         _testBuilderPipeline = testBuilderPipeline ?? throw new ArgumentNullException(nameof(testBuilderPipeline));
@@ -70,7 +77,15 @@ internal sealed class TestDiscoveryService : IDataProducer
         var contextProvider = _testExecutor.GetContextProvider();
         contextProvider.BeforeTestDiscoveryContext.RestoreExecutionContext();
 
-        var allTests = await DiscoverAndResolveTestsAsync(testSessionId, filter, isForExecution, cancellationToken).ConfigureAwait(false);
+        var discoveryFilter = filter;
+#if NET
+        // Plan validation and shadow comparison need the inventory before type-level filtering.
+        if (Impact.RequiresFullDiscovery)
+        {
+            discoveryFilter = null;
+        }
+#endif
+        var allTests = await DiscoverAndResolveTestsAsync(testSessionId, discoveryFilter, isForExecution, cancellationToken).ConfigureAwait(false);
 
         // Add tests to context and run After(TestDiscovery) hooks before event receivers
         // This marks the end of the discovery phase, before registration begins
@@ -82,6 +97,9 @@ internal sealed class TestDiscoveryService : IDataProducer
         // ITestRegisteredEventReceiver can access dependency information and any state set by After(TestDiscovery) hooks
         await InvokePostResolutionEventsInParallelAsync(allTests).ConfigureAwait(false);
 
+#if NET
+        await Impact.PrepareAsync(allTests, cancellationToken).ConfigureAwait(false);
+#endif
         // Apply the filter during discovery too — not just execution — so `--list-tests
         // --treenode-filter X` lists exactly the tests a run with X would execute. Only filter
         // when a real filter is present: bare `--list-tests` and IDE Test Explorer discovery send
@@ -91,32 +109,48 @@ internal sealed class TestDiscoveryService : IDataProducer
 #pragma warning disable TPEXP
         var hasRealFilter = filter is not (null or NopFilter);
 #pragma warning restore TPEXP
-        var filteredTests = (isForExecution || hasRealFilter)
+        var filteredTests = (isForExecution || hasRealFilter || _shard.HasValue)
             ? _testFilterService.FilterTests(filter, allTests)
             : allTests;
 
         if (isForExecution)
         {
-            var testsToInclude = new HashSet<AbstractExecutableTest>(filteredTests);
-            var queue = new Queue<AbstractExecutableTest>(filteredTests);
-
-            while (queue.Count > 0)
+            // Apply Impact before expanding dependencies so prerequisites still run.
+            var excluded = Environment.GetEnvironmentVariable("TUNIT_IMPACT_EXCLUDED_COMPONENTS");
+            if (!string.IsNullOrEmpty(excluded))
             {
-                var test = queue.Dequeue();
-                foreach (var resolvedDep in test.Dependencies)
-                {
-                    var dependency = resolvedDep.Test;
-                    if (testsToInclude.Add(dependency))
-                    {
-                        queue.Enqueue(dependency);
-                    }
-                }
+                var inactive = new HashSet<string>(excluded.Split(';'), StringComparer.OrdinalIgnoreCase);
+                filteredTests = filteredTests.Where(test =>
+                    ImpactFilter.Include(test.Context.Metadata.TestDetails.CustomPropertiesIfCreated, inactive)).ToArray();
             }
-
-            filteredTests = [.. testsToInclude];
+        }
+#if NET
+        if (Impact.IsFiltering)
+        {
+            var matching = filteredTests.Count;
+            filteredTests = filteredTests.Where(Impact.Include).ToArray();
+            if (matching > 0 && filteredTests.Count == 0)
+            {
+                Impact.ReportEmptyIntersection();
+            }
+        }
+#endif
+        if (isForExecution || _shard.HasValue)
+        {
+            var expanded = ExpandPrerequisites(filteredTests);
+#if NET
+            Impact.Expect(filteredTests, expanded);
+#endif
+            filteredTests = [.. expanded];
         }
 
         var finalTests = filteredTests as List<AbstractExecutableTest> ?? [.. filteredTests];
+
+        // Partition the full dependency closure before pruning hook contexts and registering tests.
+        if (_shard is { Count: > 1 } shard)
+        {
+            shard.Apply(finalTests);
+        }
 
         if (isForExecution && finalTests.Count != allTests.Count)
         {
@@ -127,6 +161,27 @@ internal sealed class TestDiscoveryService : IDataProducer
 
         var finalContext = ExecutionContext.Capture();
         return new TestDiscoveryResult(finalTests, finalContext);
+    }
+
+    internal static HashSet<AbstractExecutableTest> ExpandPrerequisites(IEnumerable<AbstractExecutableTest> filteredTests)
+    {
+        var testsToInclude = new HashSet<AbstractExecutableTest>(filteredTests);
+        var queue = new Queue<AbstractExecutableTest>(testsToInclude);
+
+        while (queue.Count > 0)
+        {
+            var test = queue.Dequeue();
+            foreach (var resolvedDep in test.Dependencies)
+            {
+                var dependency = resolvedDep.Test;
+                if (testsToInclude.Add(dependency))
+                {
+                    queue.Enqueue(dependency);
+                }
+            }
+        }
+
+        return testsToInclude;
     }
 
     // Every built test was added to its ClassHookContext when its TestContext was created. Filters

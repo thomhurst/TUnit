@@ -134,6 +134,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class INativeIntService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::INativeIntService;M0:GetLongAsync`0()|global::System.Threading.Tasks.Task<long>;M1:GetNativeAsync`0()|global::System.Threading.Tasks.Task<nint>;M2:GetUnsignedNativeAsync`0()|global::System.Threading.Tasks.ValueTask<nuint>;";
         public static INativeIntService_GetLongAsync_M0_MockCall GetLongAsync(this global::TUnit.Mocks.Mock<global::INativeIntService> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -203,7 +204,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class INativeIntService_GetLongAsync_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<INativeIntService_GetLongAsync_M0_MockCall, long>
     {
-        internal INativeIntService_GetLongAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public INativeIntService_GetLongAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -250,7 +251,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class INativeIntService_GetNativeAsync_M1_MockCall : global::TUnit.Mocks.MockMethodCallBase<INativeIntService_GetNativeAsync_M1_MockCall, nint>
     {
-        internal INativeIntService_GetNativeAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public INativeIntService_GetNativeAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -295,7 +296,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class INativeIntService_GetUnsignedNativeAsync_M2_MockCall : global::TUnit.Mocks.MockMethodCallBase<INativeIntService_GetUnsignedNativeAsync_M2_MockCall, nuint>
     {
-        internal INativeIntService_GetUnsignedNativeAsync_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public INativeIntService_GetUnsignedNativeAsync_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>

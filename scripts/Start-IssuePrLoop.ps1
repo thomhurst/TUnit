@@ -64,7 +64,12 @@
 #
 # Stop:   pwsh scripts/Start-IssuePrLoop.ps1 -Stop touches the stop file (checked between units),
 #         or Ctrl+C. One touch stops every running copy; copies started after it ignore it.
-# Usage:  pwsh scripts/Start-IssuePrLoop.ps1 [-Agent auto|claude|codex] [-IdleSeconds n] [-MaxUnits n]
+# -InitialPrompt is passed to every worker. Start with "Prioritise", "Prioritize",
+# "Prefer" or "Focus on" to steer issue selection through the first sentence or line.
+# Explicit #numbers come first, then distinct matching words in titles and labels.
+# Ties and unmatched issues keep the usual order. Preview the assignment with -DryRun.
+# Example: pwsh scripts/Start-IssuePrLoop.ps1 -InitialPrompt "Prioritise test coverage and documentation issues."
+# Usage:  pwsh scripts/Start-IssuePrLoop.ps1 [-Agent auto|claude|codex] [-InitialPrompt text] [-IdleSeconds n] [-MaxUnits n]
 #           [-DeferSeconds n] [-MaxDeferSeconds n] [-MaxOpenPrs n] [-LightEffort level] [-HeavyEffort level]
 #           [-TriageEvery n] [-TriageBatch n] [-AuditDays n] [-ParkedAuditHours n] [-DiscoveryHours n] [-DryRun]
 #         pwsh scripts/Start-IssuePrLoop.ps1 -Report [-ReportHours n]
@@ -116,7 +121,8 @@ param(
     [ValidateRange(1, 8760)]
     [int]$ReportHours = 24,
     # Ask every running copy to stop after its current unit, and exit.
-    [switch]$Stop
+    [switch]$Stop,
+    [string]$InitialPrompt = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -508,6 +514,30 @@ function Test-HasLabel($Issue, [string[]]$Names) {
     @($Issue.labels.nodes | Where-Object { $_.name -in $Names }).Count -gt 0
 }
 
+# Parse once, locally. Only an explicit preference steers the queue so that
+# instructions about how to do the work cannot accidentally select a topic.
+function Get-FocusTerms([string]$Text) {
+    $terms = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    if ($Text -match '^\s*(?:please\s+)?(?:prioriti[sz]e|prefer|focus on)\b((?:[^.!?;\r\n]|\.(?=\w))*)') {
+        foreach ($token in [regex]::Matches($Matches[1], '#\d+|[\p{L}\p{N}]+')) {
+            if ($token.Value -notin 'a','an','the','and','or','on','for','in','to','with','issue','issues','work','first') {
+                $null = $terms.Add($token.Value)
+            }
+        }
+    }
+    return ,$terms
+}
+$focusTerms = Get-FocusTerms $InitialPrompt
+
+function Get-FocusScore($Issue) {
+    if ($focusTerms.Contains("#$($Issue.number)")) { return $focusTerms.Count }
+    $words = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($token in [regex]::Matches("$($Issue.title) $($Issue.labels.nodes.name -join ' ')", '[\p{L}\p{N}]+')) {
+        if ($focusTerms.Contains($token.Value)) { $null = $words.Add($token.Value) }
+    }
+    return $words.Count
+}
+
 # Lower sorts first. An issue without a priority label ranks as medium.
 function Get-IssuePriority($Issue) {
     if (Test-HasLabel $Issue @('priority:critical')) { 0 }
@@ -738,7 +768,8 @@ function Get-Candidates {
     # Take the highest priority tier first, pipeline health first within a tier, since
     # every later PR pays for it. Then unblock the most other issues, then prefer less
     # discussion: such issues are usually smaller and clearer.
-    $ordered = $ranked | Sort-Object @{ Expression = { Get-IssuePriority $openIssues[$_.Number] } },
+    $byFocus = @{ Expression = { if ($focusTerms.Count) { Get-FocusScore $openIssues[$_.Number] } }; Descending = $true }
+    $ordered = $ranked | Sort-Object $byFocus, @{ Expression = { Get-IssuePriority $openIssues[$_.Number] } },
         @{ Expression = { -not (Test-HasLabel $openIssues[$_.Number] @('ci')) } },
         Rank, @{ Expression = 'Blocking'; Descending = $true }, Comments, Number
     foreach ($c in @($ordered)) { $candidates.Add($c) }
@@ -1136,6 +1167,9 @@ function Get-Prompt($Item) {
         $head = "Single assigned unit. Read $references/queue-units.md (Triage), $references/repository.md and $skill section Isolation and ownership."
     } elseif ($Item.Kind -eq 'pr' -and ($Item.Light -or $Item.Rank -eq 3)) {
         $head = "Single assigned PR. Read $skill sections Single-unit mode, Rework budget and Isolation and ownership, and $references/repository.md for review and merge policy. Inspect via pwsh scripts/Read-PrFeedback.ps1 -Pr $($Item.Number). Load the full skill for implementation or conflict work."
+    }
+    if (-not [string]::IsNullOrWhiteSpace($InitialPrompt)) {
+        $head += "`nRun guidance for this assigned unit:`n$InitialPrompt`nKeep the driver's assignment, lock and result instructions.`n"
     }
     # An earlier deferral reason lets this unit start from the blocker it named.
     if ($Item.PSObject.Properties['PreviousReason'] -and $Item.PreviousReason) {

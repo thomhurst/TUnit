@@ -30,7 +30,7 @@ public sealed class TimeSpan_IsZero_Assertion : Assertion<System.TimeSpan>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value == global::System.TimeSpan.Zero;
@@ -64,7 +64,7 @@ public sealed class TimeSpan_IsNotZero_Assertion : Assertion<System.TimeSpan>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value != global::System.TimeSpan.Zero;
@@ -98,7 +98,7 @@ public sealed class TimeSpan_IsPositive_Assertion : Assertion<System.TimeSpan>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value > global::System.TimeSpan.Zero;
@@ -132,7 +132,7 @@ public sealed class TimeSpan_IsNegative_Assertion : Assertion<System.TimeSpan>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value < global::System.TimeSpan.Zero;
@@ -166,7 +166,7 @@ public sealed class TimeSpan_IsNonNegative_Assertion : Assertion<System.TimeSpan
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value >= global::System.TimeSpan.Zero;
@@ -200,7 +200,7 @@ public sealed class TimeSpan_IsNonPositive_Assertion : Assertion<System.TimeSpan
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value <= global::System.TimeSpan.Zero;

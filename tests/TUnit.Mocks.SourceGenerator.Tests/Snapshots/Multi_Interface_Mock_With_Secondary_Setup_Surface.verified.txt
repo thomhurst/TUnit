@@ -91,6 +91,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IMultiLogger_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IMultiLogger;M0:Log`0(0:string)|void;P1:LastMessage[]|string;";
         public static IMultiLogger_Log_M0_MockCall Log(this global::TUnit.Mocks.Mock<global::IMultiLogger> mock, global::TUnit.Mocks.Arguments.Arg<string> message)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { message.Matcher };
@@ -161,7 +162,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IMultiLogger_Log_M0_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<IMultiLogger_Log_M0_MockCall>
     {
-        internal IMultiLogger_Log_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IMultiLogger_Log_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>
@@ -295,6 +296,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IMultiLogger__IMultiDisposable_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IMultiLogger;M0:Dispose`0()|void;P1:IsDisposed[]|bool;";
         [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
         internal static int __Id(global::TUnit.Mocks.MockEngine<global::IMultiLogger> engine, int localId)
         {

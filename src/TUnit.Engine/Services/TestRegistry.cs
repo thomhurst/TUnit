@@ -105,7 +105,7 @@ internal sealed class TestRegistry : ITestRegistry
         foreach (var pendingTest in testsToProcess)
         {
             var result = pendingTest.DiscoveryResult;
-            var metadata = CreateMetadataFromDynamicDiscoveryResult(result);
+            var metadata = CreateMetadataFromDynamicDiscoveryResult(result, pendingTest.SourceContext);
             testMetadataList.Add(metadata);
         }
 
@@ -277,7 +277,7 @@ internal sealed class TestRegistry : ITestRegistry
             throw new InvalidOperationException("Cannot create test variant: TestRegistry is not fully initialized");
         }
 
-        var metadata = CreateMetadataFromDynamicDiscoveryResult(discoveryResult);
+        var metadata = CreateMetadataFromDynamicDiscoveryResult(discoveryResult, currentContext);
 
         // Use IsForExecution: false to bypass filtering — this variant was explicitly requested
         // by the test and should always be registered, regardless of any active test filter.
@@ -332,7 +332,7 @@ internal sealed class TestRegistry : ITestRegistry
     }
 
     [RequiresUnreferencedCode("Dynamic test metadata creation requires reflection which is not supported in native AOT scenarios.")]
-    private TestMetadata CreateMetadataFromDynamicDiscoveryResult(DynamicDiscoveryResult result)
+    private TestMetadata CreateMetadataFromDynamicDiscoveryResult(DynamicDiscoveryResult result, TestContext addedBy)
     {
         if (result.TestClassType == null || result.TestMethod == null)
         {
@@ -343,6 +343,7 @@ internal sealed class TestRegistry : ITestRegistry
 
         return new DynamicTestMetadata(result)
         {
+            AddedBy = addedBy.InternalExecutableTest,
             TestName = methodInfo.Name,
             TestClassType = result.TestClassType,
             TestMethodName = methodInfo.Name,

@@ -234,9 +234,14 @@ internal static class MockTypeDiscovery
 
         // Per additional interface: compute the standalone→union member-ID map (registered on the
         // engine by the factory) and build the pair model that generates the shared setup surface.
+        // A reused primary surface carries the referenced assembly's member ids, so the union's
+        // primary-part slots must be remapped to dispatch those same ids before the maps are
+        // computed against them.
+        multiTypeModel = MockSurfaceReuse.RemapUnionForReusedPrimary(multiTypeModel, singleTypeModel, compilation);
         var surfaceContext = SecondarySurfaceFactory.CreateContext(multiTypeModel, singleTypeModel);
         var mapsBuilder = ImmutableArray.CreateBuilder<EquatableArray<int>>(additionalTypes.Count);
         var pairModels = new List<MockTypeModel>();
+        var pairSurfaces = new List<(MockTypeModel Model, EquatableArray<int> MemberIdMap)>();
         foreach (var additionalType in additionalTypes)
         {
             var standalone = BuildSingleTypeModel(
@@ -252,16 +257,20 @@ internal static class MockTypeDiscovery
                 continue;
             }
 
-            mapsBuilder.Add(SecondarySurfaceFactory.ComputeMemberIdMap(standalone, surfaceContext));
+            var memberIdMap = SecondarySurfaceFactory.ComputeMemberIdMap(standalone, surfaceContext);
+            mapsBuilder.Add(memberIdMap);
 
             var pairModel = SecondarySurfaceFactory.BuildPairModel(
                 standalone, singleTypeModel, additionalType.GetFullyQualifiedName(), surfaceContext);
             if (pairModel is not null)
             {
                 pairModels.Add(pairModel);
+                pairSurfaces.Add((pairModel, memberIdMap));
             }
         }
 
+        multiTypeModel = SecondarySurfaceFactory.BindOutRefSetterDelegates(
+            multiTypeModel, singleTypeModel, surfaceContext, pairSurfaces);
         multiTypeModel = multiTypeModel with
         {
             SecondaryMemberIdMaps = new EquatableArray<EquatableArray<int>>(mapsBuilder.MoveToImmutable())
@@ -475,8 +484,12 @@ internal static class MockTypeDiscovery
 
         int memberIdCounter = 0;
         var methodModel = MemberDiscovery.CreateDelegateInvokeModel(invokeMethod, ref memberIdCounter, compilation);
+        var delegateMethods = WithoutRefStructUnsafeAutoMocks(delegateType,
+            new EquatableArray<MockMemberModel>(ImmutableArray.Create(methodModel)), EquatableArray<MockMemberModel>.Empty,
+            EquatableArray<MockConstructorModel>.Empty);
+        methodModel = delegateMethods.AsImmutableArray()[0];
 
-        return new MockTypeModel
+        var model = new MockTypeModel
         {
             FullyQualifiedName = delegateType.GetFullyQualifiedName(),
             OpenGenericTypeOfExpression = delegateType.GetOpenGenericTypeOfExpression(),
@@ -486,7 +499,7 @@ internal static class MockTypeDiscovery
             IsAbstract = false,
             IsPartialMock = false,
             IsDelegateType = true,
-            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(delegateType)),
+            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(delegateType, compilation, [methodModel], [], [])),
             Methods = new EquatableArray<MockMemberModel>(ImmutableArray.Create(methodModel)),
             Properties = EquatableArray<MockMemberModel>.Empty,
             Events = EquatableArray<MockEventModel>.Empty,
@@ -494,6 +507,9 @@ internal static class MockTypeDiscovery
             IsPublic = TypeAccessibility.IsEffectivelyPublic(delegateType),
             UseFallbackNamespace = MockNamespaceConflictDetector.HasConflict(compilation, delegateType),
         };
+
+        // Same cross-assembly reuse as regular mocks — see CreateSingleTypeModel.
+        return MockSurfaceReuse.Decide(model, delegateType, compilation);
     }
 
     private static ImmutableArray<MockTypeModel> BuildModelWithTransitiveDependencies(
@@ -590,7 +606,11 @@ internal static class MockTypeDiscovery
                 cancellationToken: cancellationToken)
             : EquatableArray<MockConstructorModel>.Empty;
 
-        return new MockTypeModel
+        var safeMethods = WithoutRefStructUnsafeAutoMocks(namedType, methods, properties, constructors);
+        properties = WithoutRefStructUnsafeAutoMocks(namedType, properties, methods, constructors);
+        methods = safeMethods;
+
+        var model = new MockTypeModel
         {
             FullyQualifiedName = namedType.GetFullyQualifiedName(),
             OpenGenericTypeOfExpression = namedType.GetOpenGenericTypeOfExpression(),
@@ -600,7 +620,8 @@ internal static class MockTypeDiscovery
             IsAbstract = namedType.IsAbstract,
             IsPartialMock = isPartialMock,
             IsWrapMock = isWrapMock,
-            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(namedType)),
+            IsUnboundGenericType = namedType.IsUnboundGenericType,
+            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(namedType, compilation, methods, properties, constructors)),
             Methods = methods,
             Properties = properties,
             Events = events,
@@ -615,6 +636,14 @@ internal static class MockTypeDiscovery
             IsPublic = TypeAccessibility.IsEffectivelyPublic(namedType),
             UseFallbackNamespace = MockNamespaceConflictDetector.HasConflict(compilation, namedType)
         };
+
+        // The member surface class this model would emit may already be declared by a referenced
+        // assembly that mocks the same type; emitting a second copy makes every setup call
+        // ambiguous (CS0121). Whether the referenced surface may be reused instead — and this
+        // model's member ids remapped onto it — is decided by MockSurfaceReuse from a surface
+        // fingerprint, the mocked type's symbol identity, and the cross-assembly contracts reuse
+        // depends on. See MockTypeModel.MemberSurfaceDeclaredElsewhere.
+        return MockSurfaceReuse.Decide(model, namedType, compilation);
     }
 
     /// <summary>
@@ -687,7 +716,8 @@ internal static class MockTypeDiscovery
             : namedType;
     }
 
-    private static ImmutableArray<MockTypeParameterModel> GetTypeParameterModels(INamedTypeSymbol namedType)
+    private static ImmutableArray<MockTypeParameterModel> GetTypeParameterModels(INamedTypeSymbol namedType, Compilation compilation,
+        IEnumerable<MockMemberModel> methods, IEnumerable<MockMemberModel> properties, IEnumerable<MockConstructorModel> constructors)
     {
         if (!ContainsTypeParameters(namedType))
             return ImmutableArray<MockTypeParameterModel>.Empty;
@@ -696,13 +726,70 @@ internal static class MockTypeDiscovery
             .Select(tp => new MockTypeParameterModel
             {
                 Name = tp.Name,
-                Constraints = tp.GetGenericConstraints(),
+                // The implementation boxes argument and return values, and the setup surface wraps
+                // them in Arg<T> and call types, none of which can hold a ref struct. Keep
+                // 'allows ref struct' only when no method, property, indexer or constructor takes or
+                // returns a value of the type parameter itself, so IComparer<T> compiles (#8166) while
+                // a mock that only uses it inside a boxable type, such as an event or a delegate
+                // property, can still be closed over a ref struct (#6808).
+                Constraints = tp.GetGenericConstraints(
+                    includeAllowsRefStruct: !HasValueOfTypeParameter(tp.Name, methods, properties, constructors)),
+                DynamicallyAccessedMembersAttribute = tp.GetDynamicallyAccessedMembersAttribute(compilation),
                 HasReferenceTypeConstraint = tp.HasReferenceTypeConstraint,
                 IsReferenceType = tp.IsReferenceType,
                 HasValueTypeConstraint = tp.HasValueTypeConstraint,
-                HasAnnotatedNullableUsage = false
+                HasAnnotatedNullableUsage = false,
+                // The raiser interfaces restate this clause on their own declarations; a constraint
+                // naming an internal type cannot sit on a public interface (CS0703), so
+                // EventRaiserBuilder keeps those contracts internal, like it does for internal
+                // raise parameter types (#7974 review).
+                ConstraintsPubliclyNameable = tp.ConstraintTypes.All(TypeAccessibility.IsEffectivelyPublic)
             })
             .ToImmutableArray();
+    }
+
+    /// <summary>
+    /// Removes the auto-mock factory from members that would close a returned interface's factory
+    /// over a type parameter that keeps <c>allows ref struct</c> here, when that factory drops it
+    /// because the returned interface takes the type parameter by value (#8170). Such a member
+    /// returns its default instead of an automatic mock; it can still be configured with Returns.
+    /// </summary>
+    private static EquatableArray<MockMemberModel> WithoutRefStructUnsafeAutoMocks(INamedTypeSymbol namedType,
+        EquatableArray<MockMemberModel> members, EquatableArray<MockMemberModel> otherMembers,
+        EquatableArray<MockConstructorModel> constructors)
+    {
+        if (!members.Any(m => m.AutoMockByValueTypeParameters.Length > 0))
+            return members;
+
+        var all = members.Concat(otherMembers).ToArray();
+        var refStructTypeParameters = GetAllTypeParameters(namedType)
+            .Where(tp => tp.AllowsRefStruct() && !HasValueOfTypeParameter(tp.Name, all, [], constructors))
+            .Select(tp => tp.Name)
+            .ToImmutableHashSet();
+
+        if (refStructTypeParameters.Count == 0)
+            return members;
+
+        return new EquatableArray<MockMemberModel>(members
+            .Select(m => m.AutoMockByValueTypeParameters.Any(refStructTypeParameters.Contains)
+                ? m with { AutoMockFactoryMethod = null }
+                : m)
+            .ToImmutableArray());
+    }
+
+    private static bool HasValueOfTypeParameter(string typeParameterName, IEnumerable<MockMemberModel> methods,
+        IEnumerable<MockMemberModel> properties, IEnumerable<MockConstructorModel> constructors)
+    {
+        // Only a value of the type parameter itself can be a ref struct. Any other type that names it
+        // (a delegate, Func<T>, IEnumerable<T>) is a class or interface and boxes safely; a ref struct
+        // that names it is already handled as a ref struct parameter.
+        bool IsValue(string type) => type == typeParameterName || type == typeParameterName + "?";
+        bool MemberHasValue(MockMemberModel member)
+            => IsValue(member.ReturnType) || member.Parameters.Any(p => IsValue(p.FullyQualifiedType));
+
+        return methods.Any(MemberHasValue)
+            || properties.Any(MemberHasValue)
+            || constructors.Any(ctor => ctor.Parameters.Any(p => IsValue(p.FullyQualifiedType)));
     }
 
     private static IEnumerable<ITypeParameterSymbol> GetAllTypeParameters(INamedTypeSymbol namedType)

@@ -31,7 +31,7 @@ public sealed class LazyT_IsValueCreated_Assertion<T> : Assertion<System.Lazy<T>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -71,7 +71,7 @@ public sealed class LazyT_IsValueNotCreated_Assertion<T> : Assertion<System.Lazy
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)

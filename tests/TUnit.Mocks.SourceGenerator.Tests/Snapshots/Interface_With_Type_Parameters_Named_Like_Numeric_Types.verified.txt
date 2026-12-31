@@ -123,6 +123,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class INumericNamed_Int32__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::INumericNamed<Int32>;M0:GetAsync`0()|global::System.Threading.Tasks.Task<Int32>;M1:RoundtripAsync`1(0:Int64)|global::System.Threading.Tasks.Task<Int64>;";
         public static INumericNamed_Int32__GetAsync_M0_MockCall<Int32> GetAsync<Int32>(this global::TUnit.Mocks.Mock<global::INumericNamed<Int32>> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -211,7 +212,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class INumericNamed_Int32__GetAsync_M0_MockCall<Int32> : global::TUnit.Mocks.MockMethodCallBase<INumericNamed_Int32__GetAsync_M0_MockCall<Int32>, Int32>
     {
-        internal INumericNamed_Int32__GetAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public INumericNamed_Int32__GetAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -251,7 +252,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class INumericNamed_Int32__RoundtripAsync_M1_MockCall<Int64, Int32> : global::TUnit.Mocks.MockMethodCallBase<INumericNamed_Int32__RoundtripAsync_M1_MockCall<Int64, Int32>, Int64>
     {
-        internal INumericNamed_Int32__RoundtripAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public INumericNamed_Int32__RoundtripAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a fixed return value.</summary>

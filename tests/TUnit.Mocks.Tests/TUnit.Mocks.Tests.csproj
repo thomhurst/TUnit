@@ -15,6 +15,11 @@
     <AssemblyOriginatorKeyFile>..\..\eng\strongname.snk</AssemblyOriginatorKeyFile>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(Aot)' == 'true'">
+    <!-- Finds the generated setup methods by scanning this assembly, which trimming does not support. -->
+    <Compile Remove="SetupSurfaceMatrixTests.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The same grant third-party SDKs extend for Castle-based mocking libraries; lets the
          runtime-stub tests (#6514) exercise stubbing an internal interface. -->
@@ -37,6 +42,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\TUnit.Mocks.Assertions\TUnit.Mocks.Assertions.csproj" />
     <ProjectReference Include="..\TUnit.Mocks.SharedMocks.TargetLib\TUnit.Mocks.SharedMocks.TargetLib.csproj" />
+    <ProjectReference Include="..\TUnit.Mocks.SharedMocks.LegacyTargetLib\TUnit.Mocks.SharedMocks.LegacyTargetLib.csproj" />
 
     <!-- Wire source generator for mock generation in test code -->
     <ProjectReference Include="..\..\src\TUnit.Mocks.SourceGenerator\TUnit.Mocks.SourceGenerator.csproj"

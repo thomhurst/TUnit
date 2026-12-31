@@ -14,9 +14,7 @@ public class ValueAssertion<TValue> : IAssertionSource<TValue>
 
     public ValueAssertion(TValue? value, string? expression)
     {
-        // extraCapacity leaves room for the assertion text appended after the seed.
-        var expressionBuilder = AssertionExpressionBuilder.Create(expression, extraCapacity: 32);
-        Context = new AssertionContext<TValue>(value, expressionBuilder);
+        Context = new AssertionContext<TValue>(value, expression);
     }
 
     /// <summary>

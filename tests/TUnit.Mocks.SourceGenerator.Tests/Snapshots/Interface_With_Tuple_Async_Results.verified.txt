@@ -154,6 +154,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ITupleService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ITupleService;M0:GetPairAsync`0()|global::System.Threading.Tasks.Task<(object, object)>;M1:GetNamedAsync`0()|global::System.Threading.Tasks.ValueTask<(int Id, string Name)>;M2:GetNestedAsync`0()|global::System.Threading.Tasks.Task<(long, (object, object))>;M3:GetOptionalPairAsync`0()|global::System.Threading.Tasks.Task<(int, string)?>;";
         public static ITupleService_GetPairAsync_M0_MockCall GetPairAsync(this global::TUnit.Mocks.Mock<global::ITupleService> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -229,7 +230,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ITupleService_GetPairAsync_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<ITupleService_GetPairAsync_M0_MockCall, (object, object)>
     {
-        internal ITupleService_GetPairAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ITupleService_GetPairAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -287,7 +288,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ITupleService_GetNamedAsync_M1_MockCall : global::TUnit.Mocks.MockMethodCallBase<ITupleService_GetNamedAsync_M1_MockCall, (int Id, string Name)>
     {
-        internal ITupleService_GetNamedAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ITupleService_GetNamedAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -353,7 +354,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ITupleService_GetNestedAsync_M2_MockCall : global::TUnit.Mocks.MockMethodCallBase<ITupleService_GetNestedAsync_M2_MockCall, (long, (object, object))>
     {
-        internal ITupleService_GetNestedAsync_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ITupleService_GetNestedAsync_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -440,7 +441,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ITupleService_GetOptionalPairAsync_M3_MockCall : global::TUnit.Mocks.MockMethodCallBase<ITupleService_GetOptionalPairAsync_M3_MockCall, (int, string)?>
     {
-        internal ITupleService_GetOptionalPairAsync_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ITupleService_GetOptionalPairAsync_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>

@@ -46,6 +46,8 @@ public class DefaultHtmlReportCliTests
 
             AssertSuccessful(result);
             File.Exists(reportPath).ShouldBeTrue();
+            // Reporters print after the session has closed, when no log sink is left (#8107).
+            result.StandardOutput.ShouldContain($"HTML test report written to: {reportPath}");
         }
         finally
         {

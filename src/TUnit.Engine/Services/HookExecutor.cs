@@ -750,6 +750,12 @@ internal sealed class HookExecutor
         // with this known-good value to guarantee a correct Activity.Current after.
         var previousActivity = System.Diagnostics.Activity.Current;
 
+        if (context is not TestContext)
+        {
+            // Only flows into the hook: this method restores the caller's async locals when it returns.
+            ImpactSession.EnterSharedHook();
+        }
+
         if (activitySource.HasListeners())
         {
             hookActivity = activitySource.StartActivity(

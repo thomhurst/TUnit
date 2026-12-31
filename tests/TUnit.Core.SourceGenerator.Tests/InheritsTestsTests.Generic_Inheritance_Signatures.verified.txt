@@ -1229,18 +1229,6 @@ namespace TUnit.Generated;
 [global::System.CodeDom.Compiler.GeneratedCode("TUnit", "VERSION_SCRUBBED")]
 internal static class TUnit_TestProject_Bugs__7662_NonGenericHidesInheritedTest__TestSource
 {
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest)),
-        Name = "NonGenericHidesInheritedTest",
-        Namespace = "TUnit.TestProject.Bugs._7662",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
-        Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest);
     private static global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         return new global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest();
@@ -1286,34 +1274,32 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericHidesInheritedTest_
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest>[] Entries;
+    static TUnit_TestProject_Bugs__7662_NonGenericHidesInheritedTest__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest>(
-            methodName: "Example",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest.Example",
-            filePath: "",
-            lineNumber: 138,
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest>(
-            methodName: "Overload",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest.Overload",
-            filePath: "",
-            lineNumber: 141,
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 1,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest)),
+                Name = "NonGenericHidesInheritedTest",
+                Namespace = "TUnit.TestProject.Bugs._7662",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
+                Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest>[]
+        {
+            __builder.CreateVoid("Example", "TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest.Example", 138, 0, 0, Columns_Scrubbed),
+            __builder.CreateVoid("Overload", "TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest.Overload", 141, 1, 0, Columns_Scrubbed),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {
@@ -1332,18 +1318,6 @@ namespace TUnit.Generated;
 [global::System.CodeDom.Compiler.GeneratedCode("TUnit", "VERSION_SCRUBBED")]
 internal static class TUnit_TestProject_Bugs__7662_NonGenericOverridesWithoutTestAttribute__TestSource
 {
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute)),
-        Name = "NonGenericOverridesWithoutTestAttribute",
-        Namespace = "TUnit.TestProject.Bugs._7662",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
-        Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute);
     private static global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         return new global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute();
@@ -1384,23 +1358,31 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericOverridesWithoutTes
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute>[] Entries;
+    static TUnit_TestProject_Bugs__7662_NonGenericOverridesWithoutTestAttribute__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute>(
-            methodName: "DeclaredTest",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute.DeclaredTest",
-            filePath: "",
-            lineNumber: 160,
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute)),
+                Name = "NonGenericOverridesWithoutTestAttribute",
+                Namespace = "TUnit.TestProject.Bugs._7662",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
+                Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute>[]
+        {
+            __builder.CreateVoid("DeclaredTest", "TUnit.TestProject.Bugs._7662.NonGenericOverridesWithoutTestAttribute.DeclaredTest", 160, 0, 0, Columns_Scrubbed),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {
@@ -1419,18 +1401,6 @@ namespace TUnit.Generated;
 [global::System.CodeDom.Compiler.GeneratedCode("TUnit", "VERSION_SCRUBBED")]
 internal static class TUnit_TestProject_Bugs__7662_NonGenericInheritsIntermediateOverride__TestSource
 {
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride)),
-        Name = "NonGenericInheritsIntermediateOverride",
-        Namespace = "TUnit.TestProject.Bugs._7662",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
-        Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride);
     private static global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         return new global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride();
@@ -1471,23 +1441,31 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericInheritsIntermediat
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride>[] Entries;
+    static TUnit_TestProject_Bugs__7662_NonGenericInheritsIntermediateOverride__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride>(
-            methodName: "DeclaredTest",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride.DeclaredTest",
-            filePath: "",
-            lineNumber: 180,
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride)),
+                Name = "NonGenericInheritsIntermediateOverride",
+                Namespace = "TUnit.TestProject.Bugs._7662",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
+                Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride>[]
+        {
+            __builder.CreateVoid("DeclaredTest", "TUnit.TestProject.Bugs._7662.NonGenericInheritsIntermediateOverride.DeclaredTest", 180, 0, 0, Columns_Scrubbed),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {
@@ -1506,18 +1484,6 @@ namespace TUnit.Generated;
 [global::System.CodeDom.Compiler.GeneratedCode("TUnit", "VERSION_SCRUBBED")]
 internal static class TUnit_TestProject_Bugs__7662_NonGenericOverridesHiddenIntermediateTest__TestSource
 {
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest)),
-        Name = "NonGenericOverridesHiddenIntermediateTest",
-        Namespace = "TUnit.TestProject.Bugs._7662",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
-        Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest);
     private static global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         return new global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest();
@@ -1558,23 +1524,31 @@ internal static class TUnit_TestProject_Bugs__7662_NonGenericOverridesHiddenInte
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest>[] Entries;
+    static TUnit_TestProject_Bugs__7662_NonGenericOverridesHiddenIntermediateTest__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest>(
-            methodName: "Example",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest.Example",
-            filePath: "",
-            lineNumber: 230,
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest)),
+                Name = "NonGenericOverridesHiddenIntermediateTest",
+                Namespace = "TUnit.TestProject.Bugs._7662",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
+                Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            filePath: "");
+        // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest>[]
+        {
+            __builder.CreateVoid("Example", "TUnit.TestProject.Bugs._7662.NonGenericOverridesHiddenIntermediateTest.Example", 230, 0, 0, Columns_Scrubbed),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {
@@ -1636,6 +1610,7 @@ internal static class TUnit_TestProject_Bugs__7662_InheritedOnly_T_InheritedTest
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.InheritedOnly<int>>(
             methodName: "InheritedTest",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.InheritedOnly<int>.InheritedTest",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 6,
             methodMetadata: __mm_0,
@@ -1705,6 +1680,7 @@ internal static class TUnit_TestProject_Bugs__7662_InheritedAndDeclared_T_Inheri
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.InheritedAndDeclared<int>>(
             methodName: "InheritedTest",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.InheritedAndDeclared<int>.InheritedTest",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 16,
             methodMetadata: __mm_0,
@@ -1779,6 +1755,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.HidesInheritedTest<int>>(
             methodName: "Overload",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.HidesInheritedTest<int>.Overload",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 44,
             hasDataSource: true,
@@ -1858,6 +1835,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.RetainsInheritedOverloads<int>>(
             methodName: "Example",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.RetainsInheritedOverloads<int>.Example",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 81,
             hasDataSource: true,
@@ -1935,6 +1913,7 @@ internal static class TUnit_TestProject_Bugs__7662_RetainsInheritedOverloads_T_D
             methodName: "DifferentArity<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.RetainsInheritedOverloads<int>.DifferentArity<int>",
             methodTypeArgumentsIdentity: "<int>",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 85,
             methodMetadata: __mm_0,
@@ -2008,6 +1987,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.RetainsCoincidingOverloads<string>>(
             methodName: "Example",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.RetainsCoincidingOverloads<string>.Example",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 104,
             hasDataSource: true,
@@ -2064,16 +2044,12 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
     {
         try
         {
-            switch (args.Length)
+            if (args.Length != 1)
             {
-                case 1:
-                    {
-                        instance.Overload(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                        return default(global::System.Threading.Tasks.ValueTask);
-                    }
-                default:
-                    throw new global::System.ArgumentException($"Expected exactly 1 argument, but got {args.Length}");
+                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
             }
+            instance.Overload(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+            return default(global::System.Threading.Tasks.ValueTask);
         }
         catch (global::System.Exception ex)
         {
@@ -2094,6 +2070,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest>(
             methodName: "Overload",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest.Overload",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 44,
             hasDataSource: true,

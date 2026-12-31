@@ -120,7 +120,7 @@ public class MemoryContainsAssertion<TMemory, TItem> : MemoryConditionBase<TMemo
         return Task.FromResult(CollectionChecks.CheckContains(adapter, _expected, _comparer));
     }
 
-    protected override string GetExpectation() => $"to contain {_expected}";
+    protected override string GetExpectation() => $"to contain {MessageValue.Format(_expected)}";
 }
 
 /// <summary>
@@ -162,7 +162,7 @@ public class MemoryDoesNotContainAssertion<TMemory, TItem> : MemoryConditionBase
         return Task.FromResult(CollectionChecks.CheckDoesNotContain(adapter, _expected, _comparer));
     }
 
-    protected override string GetExpectation() => $"to not contain {_expected}";
+    protected override string GetExpectation() => $"to not contain {MessageValue.Format(_expected)}";
 }
 
 /// <summary>
@@ -227,7 +227,7 @@ public class MemoryIsEquivalentToAssertion<TMemory, TItem> : MemoryConditionBase
     }
 
     protected override string GetExpectation() =>
-        $"to be equivalent to [{string.Join(", ", _expected)}]";
+        $"to be equivalent to [{MessageValue.FormatItems(_expected)}]";
 }
 
 /// <summary>

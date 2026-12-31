@@ -104,6 +104,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_Calculator_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.Calculator;M0:Add`0(0:int~0:int)|int;P1:Value[]|int;S2:Value[]|int;";
         public static TestNamespace_Calculator_Add_M0_MockCall Add(this global::TUnit.Mocks.Mock<global::TestNamespace.Calculator> mock, global::TUnit.Mocks.Arguments.Arg<int> a, global::TUnit.Mocks.Arguments.Arg<int> b)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { a.Matcher, b.Matcher };
@@ -202,7 +203,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_Calculator_Add_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<TestNamespace_Calculator_Add_M0_MockCall, int>
     {
-        internal TestNamespace_Calculator_Add_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public TestNamespace_Calculator_Add_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

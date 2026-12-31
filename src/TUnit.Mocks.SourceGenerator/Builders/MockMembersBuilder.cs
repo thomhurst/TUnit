@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using TUnit.Mocks.SourceGenerator.Discovery;
 using TUnit.Mocks.SourceGenerator.Models;
 using static TUnit.Mocks.SourceGenerator.IdentifierEscaping;
 
@@ -91,107 +92,135 @@ internal static class MockMembersBuilder
         {
             EventRaiserBuilder.EmitInterfaces(writer, model);
 
-            // Extension methods class
-            using (writer.Block($"{model.Visibility} static class {safeName}_MockMemberExtensions"))
+            // The extension class is skipped when a referenced assembly that mocks the same type
+            // already declares it (MemberSurfaceDeclaredElsewhere): both copies are public in this
+            // globally-imported namespace, so a second one makes every setup call ambiguous
+            // (CS0121). The referenced surface is receiver-based — the engine comes from the mock
+            // instance — so it also drives mocks this compilation creates. Reuse is only decided
+            // when the referenced surface's fingerprint matches this model (member ids and mocked
+            // type identity) and every contract the reused surface hands out — raiser interfaces,
+            // out/ref setter delegates, typed call wrappers — is accessible here. See issue #7974
+            // and MockSurfaceReuse.
+            if (!model.MemberSurfaceDeclaredElsewhere)
             {
-                if (model.IsSecondaryMemberSurface)
+                // Extension methods class
+                using (writer.Block($"{model.Visibility} static class {safeName}_MockMemberExtensions"))
                 {
-                    EmitSecondaryMemberIdResolver(writer, model, mockableType);
+                    // The surface fingerprint this compilation's consumer logic reads back when a
+                    // LATER compilation considers reusing this class instead of emitting its own:
+                    // it pins the mocked type's identity and every member id baked into the
+                    // extension bodies, call-wrapper names and out/ref setter-delegate names below
+                    // (see MockSurfaceFingerprint.FieldName). Without it, a name match cannot prove
+                    // the referenced surface addresses the same slots, and reuse is refused.
+                    // The field name steps aside when a mocked member would collide with the const
+                    // (CS0102) — the reader tries every candidate, so reuse survives the rename.
+                    var fingerprintFieldName = MockSurfaceFingerprint.ChooseFieldName(model);
+                    writer.AppendLine($"public const string {fingerprintFieldName} = {SymbolDisplay.FormatLiteral(MockSurfaceFingerprint.Of(model), quote: true)};");
+
+                    if (model.IsSecondaryMemberSurface)
+                    {
+                        EmitSecondaryMemberIdResolver(writer, model, mockableType);
+                    }
+
+                    bool firstMember = true;
+
+                    // Pre-compute which methods need their `out` parameters kept in the extension
+                    // signature to avoid CS0111 collisions. A method needs disambiguation when
+                    // some other method on the model shares the same name AND the same
+                    // matchable-parameter signature (i.e. parameters excluding out).
+                    // Exclude non-static-abstract explicit interface implementations — they are
+                    // forwarding shims (e.g. IEnumerable.GetEnumerator) with no independent
+                    // setup/verify. Static abstract methods legitimately use ExplicitInterfaceName
+                    // for bridge interface generation and still need setup extensions.
+                    var instanceMethods = new EquatableArray<MockMemberModel>(
+                        model.Methods.Where(IsConfigurableMethod).ToImmutableArray());
+                    var methodsWithDisambiguation = ApplyOutDisambiguation(instanceMethods);
+
+                    // Methods
+                    foreach (var method in methodsWithDisambiguation)
+                    {
+                        if (!firstMember) writer.AppendLine();
+                        firstMember = false;
+                        GenerateMemberMethod(writer, method, model, safeName);
+                    }
+
+                    // Properties -- extension properties via C# 14 extension blocks
+                    // (skip ref struct properties — can't use PropertyMockCall<RefStruct>)
+                    var memberProps = SurfaceProperties(model).Where(p => !p.IsIndexer).ToList();
+                    if (memberProps.Count > 0)
+                    {
+                        if (!firstMember) writer.AppendLine();
+                        firstMember = false;
+                        GeneratePropertyExtensionBlock(writer, memberProps, model, safeName);
+                    }
+
+                    // Indexers -- expose as Item(...)/SetItem(..., value) extension methods so
+                    // setups and verifications can target distinct index values independently.
+                    foreach (var indexer in SurfaceProperties(model).Where(p => p.IsIndexer))
+                    {
+                        if (!firstMember) writer.AppendLine();
+                        firstMember = false;
+                        GenerateIndexerExtensionMethods(writer, indexer, model);
+                    }
+
+                    // Raise extension methods for events (skip static abstract)
+                    if (instanceEvents.Length > 0)
+                    {
+                        if (!firstMember) writer.AppendLine();
+                        firstMember = false;
+                        GenerateRaiseExtensionMethods(writer, model);
+                    }
+
+                    // net9.0+ ergonomic polyfills: restore instance-style mock.Reset() /
+                    // mock.VerifyAll() / mock.Invocations etc. for users via low-priority extensions
+                    // emitted into THIS static class. [OverloadResolutionPriority] only ranks within a
+                    // single containing type, so the polyfills must live alongside the generated
+                    // setup/verify extensions. When the mocked interface already declares a member of
+                    // that name, we skip the corresponding polyfill to avoid a CS0111 duplicate — the
+                    // framework operation is still reachable via the static helper (Mock.Reset(m), …).
+                    // Secondary-member files skip them — the primary _MockMembers file already emits
+                    // polyfills for Mock<T1>, and a duplicate would be a CS0121 at every call site.
+                    if (!model.IsSecondaryMemberSurface)
+                    {
+                        GenerateMockControlPolyfills(writer, model, isFirstMember: firstMember);
+                    }
                 }
 
-                bool firstMember = true;
-
-                // Pre-compute which methods need their `out` parameters kept in the extension
-                // signature to avoid CS0111 collisions. A method needs disambiguation when
-                // some other method on the model shares the same name AND the same
-                // matchable-parameter signature (i.e. parameters excluding out).
-                // Exclude non-static-abstract explicit interface implementations — they are
-                // forwarding shims (e.g. IEnumerable.GetEnumerator) with no independent
-                // setup/verify. Static abstract methods legitimately use ExplicitInterfaceName
-                // for bridge interface generation and still need setup extensions.
-                var instanceMethods = new EquatableArray<MockMemberModel>(
-                    model.Methods.Where(IsConfigurableMethod).ToImmutableArray());
-                var methodsWithDisambiguation = ApplyOutDisambiguation(instanceMethods);
-
-                // Methods
-                foreach (var method in methodsWithDisambiguation)
+                // Generate unified sealed classes for qualifying methods
+                var instanceEventArray = new EquatableArray<MockEventModel>(
+                    instanceEvents.ToImmutableArray());
+                foreach (var method in WrappedMethods(model, hasEvents))
                 {
-                    if (!firstMember) writer.AppendLine();
-                    firstMember = false;
-                    GenerateMemberMethod(writer, method, model, safeName);
-                }
-
-                // Properties -- extension properties via C# 14 extension blocks
-                // (skip ref struct properties — can't use PropertyMockCall<RefStruct>)
-                var memberProps = model.Properties
-                    .Where(p => p.IsSignatureAccessibleFromAssembly
-                        && p.IsConfigurableSurfaceProperty
-                        && (p.ExplicitInterfaceName is null || p.IsStaticAbstract))
-                    .ToList();
-                if (memberProps.Count > 0)
-                {
-                    if (!firstMember) writer.AppendLine();
-                    firstMember = false;
-                    GeneratePropertyExtensionBlock(writer, memberProps, model, safeName);
-                }
-
-                // Indexers -- expose as Item(...)/SetItem(..., value) extension methods so
-                // setups and verifications can target distinct index values independently.
-                // Each indexer overload (different parameter signature) gets its own pair, except
-                // an alias sharing another indexer's ids — that indexer already generates the pair,
-                // and a second copy would be a duplicate overload (CS0111, #6829). An explicit
-                // indexer that owns its ids keeps its own surface.
-                var indexers = model.Properties
-                    .Where(p => p.IsIndexer
-                        && p.IsSignatureAccessibleFromAssembly
-                        && !p.IsSharedSlotAlias
-                        && !p.IsStaticAbstract
-                        && !p.IsRefStructReturn
-                        && !p.IsReturnTypeStaticAbstractInterface)
-                    .ToList();
-                foreach (var indexer in indexers)
-                {
-                    if (!firstMember) writer.AppendLine();
-                    firstMember = false;
-                    GenerateIndexerExtensionMethods(writer, indexer, model);
-                }
-
-                // Raise extension methods for events (skip static abstract)
-                if (instanceEvents.Length > 0)
-                {
-                    if (!firstMember) writer.AppendLine();
-                    firstMember = false;
-                    GenerateRaiseExtensionMethods(writer, model);
-                }
-
-                // net9.0+ ergonomic polyfills: restore instance-style mock.Reset() /
-                // mock.VerifyAll() / mock.Invocations etc. for users via low-priority extensions
-                // emitted into THIS static class. [OverloadResolutionPriority] only ranks within a
-                // single containing type, so the polyfills must live alongside the generated
-                // setup/verify extensions. When the mocked interface already declares a member of
-                // that name, we skip the corresponding polyfill to avoid a CS0111 duplicate — the
-                // framework operation is still reachable via the static helper (Mock.Reset(m), …).
-                // Secondary-member files skip them — the primary _MockMembers file already emits
-                // polyfills for Mock<T1>, and a duplicate would be a CS0121 at every call site.
-                if (!model.IsSecondaryMemberSurface)
-                {
-                    GenerateMockControlPolyfills(writer, model, isFirstMember: firstMember);
+                    writer.AppendLine();
+                    GenerateUnifiedSealedClass(writer, method, safeName, instanceEventArray, model.Visibility, model);
                 }
             }
-
-            // Generate unified sealed classes for qualifying methods
-            var instanceEventArray = new EquatableArray<MockEventModel>(
-                instanceEvents.ToImmutableArray());
-            foreach (var method in WrappedMethods(model, hasEvents))
+            else if (model.MemberSurfacePolyfillsMissing)
             {
-                writer.AppendLine();
-                GenerateUnifiedSealedClass(writer, method, safeName, instanceEventArray, model.Visibility, model);
+                // A referenced surface built against a framework older than net9.0 carries neither
+                // the control polyfills nor the RefStructArg<T> setup overloads in its compiled
+                // class (their source is #if NET9_0_OR_GREATER gated). Emit just those here;
+                // everything the referenced class does contain must stay out, or each call to it
+                // becomes ambiguous (CS0121). The class is internal because every consumer of that
+                // surface emits its own copy, and public copies would clash between them.
+                using (writer.Block($"internal static class {safeName}_MockMemberPolyfills"))
+                {
+                    GenerateMockControlPolyfills(writer, model, isFirstMember: true);
+                    GenerateRefStructOverloadPolyfills(writer, model, safeName);
+                }
             }
         }
 
         // The out/ref setter delegates stay beside the mocked type: the generated impl references
         // them through GetGlobalMockNamespacePrefix, and they are named from the type's short name.
-        EmitOutRefSetterDelegateNamespace(writer, model, mockNamespace);
+        // Under reuse they are NOT emitted: the referenced surface already declares them (its setup
+        // wrappers store them), and the implementation reads back through the referenced delegates —
+        // a local same-named declaration would shadow them and make every configured out/ref value
+        // silently ignored (the delegate type checks would never match).
+        if (!model.MemberSurfaceDeclaredElsewhere)
+        {
+            EmitOutRefSetterDelegateNamespace(writer, model, mockNamespace);
+        }
 
         return writer.ToString();
     }
@@ -202,12 +231,65 @@ internal static class MockMembersBuilder
             IsConfigurableMethod(m)
             && ShouldGenerateTypedWrapper(m, model, hasEvents));
 
-    private static bool IsConfigurableMethod(MockMemberModel method)
+    /// <summary>Surface-emission filter for methods, shared with <see cref="MockSurfaceFingerprint"/>.</summary>
+    internal static bool IsConfigurableMethod(MockMemberModel method)
         => method.IsSignatureAccessibleFromAssembly
+            && !method.IsSharedSlotAlias
             && (method.ExplicitInterfaceName is null || method.IsStaticAbstract);
 
     private static bool IsConfigurableEvent(MockEventModel evt)
         => evt.IsSignatureAccessibleFromAssembly && !evt.IsStaticAbstract;
+
+    /// <summary>
+    /// The properties and indexers that get setup extensions, each with every accessor its slots
+    /// contribute (see <see cref="MockMemberModel.IsSharedSlotAlias"/>). Used for emission and by
+    /// <see cref="MockSurfaceFingerprint"/>, which has to describe exactly the ids that the extensions
+    /// contain.
+    /// <para>
+    /// An indexer implemented explicitly with ids of its own keeps its setups, because Item(...) and
+    /// SetItem(...) overloads differ by parameters. Only Item(...) is left out where an earlier indexer
+    /// with another return type has the same parameters (CS0111). SetItem(...) differs by value type.
+    /// </para>
+    /// </summary>
+    internal static IEnumerable<MockMemberModel> SurfaceProperties(MockTypeModel model)
+    {
+        var itemParams = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in model.Properties)
+        {
+            if (!property.IsSignatureAccessibleFromAssembly || property.IsSharedSlotAlias) continue;
+
+            var surface = property.WithAccessorsOfAliases(model.Properties);
+            if (property.IsIndexer)
+            {
+                if (property.IsStaticAbstract || property.IsRefStructReturn || property.IsReturnTypeStaticAbstractInterface) continue;
+                if (surface.HasGetter && !itemParams.Add(property.IndexerSurfacePrefix + property.IndexerParamsKey)) surface = surface with { HasGetter = false };
+                if (!surface.HasGetter && !surface.HasSetter) continue;
+            }
+            else if (!surface.IsConfigurableSurfaceProperty || (property.ExplicitInterfaceName is not null && !property.IsStaticAbstract))
+            {
+                continue;
+            }
+
+            yield return surface;
+        }
+    }
+
+    /// <summary>Surface-emission filter for events, shared with <see cref="MockSurfaceFingerprint"/>.</summary>
+    internal static bool IsEmittedOnMemberSurface(MockEventModel evt)
+        => evt.IsSignatureAccessibleFromAssembly && !evt.IsStaticAbstract;
+
+    /// <summary>
+    /// The metadata name (<c>TUnit.Mocks.Generated.{name}`arity</c>) of the typed call wrapper a
+    /// generic model's wrapper surface constructs — the class the reused referenced surface
+    /// provides, whose constructor must be accessible (see MockSurfaceReuse).
+    /// </summary>
+    internal static string GetWrapperMetadataName(MockTypeModel model, MockMemberModel method)
+    {
+        var safeName = MockImplBuilder.GetCompositeSafeName(model);
+        var name = $"{safeName}_{method.Name}_M{method.MemberId.ToString(CultureInfo.InvariantCulture)}_MockCall";
+        var arity = method.TypeParameters.Length + model.TypeParameters.Length;
+        return $"TUnit.Mocks.Generated.{name}{(arity > 0 ? "`" + arity.ToString(CultureInfo.InvariantCulture) : "")}";
+    }
 
     private static void EmitOutRefSetterDelegateNamespace(CodeWriter writer, MockTypeModel model, string mockNamespace)
     {
@@ -226,9 +308,11 @@ internal static class MockMembersBuilder
         writer.AppendLine();
         using (writer.OptionalNamespaceBlock(mockNamespace))
         {
+            // Slots that share an id share its delegates, except where they name the parameter differently.
+            var declared = new HashSet<string>(StringComparer.Ordinal);
             foreach (var method in methodsNeedingDelegates)
             {
-                EmitNonSpanRefStructSetterDelegates(writer, model, method);
+                EmitNonSpanRefStructSetterDelegates(writer, model, method, declared);
             }
         }
     }
@@ -316,7 +400,7 @@ internal static class MockMembersBuilder
     /// through <c>OutRefContext</c>'s <c>object?</c> dictionary — the delegate is the reference
     /// type that gets boxed; the ref struct itself never is.
     /// </summary>
-    private static void EmitNonSpanRefStructSetterDelegates(CodeWriter writer, MockTypeModel model, MockMemberModel method)
+    private static void EmitNonSpanRefStructSetterDelegates(CodeWriter writer, MockTypeModel model, MockMemberModel method, HashSet<string> declared)
     {
         if (!MockImplBuilder.SupportsClosedRefStructSetter(model, method)) return;
 
@@ -326,8 +410,9 @@ internal static class MockMembersBuilder
             if (param.Direction != ParameterDirection.Out && param.Direction != ParameterDirection.Ref) continue;
             if (!param.IsNonSpanRefStruct) continue;
 
-            safeName ??= MockImplBuilder.GetCompositeShortSafeName(model);
+            safeName ??= MockImplBuilder.GetOutRefSetterDelegateOwnerName(model);
             var name = MockImplBuilder.GetOutRefSetterDelegateName(safeName, method, param);
+            if (!declared.Add(name)) continue;
             writer.AppendLine($"{model.Visibility} delegate void {name}({param.Direction.RefKeyword()} {param.FullyQualifiedType} value);");
         }
     }
@@ -346,7 +431,7 @@ internal static class MockMembersBuilder
         }
     }
 
-    private static bool ShouldGenerateTypedWrapper(MockMemberModel method, MockTypeModel model, bool hasEvents)
+    internal static bool ShouldGenerateTypedWrapper(MockMemberModel method, MockTypeModel model, bool hasEvents)
     {
         // Async methods need a typed wrapper for the generated ReturnsAsync() method, so they are
         // emitted regardless of parameter count (bypassing the MaxTypedParams ceiling below). The
@@ -445,6 +530,10 @@ internal static class MockMembersBuilder
                 .Concat(model.TypeParameters.Select(tp => tp.Name))) + ">";
     }
 
+    private static string GetCombinedTypeParameterDeclarationList(MockTypeModel model, MockMemberModel method)
+        => MockImplBuilder.FormatTypeParameterDeclarationList(
+            new EquatableArray<MockTypeParameterModel>(method.TypeParameters.Concat(model.TypeParameters).ToImmutableArray()));
+
     private static string GetCombinedConstraintClauses(MockTypeModel model, MockMemberModel method)
     {
         var modelConstraints = MockImplBuilder.GetConstraintClauses(model);
@@ -499,7 +588,7 @@ internal static class MockMembersBuilder
         // TransitionsTo/Then and the ICallVerification forwards) lives in the runtime base class;
         // only the per-method typed members are emitted here.
         writer.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-        using (writer.Block($"{visibility} sealed class {wrapperTypeName} : global::TUnit.Mocks.MockMethodCallBase<{wrapperTypeName}, {returnType}>{typeConstraints}"))
+        using (writer.Block($"{visibility} sealed class {wrapperCtorName}{GetCombinedTypeParameterDeclarationList(model, method)} : global::TUnit.Mocks.MockMethodCallBase<{wrapperTypeName}, {returnType}>{typeConstraints}"))
         {
             EmitWrapperConstructor(writer, wrapperCtorName, method.IsGenericMethod);
 
@@ -570,7 +659,7 @@ internal static class MockMembersBuilder
         // setup because void methods are commonly used without chaining (e.g.
         // mock.Log(Arg.Any<string>()) in strict mode).
         writer.AppendLine($"[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-        using (writer.Block($"{visibility} sealed class {wrapperTypeName} : global::TUnit.Mocks.VoidMockMethodCallBase<{wrapperTypeName}>{typeConstraints}"))
+        using (writer.Block($"{visibility} sealed class {wrapperCtorName}{GetCombinedTypeParameterDeclarationList(model, method)} : global::TUnit.Mocks.VoidMockMethodCallBase<{wrapperTypeName}>{typeConstraints}"))
         {
             EmitWrapperConstructor(writer, wrapperCtorName, method.IsGenericMethod);
 
@@ -838,7 +927,7 @@ internal static class MockMembersBuilder
             }
             else if (param.IsRefStruct)
             {
-                safeName ??= MockImplBuilder.GetCompositeShortSafeName(model);
+                safeName ??= MockImplBuilder.GetOutRefSetterDelegateOwnerName(model);
                 nsPrefix ??= MockImplBuilder.GetGlobalMockNamespacePrefix(model);
                 var delegateFqn = nsPrefix + MockImplBuilder.GetOutRefSetterDelegateName(safeName, method, param);
                 writer.AppendLine($"public {wrapperName} {methodName}({delegateFqn} setter) {{ EnsureSetup().SetsOutParameter({i.ToString(CultureInfo.InvariantCulture)}, setter); return this; }}");
@@ -905,9 +994,52 @@ internal static class MockMembersBuilder
         EmitAnyArgsOverload(writer, method, model, safeName, captureModelTypeParameters: false, receiverIsThis: false);
     }
 
+    /// <summary>
+    /// The <c>RefStructArg&lt;T&gt;</c> setup overloads a reused pre-net9.0 surface was compiled
+    /// without. They return that surface's call wrappers and use its matcher layout, which has no
+    /// slot for ref-struct arguments (<see cref="MockMemberModel.OmitsRefStructArguments"/>);
+    /// <c>RefStructArg&lt;T&gt;.Any</c> is the only matcher, so leaving it out loses nothing.
+    /// </summary>
+    private static void GenerateRefStructOverloadPolyfills(CodeWriter writer, MockTypeModel model, string safeName)
+    {
+        var methods = ApplyOutDisambiguation(new EquatableArray<MockMemberModel>(
+                model.Methods.Where(IsConfigurableMethod).ToImmutableArray()))
+            .Where(m => m.HasRefStructParams)
+            .ToList();
+        if (methods.Count == 0)
+        {
+            return;
+        }
+
+        writer.AppendLine();
+        writer.AppendLine("#if NET9_0_OR_GREATER");
+        foreach (var method in methods)
+        {
+            if (model.TypeParameters.Length > 0 && method.TypeParameters.Length > 0)
+            {
+                using (writer.Block($"extension{MockImplBuilder.GetTypeParameterDeclarationList(model)}(global::TUnit.Mocks.Mock<{MockImplBuilder.GetMockableTypeName(model)}> {GetSetupIdentifier(model, "mock")}){MockImplBuilder.GetConstraintClauses(model)}"))
+                {
+                    EmitOverloads(method, captureModelTypeParameters: true);
+                }
+            }
+            else
+            {
+                EmitOverloads(method, captureModelTypeParameters: false);
+            }
+        }
+        writer.AppendLine("#endif");
+
+        void EmitOverloads(MockMemberModel method, bool captureModelTypeParameters)
+        {
+            EmitMemberMethodBody(writer, method, model, safeName, includeRefStructArgs: true, captureModelTypeParameters, receiverIsThis: false);
+            EmitFuncOverloads(writer, method, model, safeName, includeRefStructArgs: true, captureModelTypeParameters, receiverIsThis: false);
+            EmitParamsExpandedOverload(writer, method, model, safeName, includeRefStructArgs: true, captureModelTypeParameters, receiverIsThis: false);
+        }
+    }
+
     private static void GenerateGenericMethodExtensionBlock(CodeWriter writer, MockMemberModel method, MockTypeModel model, string safeName)
     {
-        var modelTypeParams = MockImplBuilder.GetTypeParameterList(model);
+        var modelTypeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var modelConstraints = MockImplBuilder.GetConstraintClauses(model);
 
         using (writer.Block($"extension{modelTypeParams}(global::TUnit.Mocks.Mock<{MockImplBuilder.GetMockableTypeName(model)}> {GetSetupIdentifier(model, "mock")}){modelConstraints}"))
@@ -1265,8 +1397,8 @@ internal static class MockMembersBuilder
 
         var paramList = GetArgParameterList(method, includeRefStructArgs);
         var typeParams = captureModelTypeParameters
-            ? MockImplBuilder.GetTypeParameterList(method)
-            : GetCombinedTypeParameterList(model, method);
+            ? MockImplBuilder.GetTypeParameterDeclarationList(method)
+            : GetCombinedTypeParameterDeclarationList(model, method);
         var constraints = captureModelTypeParameters
             ? MockImplBuilder.GetConstraintClauses(method)
             : GetCombinedConstraintClauses(model, method);
@@ -1298,7 +1430,7 @@ internal static class MockMembersBuilder
             EmitOutParamDefaults(writer, method);
 
             // Build matchers array
-            var matchableParams = includeRefStructArgs
+            var matchableParams = includeRefStructArgs && !method.OmitsRefStructArguments
                 ? method.Parameters.Where(p => p.Direction != ParameterDirection.Out).ToList()
                 : method.Parameters.Where(p => p.Direction != ParameterDirection.Out && !p.IsRefStruct).ToList();
 
@@ -1388,8 +1520,8 @@ internal static class MockMembersBuilder
         var (useTypedWrapper, returnType, setupReturnType) = GetReturnTypeInfo(method, model, safeName);
 
         var typeParams = captureModelTypeParameters
-            ? MockImplBuilder.GetTypeParameterList(method)
-            : GetCombinedTypeParameterList(model, method);
+            ? MockImplBuilder.GetTypeParameterDeclarationList(method)
+            : GetCombinedTypeParameterDeclarationList(model, method);
         var constraints = captureModelTypeParameters
             ? MockImplBuilder.GetConstraintClauses(method)
             : GetCombinedConstraintClauses(model, method);
@@ -1500,8 +1632,8 @@ internal static class MockMembersBuilder
 
         var paramList = string.Join(", ", paramParts);
         var typeParams = captureModelTypeParameters
-            ? MockImplBuilder.GetTypeParameterList(method)
-            : GetCombinedTypeParameterList(model, method);
+            ? MockImplBuilder.GetTypeParameterDeclarationList(method)
+            : GetCombinedTypeParameterDeclarationList(model, method);
         var constraints = captureModelTypeParameters
             ? MockImplBuilder.GetConstraintClauses(method)
             : GetCombinedConstraintClauses(model, method);
@@ -1560,7 +1692,7 @@ internal static class MockMembersBuilder
             {
                 var p = method.Parameters[i];
                 if (p.Direction == ParameterDirection.Out) continue;
-                if (!includeRefStructArgs && p.IsRefStruct) continue;
+                if (p.IsRefStruct && (!includeRefStructArgs || method.OmitsRefStructArguments)) continue;
 
                 matcherExprs.Add(funcIndices.Contains(i) ? $"{predicateLocals[i]}.Matcher" : $"{p.Name}.Matcher");
             }
@@ -1581,7 +1713,7 @@ internal static class MockMembersBuilder
     private static void GeneratePropertyExtensionBlock(CodeWriter writer, List<MockMemberModel> props, MockTypeModel model, string safeName)
     {
         var mockableType = MockImplBuilder.GetMockableTypeName(model);
-        var typeParams = MockImplBuilder.GetTypeParameterList(model);
+        var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var constraints = MockImplBuilder.GetConstraintClauses(model);
         using (writer.Block($"extension{typeParams}(global::TUnit.Mocks.Mock<{mockableType}> {GetSetupIdentifier(model, "mock")}){constraints}"))
         {
@@ -1625,7 +1757,7 @@ internal static class MockMembersBuilder
     private static void GenerateIndexerExtensionMethods(CodeWriter writer, MockMemberModel indexer, MockTypeModel model)
     {
         var mockableType = MockImplBuilder.GetMockableTypeName(model);
-        var typeParams = MockImplBuilder.GetTypeParameterList(model);
+        var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var constraints = MockImplBuilder.GetConstraintClauses(model);
         var extensionParam = $"this global::TUnit.Mocks.Mock<{mockableType}> {GetSetupIdentifier(model, "mock")}";
 
@@ -1640,7 +1772,7 @@ internal static class MockMembersBuilder
         {
             writer.AppendLineIfNotEmpty(indexer.ObsoleteAttribute);
             var getterParams = string.IsNullOrEmpty(argParams) ? extensionParam : $"{extensionParam}, {argParams}";
-            using (writer.Block($"public static global::TUnit.Mocks.MockMethodCall<{indexer.ReturnType}> Item{typeParams}({getterParams}){constraints}"))
+            using (writer.Block($"public static global::TUnit.Mocks.MockMethodCall<{indexer.ReturnType}> {indexer.IndexerSurfacePrefix}Item{typeParams}({getterParams}){constraints}"))
             {
                 writer.AppendLine($"var {GetSetupIdentifier(model, "matchers")} = {matcherList};");
                 var engineExpr = EmitEngineLookup(writer, model);
@@ -1658,7 +1790,7 @@ internal static class MockMembersBuilder
             var setterMatcherList = indexer.Parameters.Length == 0
                 ? "new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { value.Matcher }"
                 : $"new global::TUnit.Mocks.Arguments.IArgumentMatcher[] {{ {string.Join(", ", indexer.Parameters.Select(p => $"{p.Name}.Matcher"))}, value.Matcher }}";
-            using (writer.Block($"public static global::TUnit.Mocks.VoidMockMethodCall SetItem{typeParams}({setterParams}){constraints}"))
+            using (writer.Block($"public static global::TUnit.Mocks.VoidMockMethodCall {indexer.IndexerSurfacePrefix}SetItem{typeParams}({setterParams}){constraints}"))
             {
                 writer.AppendLine($"var {GetSetupIdentifier(model, "matchers")} = {setterMatcherList};");
                 var engineExpr = EmitEngineLookup(writer, model);
@@ -1707,7 +1839,7 @@ internal static class MockMembersBuilder
         }
 
         var mockableType = MockImplBuilder.GetMockableTypeName(model);
-        var typeParams = MockImplBuilder.GetTypeParameterList(model);
+        var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var constraints = MockImplBuilder.GetConstraintClauses(model);
         var receiverParam = $"this global::TUnit.Mocks.Mock<{mockableType}> mock";
 
@@ -1787,7 +1919,7 @@ internal static class MockMembersBuilder
     private static void GenerateRaiseExtensionMethods(CodeWriter writer, MockTypeModel model)
     {
         var mockableType = MockImplBuilder.GetMockableTypeName(model);
-        var typeParams = MockImplBuilder.GetTypeParameterList(model);
+        var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var constraints = MockImplBuilder.GetConstraintClauses(model);
         bool first = true;
         foreach (var evt in model.Events.Where(IsConfigurableEvent))
@@ -1900,8 +2032,8 @@ internal static class MockMembersBuilder
         var paramList = GetArgParameterList(method, includeRefStructArgs,
             p => $"params global::TUnit.Mocks.Arguments.Arg<{p.ParamsElementType}>[] {p.Name}");
         var typeParams = captureModelTypeParameters
-            ? MockImplBuilder.GetTypeParameterList(method)
-            : GetCombinedTypeParameterList(model, method);
+            ? MockImplBuilder.GetTypeParameterDeclarationList(method)
+            : GetCombinedTypeParameterDeclarationList(model, method);
         var constraints = captureModelTypeParameters
             ? MockImplBuilder.GetConstraintClauses(method)
             : GetCombinedConstraintClauses(model, method);
@@ -1967,8 +2099,8 @@ internal static class MockMembersBuilder
         var (useTypedWrapper, returnType, setupReturnType) = GetReturnTypeInfo(method, model, safeName);
 
         var typeParams = captureModelTypeParameters
-            ? MockImplBuilder.GetTypeParameterList(method)
-            : GetCombinedTypeParameterList(model, method);
+            ? MockImplBuilder.GetTypeParameterDeclarationList(method)
+            : GetCombinedTypeParameterDeclarationList(model, method);
         var constraints = captureModelTypeParameters
             ? MockImplBuilder.GetConstraintClauses(method)
             : GetCombinedConstraintClauses(model, method);
@@ -2007,7 +2139,7 @@ internal static class MockMembersBuilder
     private static void EmitMatchersArrayWithParamsSlot(CodeWriter writer, MockMemberModel method, MockTypeModel model,
         bool includeRefStructArgs, string paramsSlotExpression)
     {
-        var matchableParams = includeRefStructArgs
+        var matchableParams = includeRefStructArgs && !method.OmitsRefStructArguments
             ? method.Parameters.Where(p => p.Direction != ParameterDirection.Out).ToList()
             : method.Parameters.Where(p => p.Direction != ParameterDirection.Out && !p.IsRefStruct).ToList();
 
@@ -2598,7 +2730,11 @@ internal static class MockMembersBuilder
             ? ", global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments"
             : "";
         var typeArgumentsArgument = isGenericMethod ? "typeArguments" : "default";
-        writer.AppendLine($"internal {wrapperCtorName}(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers{typeArgumentsCtorParameter})");
+        // The constructor is public, not internal: when this surface is reused from a referenced
+        // assembly (#7974), the CONSUMER's generated wrapper class still constructs these typed
+        // call wrappers by name, and an internal constructor would be invisible across that
+        // assembly boundary (CS0122). The class itself is already public and EditorBrowsable(Never).
+        writer.AppendLine($"public {wrapperCtorName}(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers{typeArgumentsCtorParameter})");
         writer.AppendLine($"    : base(engine, memberId, memberName, matchers, {typeArgumentsArgument}) {{ }}");
     }
 

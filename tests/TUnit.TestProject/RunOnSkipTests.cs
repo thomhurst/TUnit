@@ -15,10 +15,10 @@ public class RunOnSkipTests
     }
 
     [Test]
-    [RunOn(OS.Windows | OS.Linux | OS.MacOs)]
+    [RunOn(OS.Windows | OS.Linux | OS.MacOS)]
     public async Task RunOnAllPlatformsTest()
     {
-        // This test will run on all supported platforms
+        // This test will run on all supported desktop platforms
         var isSupportedPlatform = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ||
                                   RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
                                   RuntimeInformation.IsOSPlatform(OSPlatform.OSX);

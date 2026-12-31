@@ -67,6 +67,8 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.Redis" />
     <PackageReference Include="xunit.v3" />
+    <!-- Transitively resolved at 18.1.0 (GHSA-r5w3-c3gf-w53h / NU1903); lift to the patched 18.1.2 release. -->
+    <PackageReference Include="YamlDotNet" VersionOverride="18.1.2" />
   </ItemGroup>
 
   <ItemGroup>

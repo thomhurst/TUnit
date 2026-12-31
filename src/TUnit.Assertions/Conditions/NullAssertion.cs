@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using TUnit.Assertions.Attributes;
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
 
 namespace TUnit.Assertions.Conditions;
@@ -45,16 +46,7 @@ public class NotNullAssertion<TValue> : Assertion<TValue>
         return this;
     }
 
-    public new TaskAwaiter<TValue> GetAwaiter()
-    {
-        return GetNonNullValueAsync().GetAwaiter();
-    }
-
-    private async Task<TValue> GetNonNullValueAsync()
-    {
-        var value = await AssertAsync();
-        return value!;
-    }
+    public new TaskAwaiter<TValue> GetAwaiter() => AssertAsync().GetAwaiter()!;
 }
 
 /// <summary>
@@ -220,7 +212,7 @@ public class IsDefaultReferenceAssertion<TValue> : Assertion<TValue> where TValu
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"received {value}"));
+        return Task.FromResult(AssertionResult.Failed($"received {MessageValue.Format(value)}"));
     }
 
     protected override string GetExpectation() => $"to be default({typeof(TValue).Name})";

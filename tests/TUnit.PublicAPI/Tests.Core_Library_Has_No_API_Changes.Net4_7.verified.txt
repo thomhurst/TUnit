@@ -54,6 +54,11 @@ namespace
     {
         public AfterEveryAttribute(.HookType hookType, [.] string file = "", [.] int line = 0) { }
     }
+    [(.Assembly | .Class | .Method)]
+    public sealed class AlwaysRunAttribute : .PropertyAttribute
+    {
+        public AlwaysRunAttribute() { }
+    }
     public abstract class ArgumentDisplayFormatter
     {
         protected ArgumentDisplayFormatter() { }
@@ -414,6 +419,36 @@ namespace
         public virtual string GetStandardOutput() { }
         public void RestoreExecutionContext() { }
     }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    public sealed class CoversAttribute : .PropertyAttribute
+    {
+        public CoversAttribute( type, string? member = null) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    public sealed class CoversAttribute<T> : .PropertyAttribute
+    {
+        public CoversAttribute() { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    public sealed class CoversComponentAttribute : .PropertyAttribute
+    {
+        public CoversComponentAttribute(string component) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    public sealed class CoversFilesAttribute : .PropertyAttribute
+    {
+        public CoversFilesAttribute(string pattern) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    public sealed class CoversProjectAttribute : .PropertyAttribute
+    {
+        public CoversProjectAttribute(string project) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    public sealed class CoversResourceAttribute : .PropertyAttribute
+    {
+        public CoversResourceAttribute(string resource) { }
+    }
     public class CultureExecutor : .DedicatedThreadExecutor
     {
         public CultureExecutor(.CultureInfo cultureInfo) { }
@@ -444,6 +479,8 @@ namespace
         public required string TestSessionId { get; init; }
         public required . Type { get; init; }
     }
+    [("Use the DataGeneratorMetadata passed to . Th" +
+        "is type will be removed in TUnit v2.")]
     public sealed class DataSourceContext
     {
         public DataSourceContext( testClassType, .DataSourceLevel level, .MemberInfo? targetMember = null, .ParameterInfo? targetParameter = null, .<>? attributes = null, ? serviceProvider = null) { }
@@ -501,6 +538,8 @@ namespace
         [.(typeof(.DataSourceGeneratorAttribute<T1, T2, T3, T4, T5>.<GenerateDataSourcesAsync>d__1))]
         protected override .<<.<<T1, T2, T3, T4, T5>>>> GenerateDataSourcesAsync(.DataGeneratorMetadata dataGeneratorMetadata) { }
     }
+    [("Use the DataGeneratorMetadata passed to . Th" +
+        "is type will be removed in TUnit v2.")]
     public enum DataSourceLevel
     {
         Class = 0,
@@ -928,11 +967,15 @@ namespace
     {
         string Name { get; }
     }
+    [("Remove this marker interface. TUnit ignores it. This type will be removed in TUni" +
+        "t v2.")]
     public interface IRequiresImmediateInitialization { }
     public interface IScopedAttribute
     {
          ScopeType { get; }
     }
+    [("TUnit does not use this type. Remove references to it. This type will be removed " +
+        "in TUnit v2.")]
     public interface ITestDefinition { }
     public interface ITestEntrySource
     {
@@ -1430,6 +1473,7 @@ namespace
         public override string GetStandardOutput() { }
         public . MakeCurrent() { }
         public static .TestContext? GetById(string id) { }
+        public static .TestContext GetRequiredCurrent() { }
         public readonly struct ContextScope : 
         {
             public void Dispose() { }
@@ -1474,10 +1518,14 @@ namespace
         public string? DisplayName { get; init; }
         public string? Skip { get; init; }
     }
+    [("TUnit does not use this type. Remove references to it. This type will be removed " +
+        "in TUnit v2.")]
     public class TestDefinition : .ITestDefinition
     {
         public TestDefinition() { }
     }
+    [("TUnit does not use this type. Remove references to it. This type will be removed " +
+        "in TUnit v2.")]
     public class TestDefinition<T> : .TestDefinition
         where T :  class
     {
@@ -1553,8 +1601,37 @@ namespace
         public new static .TestDiscoveryContext? Current { get; }
         public void AddTests(.<.TestContext> tests) { }
     }
+    public readonly struct TestEntryBuilder<T>
+        where T :  class
+    {
+        public TestEntryBuilder(.ClassMetadata classMetadata, <[], object?[], T> createInstance, <T, int, object?[], .CancellationToken, .> invokeBody, <int, []> createAttributes, string filePath = "", <.IDataSourceAttribute[]>? createClassDataSources = null) { }
+        public .TestEntry<T> Create(
+                    string methodName,
+                    string fullyQualifiedName,
+                    int lineNumber,
+                    int methodIndex,
+                    int attributeGroupIndex,
+                    int startColumnNumber = 0,
+                    int endLineNumber = 0,
+                    int endColumnNumber = 0,
+                    ? returnType = null,
+                    .ParameterMetadata[]? parameters = null,
+                    int repeatCount = 0,
+                    string[]? categories = null,
+                    string[]? properties = null,
+                    string[]? dependsOn = null,
+                    .TestDependency[]? dependencies = null,
+                    .IDataSourceAttribute[]? testDataSources = null,
+                    string? filePath = null) { }
+        public .TestEntry<T> CreateTask(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
+        public .TestEntry<T> CreateValueTask(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
+        public .TestEntry<T> CreateVoid(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
+    }
     public static class TestEntryFactory
     {
+        public static readonly  TaskReturnType;
+        public static readonly  ValueTaskReturnType;
+        public static readonly  VoidReturnType;
         public static .TestEntry<T> Create<T>(
                     string methodName,
                     string fullyQualifiedName,
@@ -1578,7 +1655,8 @@ namespace
                     .IDataSourceAttribute[]? testDataSources = null,
                     .IDataSourceAttribute[]? classDataSources = null,
                     .InjectableProperty[]? injectableProperties = null,
-                    string? methodTypeArgumentsIdentity = null)
+                    string? methodTypeArgumentsIdentity = null,
+                    int inheritanceDepth = 0)
             where T :  class { }
         public static .TestEntry<T> CreateWithClassMetadata<T>(
                     string methodName,
@@ -1644,6 +1722,7 @@ namespace
         public required string FilePath { get; init; }
         public required string FullyQualifiedName { get; init; }
         public bool HasDataSource { get; init; }
+        public int InheritanceDepth { get; init; }
         public .InjectableProperty[] InjectableProperties { get; init; }
         public required <T, int, object?[], .CancellationToken, .> InvokeBody { get; init; }
         public required int LineNumber { get; init; }
@@ -1849,6 +1928,8 @@ namespace
 }
 namespace .AotCompatibility
 {
+    [("Remove the AotCompatible attribute and its mode setting. TUnit ignores them. This" +
+        " type will be removed in TUnit v2.")]
     public enum AotCompatibilityMode
     {
         SourceGenerated = 0,
@@ -1857,6 +1938,8 @@ namespace .AotCompatibility
         TupleInterfaceBased = 3,
     }
     [(.Method)]
+    [("Remove the AotCompatible attribute and its mode setting. TUnit ignores them. This" +
+        " type will be removed in TUnit v2.")]
     public class AotCompatibleAttribute : 
     {
         public AotCompatibleAttribute() { }
@@ -1880,6 +1963,7 @@ namespace .AotCompatibility
 namespace .Attributes
 {
     [(.Class | .Constructor | .Method | .Property)]
+    [("Remove this attribute. TUnit ignores it. This type will be removed in TUnit v2.")]
     public sealed class AotCompatibleAttribute : 
     {
         public AotCompatibleAttribute() { }
@@ -1887,6 +1971,7 @@ namespace .Attributes
         public string? Notes { get; set; }
     }
     [(.Class | .Constructor | .Method | .Property)]
+    [("Remove this attribute. TUnit ignores it. This type will be removed in TUnit v2.")]
     public sealed class RequiresReflectionAttribute : 
     {
         public RequiresReflectionAttribute(string reason) { }
@@ -1919,6 +2004,8 @@ namespace .Converters
 }
 namespace .Data
 {
+    [("Use an application-owned cache for scoped values. This type will be removed in TU" +
+        "nit v2.")]
     public class ScopedDictionary<TScope>
         where TScope :  notnull
     {
@@ -1956,7 +2043,9 @@ namespace .Discovery
     public sealed class InitializerPropertyInfo
     {
         public InitializerPropertyInfo() { }
+        public ? DeclaringType { get; init; }
         public required <object, object?> GetValue { get; init; }
+        public bool IsFallback { get; init; }
         public required string PropertyName { get; init; }
         public required  PropertyType { get; init; }
     }
@@ -1965,6 +2054,11 @@ namespace .Discovery
         public static .[]? GetProperties( type) { }
         public static bool HasRegistration( type) { }
         public static int Register( type, .[] properties) { }
+        public static int Register( type, .[] properties, [.(new string[] {
+                "Name",
+                "PropertyType",
+                "DeclaredOnly",
+                "Replacement"})] <string, , bool, .PropertyInfo?>[] hiddenProperties) { }
     }
 }
 namespace .Enums
@@ -1980,6 +2074,8 @@ namespace .Enums
         Early = 0,
         Late = 1,
     }
+    [("Use . instead. Map None by name because its numeric val" +
+        "ue differs. This type will be removed in TUnit v2.")]
     public enum LogLevel
     {
         None = -1,
@@ -1995,8 +2091,14 @@ namespace .Enums
     {
         Linux = 1,
         Windows = 2,
+        MacOS = 4,
+        [("Use  instead.")]
         MacOs = 4,
         Browser = 8,
+        Android = 16,
+        iOS = 32,
+        tvOS = 64,
+        MacCatalyst = 128,
     }
     public enum Priority
     {
@@ -2023,6 +2125,8 @@ namespace .Enums
 namespace .Events
 {
     []
+    [("Use the corresponding event receiver interfaces for test lifecycle events. This t" +
+        "ype will be removed in TUnit v2.")]
     public enum EventType
     {
         Initialize = 1,
@@ -2138,6 +2242,8 @@ namespace .Exceptions
     {
         public TestRunCanceledException() { }
     }
+    public class TestTimeoutException : . { }
+    [("Catch TestTimeoutException instead.")]
     public class TimeoutException : . { }
 }
 namespace .Executors
@@ -2358,6 +2464,12 @@ namespace .Helpers
     {
         public static decimal ParseDecimalWithCultureFallback(string value) { }
     }
+    public static class GeneratedThrowHelper
+    {
+        public static  ArgumentCount(int expected, int actual) { }
+        public static  ArgumentCountAtLeast(int minimum, int actual) { }
+        public static  ArgumentCountBetween(int minimum, int maximum, int actual) { }
+    }
     public static class GenericTypeHelper
     {
         public static  GetGenericTypeDefinition( type) { }
@@ -2378,6 +2490,8 @@ namespace .Helpers
         public ProcessorCountParallelLimit() { }
         public int Limit { get; }
     }
+    [("Use ..Instance on .NET 5+ or a" +
+        " custom reference comparer on older targets.")]
     public sealed class ReferenceEqualityComparer : .<object>
     {
         public static readonly . Instance;
@@ -2538,6 +2652,8 @@ namespace .Hooks
 }
 namespace .Interfaces
 {
+    [("TUnit does not use this type. Implement IDataSourceAttribute for custom data sour" +
+        "ces. This type will be removed in TUnit v2.")]
     public sealed class CompileTimeResolvedData
     {
         public CompileTimeResolvedData() { }
@@ -2551,8 +2667,14 @@ namespace .Interfaces
         int MaximumLimit { get; }
         int MinimumLimit { get; }
     }
+    [("Implement .IDataSourceAttribute for custom data sources. This type will" +
+        " be removed in TUnit v2.")]
     public interface IAotCompatibleAsyncDataSource : . { }
+    [("Implement .IDataSourceAttribute for custom data sources. This type will" +
+        " be removed in TUnit v2.")]
     public interface IAotCompatibleDataSource : . { }
+    [("Implement .IDataSourceAttribute for custom data sources. This type will" +
+        " be removed in TUnit v2.")]
     public interface IAsyncDataSource
     {
         .<<object?[]>> GenerateDataFactoriesAsync(.DataSourceContext context, .CancellationToken cancellationToken = default);
@@ -2566,6 +2688,8 @@ namespace .Interfaces
     {
         .<object> Create( type, .ClassConstructorMetadata classConstructorMetadata);
     }
+    [("TUnit does not use this type. Implement IDataSourceAttribute for custom data sour" +
+        "ces. This type will be removed in TUnit v2.")]
     public interface ICompileTimeDataResolver
     {
         bool CanResolveAtCompileTime(.IDataSourceAttribute dataAttribute);
@@ -2583,6 +2707,8 @@ namespace .Interfaces
         .TextWriter OutputWriter { get; }
         . GetDefaultLogger();
     }
+    [("Implement .IDataSourceAttribute for custom data sources. This type will" +
+        " be removed in TUnit v2.")]
     public interface IDataSource
     {
         .<<object?[]>> GenerateDataFactories(.DataSourceContext context);
@@ -2595,6 +2721,8 @@ namespace .Interfaces
     {
         int Order { get; }
     }
+    [("TUnit ignores this interface. Use DependsOnAttribute for test dependencies. This " +
+        "type will be removed in TUnit v2.")]
     public interface IExecutionOrder
     {
         int Order { get; }
@@ -2767,6 +2895,10 @@ namespace .Interfaces
         . DisposeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
         . InitializeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
         . SetTestInstanceProperties(.TestContext context, <.> action, .CancellationToken cancellationToken);
+    }
+    public interface ITestInstancePropertyExecutor : .
+    {
+        .<object?> GetTestInstanceProperty(.TestContext context, <object?> action, .CancellationToken cancellationToken);
     }
     public interface ITestIsolation
     {

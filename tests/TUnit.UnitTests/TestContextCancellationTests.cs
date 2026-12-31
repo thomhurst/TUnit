@@ -16,14 +16,16 @@ public class TestContextCancellationTests
         using var registration = cancellationToken.Register(() =>
         {
             callbackStarted.TrySetResult();
-            releaseCallback.Wait(TimeSpan.FromSeconds(10));
+            // The bound only stops a hang. The callback must still be running when the test
+            // disposes the sources below, so a short bound fails on a starved runner.
+            releaseCallback.Wait(TimeSpan.FromMinutes(2));
         });
 
         var cancellationTask = Task.Run(context.Cancel);
 
         try
         {
-            await callbackStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await callbackStarted.Task.WaitAsync(TimeSpan.FromMinutes(2));
 
             context.DisposeLinkedCancellationTokenSources();
 
@@ -49,14 +51,16 @@ public class TestContextCancellationTests
         using var registration = context.TestCancellationToken.Register(() =>
         {
             callbackStarted.TrySetResult();
-            releaseCallback.Wait(TimeSpan.FromSeconds(10));
+            // The bound only stops a hang. The callback must still be running when the test
+            // disposes the sources below, so a short bound fails on a starved runner.
+            releaseCallback.Wait(TimeSpan.FromMinutes(2));
         });
 
         var cancellationTask = Task.Run(context.Cancel);
 
         try
         {
-            await callbackStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await callbackStarted.Task.WaitAsync(TimeSpan.FromMinutes(2));
 
             context.CurrentRetryAttempt = 1;
             context.InitializeTestCancellation(CancellationToken.None);

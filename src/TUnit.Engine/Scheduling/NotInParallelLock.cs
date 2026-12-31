@@ -1,3 +1,5 @@
+using TUnit.Core;
+
 namespace TUnit.Engine.Scheduling;
 
 /// <summary>
@@ -14,6 +16,10 @@ namespace TUnit.Engine.Scheduling;
 /// global-NIP test that depends on a Parallel test would deadlock against its
 /// own dependency.
 ///
+/// A queued writer keeps new readers out, with one exception: a dynamic test may join the
+/// running test that added it. That test can be waiting for it, and the writer waits for that
+/// test, so keeping the dynamic test out could block all three for good (#8223).
+///
 /// Suites with no global <c>[NotInParallel]</c> tests pay no overhead: the lock
 /// stays disabled and Enter/Exit short-circuit. <see cref="TestScheduler"/>
 /// flips the flag via <see cref="Enable"/> as soon as grouping reports any
@@ -27,17 +33,68 @@ internal sealed class NotInParallelLock : IDisposable
     private TaskCompletionSource? _drainTcs;
     private volatile bool _enabled;
 
-    public void Enable() => _enabled = true;
+    // Tests that entered while the lock was disabled. They take neither lock: an interlocked
+    // count keeps the disabled path cheap. A dynamic batch can enable the lock while they
+    // run (#8096), so a writer waits for them to leave as it waits for _activeReaders.
+    private int _unlockedReaders;
+
+    public void Enable()
+    {
+        _enabled = true;
+
+        // Pairs with the increment in EnterAsync: a reader either sees the flag and takes the
+        // counted path, or the writer that follows this call sees the reader's count.
+        Interlocked.MemoryBarrier();
+    }
 
     public void Dispose() => _writerGate.Dispose();
 
-    public ValueTask<Scope> EnterAsync(bool exclusive, CancellationToken cancellationToken)
+    /// <param name="addedBy">The running test that added the test that enters, if any.</param>
+    public ValueTask<Scope> EnterAsync(bool exclusive, CancellationToken cancellationToken, AbstractExecutableTest? addedBy = null)
     {
         if (!_enabled)
         {
-            return new ValueTask<Scope>(default(Scope));
+            if (exclusive)
+            {
+                // Only tests marked after Enable() ask for exclusion.
+                return new ValueTask<Scope>(default(Scope));
+            }
+
+            Interlocked.Increment(ref _unlockedReaders);
+            if (!_enabled)
+            {
+                return new ValueTask<Scope>(new Scope(this, ScopeKind.Unlocked));
+            }
+
+            // Enabled in between: leave the uncounted path and queue behind any writer.
+            ExitUnlocked();
         }
+
+        // A cancelled test takes the path below, which observes the token.
+        if (!exclusive && addedBy is not null && !cancellationToken.IsCancellationRequested && TryJoin(addedBy))
+        {
+            return new ValueTask<Scope>(new Scope(this, ScopeKind.Shared));
+        }
+
         return EnterEnabledAsync(exclusive, cancellationToken);
+    }
+
+    // Enters the shared side without queueing, as long as the given test is still inside it.
+    // That test clears its flag before it leaves, and a writer only starts once it has seen,
+    // under _stateLock, that no reader is left. So while the flag is set here no writer runs,
+    // and the writer that is queued sees the reader counted below.
+    private bool TryJoin(AbstractExecutableTest insider)
+    {
+        lock (_stateLock)
+        {
+            if (!insider.IsInsideSharedLock)
+            {
+                return false;
+            }
+
+            _activeReaders++;
+            return true;
+        }
     }
 
     private async ValueTask<Scope> EnterEnabledAsync(bool exclusive, CancellationToken cancellationToken)
@@ -50,7 +107,7 @@ internal sealed class NotInParallelLock : IDisposable
         {
             await EnterSharedAsync(cancellationToken).ConfigureAwait(false);
         }
-        return new Scope(this, exclusive);
+        return new Scope(this, exclusive ? ScopeKind.Exclusive : ScopeKind.Shared);
     }
 
     private async Task EnterSharedAsync(CancellationToken cancellationToken)
@@ -75,13 +132,36 @@ internal sealed class NotInParallelLock : IDisposable
         lock (_stateLock)
         {
             _activeReaders--;
-            if (_activeReaders == 0 && _drainTcs is { } tcs)
-            {
-                toComplete = tcs;
-                _drainTcs = null;
-            }
+            toComplete = TakeDrainIfDrained();
         }
         toComplete?.TrySetResult();
+    }
+
+    private void ExitUnlocked()
+    {
+        if (Interlocked.Decrement(ref _unlockedReaders) != 0 || Volatile.Read(ref _drainTcs) is null)
+        {
+            return;
+        }
+
+        TaskCompletionSource? toComplete;
+        lock (_stateLock)
+        {
+            toComplete = TakeDrainIfDrained();
+        }
+        toComplete?.TrySetResult();
+    }
+
+    // Under _stateLock. Returns the writer's drain signal once no reader of either kind is left.
+    private TaskCompletionSource? TakeDrainIfDrained()
+    {
+        if (_activeReaders != 0 || Volatile.Read(ref _unlockedReaders) != 0 || _drainTcs is not { } tcs)
+        {
+            return null;
+        }
+
+        _drainTcs = null;
+        return tcs;
     }
 
     private async Task EnterExclusiveAsync(CancellationToken cancellationToken)
@@ -91,14 +171,24 @@ internal sealed class NotInParallelLock : IDisposable
         TaskCompletionSource? drainTcs;
         lock (_stateLock)
         {
-            if (_activeReaders == 0)
+            if (_activeReaders == 0 && Volatile.Read(ref _unlockedReaders) == 0)
             {
                 // Already drained — keep _writerGate held until ExitExclusive so new
                 // readers stay blocked while the writer's body runs.
                 return;
             }
             drainTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _drainTcs = drainTcs;
+            Volatile.Write(ref _drainTcs, drainTcs);
+
+            // An unlocked reader leaves without the lock: it decrements, then looks for this
+            // signal. Look at its count again after publishing the signal, so one of the two
+            // always sees the other.
+            Interlocked.MemoryBarrier();
+            if (_activeReaders == 0 && Volatile.Read(ref _unlockedReaders) == 0)
+            {
+                _drainTcs = null;
+                return;
+            }
         }
 
         var drained = false;
@@ -132,21 +222,38 @@ internal sealed class NotInParallelLock : IDisposable
         _writerGate.Release();
     }
 
-    internal readonly struct Scope(NotInParallelLock? owner, bool exclusive) : IDisposable
+    internal enum ScopeKind : byte
     {
+        Shared,
+        Exclusive,
+        Unlocked
+    }
+
+    internal readonly struct Scope : IDisposable
+    {
+        private readonly NotInParallelLock? _owner;
+        private readonly ScopeKind _kind;
+
+        internal Scope(NotInParallelLock owner, ScopeKind kind)
+        {
+            _owner = owner;
+            _kind = kind;
+        }
+
+
         public void Dispose()
         {
-            if (owner is null)
+            switch (_kind)
             {
-                return;
-            }
-            if (exclusive)
-            {
-                owner.ExitExclusive();
-            }
-            else
-            {
-                owner.ExitShared();
+                case ScopeKind.Shared:
+                    _owner?.ExitShared();
+                    break;
+                case ScopeKind.Exclusive:
+                    _owner?.ExitExclusive();
+                    break;
+                case ScopeKind.Unlocked:
+                    _owner?.ExitUnlocked();
+                    break;
             }
         }
     }

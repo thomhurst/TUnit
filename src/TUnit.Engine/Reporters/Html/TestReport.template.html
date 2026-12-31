@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__REPORT_TITLE__</title>
-<script>
+<script data-report-script>
+  window.tunitReportScriptsRan = true;
   (function () {
     var t = null;
     try { t = localStorage.getItem('tunit-report-theme'); } catch (e) {}
@@ -1481,7 +1482,7 @@
 
 <script id="report-data" type="application/octet-stream">__REPORT_DATA__</script>
 
-<script type="module">
+<script type="module" data-report-script>
 /* ====================================================================
    TUnit HTML Report — split-pane renderer
    Self-contained. Reads gzipped+base64 JSON from #report-data
@@ -1808,12 +1809,36 @@ function pickRnd(rnd, arr) { return arr[Math.floor(rnd() * arr.length)]; }
 /* SAMPLE_DATA_END */
 
 /* ---------- bootstrap ---------- */
+// Restore the original attribute strings before any view sorts or filters spans.
+function parseReport(text) {
+  const report = JSON.parse(text);
+  if (!text.includes('"gen_ai.input.messages"')) return report;
+
+  const key = 'gen_ai.input.messages';
+  function restore(spans) {
+    let previous = '';
+    function read(attrs) {
+      if (!attrs || attrs[key] === undefined) return;
+      const value = attrs[key];
+      if (Array.isArray(value)) attrs[key] = previous.slice(0, value[0]) + value[1];
+      previous = attrs[key];
+    }
+    for (const span of spans || []) {
+      read(span.attrs);
+      for (const event of span.events || []) read(event.attrs);
+    }
+  }
+  for (const test of report.tests) restore(test.spans);
+  restore(report.globalSpans);
+  for (const timeline of Object.values(report.classTimelines || {})) restore(timeline.spans);
+  return report;
+}
 async function loadReportData() {
   const el = document.getElementById('report-data');
   const raw = el ? el.textContent.trim() : '';
   if (!raw || raw.startsWith('__REPORT')) return { kind: 'preview' };
   if (raw.charAt(0) === '{') {
-    try { return { kind: 'ok', report: JSON.parse(raw) }; }
+    try { return { kind: 'ok', report: parseReport(raw) }; }
     catch (e) { return { kind: 'error', message: 'Embedded JSON data is corrupt and could not be parsed.' }; }
   }
   if (typeof DecompressionStream === 'undefined') {
@@ -1823,7 +1848,7 @@ async function loadReportData() {
     const bin = Uint8Array.from(atob(raw), c => c.charCodeAt(0));
     const ds = new DecompressionStream('gzip');
     const text = await new Response(new Blob([bin]).stream().pipeThrough(ds)).text();
-    return { kind: 'ok', report: JSON.parse(text) };
+    return { kind: 'ok', report: parseReport(text) };
   } catch (e) {
     return { kind: 'error', message: 'Failed to decode the embedded report data: ' + (e && e.message ? e.message : String(e)) };
   }
@@ -3603,8 +3628,8 @@ function renderRun() {
   // strip
   const strip = $('#strip');
   strip.innerHTML = tests.map(t => `<div class="tick ${esc(t.status)}" data-id="${esc(t.id)}"></div>`).join('');
-  strip.querySelectorAll('.tick').forEach(el => {
-    const t = tests.find(x => x.id === el.dataset.id);
+  strip.querySelectorAll('.tick').forEach((el, i) => {
+    const t = tests[i];
     el.addEventListener('mouseenter', (e) => showTooltip(e, `
       <div class="title">${esc(t.name)}</div>
       <div class="row"><span>class</span><b>${esc(t.cls)}</b></div>
@@ -3700,8 +3725,9 @@ function renderRun() {
       return `<div class="gantt-row"><div class="gantt-label">${w}</div><div class="gantt-track">${blocks}</div></div>`;
     }).join('')}
   `;
+  const testsById = new Map(tests.map(t => [t.id, t]));
   $('#ganttCanvas').querySelectorAll('.gantt-block').forEach(el => {
-    const t = tests.find(x => x.id === el.dataset.id);
+    const t = testsById.get(el.dataset.id);
     el.addEventListener('mouseenter', (e) => showTooltip(e, `
       <div class="title">${esc(t.name)}</div>
       <div class="row"><span>worker</span><b>${esc(t.worker)}</b></div>
@@ -4041,5 +4067,19 @@ function init() {
 
 init();
 </script>
+<!-- Some hosts, such as GitHub's pull request artifact preview, insert this document with innerHTML,
+     which leaves its scripts inert but still runs event handlers. Re-create the scripts there so they
+     run. Does nothing when they already ran. -->
+<img hidden alt="" src="data:," onerror="
+  if (!window.tunitReportScriptsRan) {
+    for (const inert of document.querySelectorAll('script[data-report-script]')) {
+      const script = document.createElement('script');
+      for (const { name, value } of inert.attributes) script.setAttribute(name, value);
+      script.textContent = inert.textContent;
+      inert.replaceWith(script);
+    }
+  }
+  this.remove();
+">
 </body>
 </html>

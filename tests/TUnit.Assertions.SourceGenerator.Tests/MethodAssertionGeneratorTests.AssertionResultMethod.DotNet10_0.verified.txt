@@ -28,7 +28,7 @@ public sealed class Int_IsEven_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         return Task.FromResult(value!.IsEven());
@@ -62,7 +62,7 @@ public sealed class Int_IsBetween_Int_Int_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         return Task.FromResult(value!.IsBetween(_min, _max));

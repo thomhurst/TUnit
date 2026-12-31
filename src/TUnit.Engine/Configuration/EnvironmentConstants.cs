@@ -80,6 +80,12 @@ internal static class EnvironmentConstants
     public const string GitHubRepository = "GITHUB_REPOSITORY";
     public const string GitHubRunId = "GITHUB_RUN_ID";
 
+    // GitHub REST API (for publishing the report as a pull request artifact).
+    // GITHUB_TOKEN is only present when the workflow passes it to the step.
+    public const string GitHubToken = "GITHUB_TOKEN";
+    public const string GitHubApiUrl = "GITHUB_API_URL";
+    public const string GitHubEventPath = "GITHUB_EVENT_PATH";
+
     // Repository/organization maximum artifact retention (set by GitHub on the runner).
     // Used to clamp TUNIT_ARTIFACT_RETENTION_DAYS so the API does not reject the request.
     public const string GitHubRetentionDays = "GITHUB_RETENTION_DAYS";
@@ -99,6 +105,7 @@ internal static class EnvironmentConstants
 
     // Default GitHub server (overridden by GITHUB_SERVER_URL on GitHub Enterprise)
     public const string GitHubDefaultServerUrl = "https://github.com";
+    public const string GitHubDefaultApiUrl = "https://api.github.com";
 
     // GitLab CI context (for source links in reports)
     public const string GitLabServerUrl = "CI_SERVER_URL";

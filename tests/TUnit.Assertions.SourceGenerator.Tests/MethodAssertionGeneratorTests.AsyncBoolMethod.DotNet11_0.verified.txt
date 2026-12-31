@@ -28,7 +28,7 @@ public sealed class Int_IsPositiveAsync_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return AssertionResult.Failed($"threw {exception.GetType().FullName}");
+            return AssertionResult.Failed($"threw {exception.GetType().FullName}", exception);
         }
 
         var result = await value!.IsPositiveAsync();
@@ -63,7 +63,7 @@ public sealed class Int_IsGreaterThanAsync_Int_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return AssertionResult.Failed($"threw {exception.GetType().FullName}");
+            return AssertionResult.Failed($"threw {exception.GetType().FullName}", exception);
         }
 
         var result = await value!.IsGreaterThanAsync(_threshold);

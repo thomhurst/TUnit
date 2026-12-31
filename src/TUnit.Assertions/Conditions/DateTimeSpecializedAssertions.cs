@@ -19,6 +19,11 @@ public class DateTimeEqualsExactAssertion : Assertion<DateTime>
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<DateTime> metadata)
     {
+        if (metadata.Exception != null)
+        {
+            return Task.FromResult(AssertionResult.Failed($"threw {metadata.Exception.GetType().Name}", metadata.Exception));
+        }
+
         if (metadata.Value == _expected)
         {
             return AssertionResult._passedTask;

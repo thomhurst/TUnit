@@ -9,6 +9,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using TUnit.Assertions.SourceGenerator.Models;
 
+using TUnit.SourceGen.Shared;
+
 namespace TUnit.Assertions.SourceGenerator.Generators;
 
 /// <summary>
@@ -98,15 +100,6 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
             return null;
         }
 
-        // Check for RequiresUnreferencedCode attribute
-        var RequiresUnreferencedCodeAttr = classSymbol.GetAttributes()
-            .FirstOrDefault(attr => attr.AttributeClass?.Name == "RequiresUnreferencedCodeAttribute");
-        string? RequiresUnreferencedCodeMessage = null;
-        if (RequiresUnreferencedCodeAttr != null && RequiresUnreferencedCodeAttr.ConstructorArguments.Length > 0)
-        {
-            RequiresUnreferencedCodeMessage = RequiresUnreferencedCodeAttr.ConstructorArguments[0].Value.ToInvariantString();
-        }
-
         // Everything below is flattened to strings so the pipeline model compares by value and
         // doesn't keep symbols (and their compilation) alive between runs.
         var typeParam = assertionBaseType.TypeArguments[0];
@@ -184,13 +177,14 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
                     p.Name,
                     p.Type.ToDisplayString(),
                     p.HasExplicitDefaultValue ? DefaultValueFormatter.FormatDefaultValue(p.ExplicitDefaultValue, p.Type) : null)).ToImmutableEquatableArray(),
-                GetRequiresUnreferencedCodeMessage(constructor, RequiresUnreferencedCodeMessage),
+                GetForwardedAttributes(constructor, classSymbol),
                 emitPinned,
                 classDocumentationId is null ? null : GetDocumentationId(constructor, cancellationToken),
                 constructor.Parameters[0].Name));
         }
 
         return new AssertionExtensionData(
+            SymbolEqualityComparer.Default.Equals(classSymbol.ContainingAssembly, assertionBaseType.ContainingAssembly),
             classSymbol.Name,
             NamespaceHelper.GetNamespaceOrNull(classSymbol.ContainingNamespace),
             methodName!,
@@ -259,25 +253,56 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         }
     }
 
-    private static string? GetRequiresUnreferencedCodeMessage(IMethodSymbol constructor, string? classLevelMessage)
+    /// <summary>
+    /// The attributes that tell a caller something, so the generated method carries them as the source does: the same
+    /// ones that the [GenerateAssertion] generator passes on. One on the constructor wins over one on the class, except
+    /// that an [Obsolete] error on the class wins over a warning on the constructor, as for a caller of the constructor.
+    /// </summary>
+    private static ImmutableEquatableArray<string> GetForwardedAttributes(IMethodSymbol constructor, INamedTypeSymbol classSymbol)
     {
-        // Check for RequiresUnreferencedCode attribute on the constructor first, then fall back to class-level
-        var constructorRequiresUnreferencedCodeAttr = constructor.GetAttributes()
-            .FirstOrDefault(attr => attr.AttributeClass?.Name == "RequiresUnreferencedCodeAttribute");
+        const string CodeAnalysis = "System.Diagnostics.CodeAnalysis";
+        var forwarded = new List<string>();
 
-        if (constructorRequiresUnreferencedCodeAttr != null && constructorRequiresUnreferencedCodeAttr.ConstructorArguments.Length > 0)
+        AddRequires("RequiresUnreferencedCodeAttribute", "RequiresUnreferencedCode");
+        AddRequires("RequiresDynamicCodeAttribute", "RequiresDynamicCode");
+
+        var onConstructor = FindIn(constructor.GetAttributes(), "System", "ObsoleteAttribute");
+        var onClass = FindIn(classSymbol.GetAttributes(), "System", "ObsoleteAttribute");
+        if ((onClass is not null && IsError(onClass) && (onConstructor is null || !IsError(onConstructor)) ? onClass : onConstructor ?? onClass) is { } obsolete)
         {
-            // Constructor-level attribute takes precedence
-            return constructorRequiresUnreferencedCodeAttr.ConstructorArguments[0].Value.ToInvariantString();
+            forwarded.Add(AttributeForwardingFormatters.FormatObsolete(obsolete, "global::"));
         }
 
-        if (!string.IsNullOrEmpty(classLevelMessage))
+        if (Find("System.ComponentModel", "EditorBrowsableAttribute") is { } editorBrowsable)
         {
-            // Fall back to class-level attribute
-            return classLevelMessage;
+            forwarded.Add(AttributeForwardingFormatters.FormatEditorBrowsable(editorBrowsable, "global::"));
         }
 
-        return null;
+        return forwarded.ToImmutableEquatableArray();
+
+        void AddRequires(string attributeName, string emittedName)
+        {
+            if (Find(CodeAnalysis, attributeName) is { ConstructorArguments.Length: > 0 } requires
+                && requires.ConstructorArguments[0].Value is string message
+                && message.Length > 0)
+            {
+                var url = requires.NamedArguments.FirstOrDefault(argument => argument.Key == "Url").Value.Value is string link
+                    ? $", Url = {SymbolDisplay.FormatLiteral(link, quote: true)}"
+                    : "";
+                forwarded.Add($"[global::{CodeAnalysis}.{emittedName}({SymbolDisplay.FormatLiteral(message, quote: true)}{url})]");
+            }
+        }
+
+        AttributeData? Find(string attributeNamespace, string name)
+            => FindIn(constructor.GetAttributes(), attributeNamespace, name) ?? FindIn(classSymbol.GetAttributes(), attributeNamespace, name);
+
+        static bool IsError(AttributeData obsolete)
+            => obsolete.ConstructorArguments.Length > 1 && obsolete.ConstructorArguments[1].Value is true;
+
+        static AttributeData? FindIn(ImmutableArray<AttributeData> attributes, string attributeNamespace, string name)
+            => attributes.FirstOrDefault(attr => attr.AttributeClass is { } attributeClass
+                && attributeClass.Name == name
+                && attributeClass.ContainingNamespace?.ToDisplayString() == attributeNamespace);
     }
 
     private static INamedTypeSymbol? GetAssertionBaseType(INamedTypeSymbol classSymbol)
@@ -404,7 +429,6 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
 
         // The first parameter (AssertionContext<T>) is already skipped by the transform
         var additionalParams = constructor.Parameters;
-        var requiresUnreferencedCodeMessage = constructor.RequiresUnreferencedCodeMessage;
         var genericParams = data.GenericParams;
         var typeConstraints = data.TypeConstraints;
 
@@ -431,10 +455,10 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
             sourceBuilder.AppendLine("    /// </summary>");
         }
 
-        // Add RequiresUnreferencedCode attribute if present (from constructor or class level)
-        if (!string.IsNullOrEmpty(requiresUnreferencedCodeMessage))
+        // [RequiresUnreferencedCode], [RequiresDynamicCode], [Obsolete] and [EditorBrowsable], as on the source.
+        foreach (var attribute in constructor.ForwardedAttributes)
         {
-            sourceBuilder.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode({SymbolDisplay.FormatLiteral(requiresUnreferencedCodeMessage!, quote: true)})]");
+            sourceBuilder.AppendLine($"    {attribute}");
         }
 
         // Add OverloadResolutionPriority attribute if specified
@@ -551,30 +575,38 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         sourceBuilder.AppendLine();
         sourceBuilder.AppendLine("    {");
 
-        // Build expression string for error messages
-        // Only include parameters that were actually provided (non-null expressions)
-        sourceBuilder.Append($"        source.Context.ExpressionBuilder.Append(\".{methodName}(\");");
-        if (additionalParams.Count == 1)
+        // Consumer assemblies only have access to the public builder.
+        if (data.IsBuiltIn && additionalParams.Count <= 2)
         {
-            sourceBuilder.AppendLine();
-            sourceBuilder.AppendLine($"        source.Context.ExpressionBuilder.Append({additionalParams[0].Name}Expression);");
+            var arguments = string.Concat(additionalParams.Select(p => $", {p.Name}Expression"));
+            sourceBuilder.AppendLine($"        source.Context.AppendCall(\"{methodName}\"{arguments});");
         }
-        else if (additionalParams.Count > 0)
+        else
         {
-            sourceBuilder.AppendLine();
-            sourceBuilder.AppendLine("        var added = false;");
-            foreach (var param in additionalParams)
+            // Build expression string for error messages
+            // Only include parameters that were actually provided (non-null expressions)
+            sourceBuilder.Append($"        source.Context.ExpressionBuilder.Append(\".{methodName}(\");");
+            if (additionalParams.Count == 1)
             {
-                sourceBuilder.AppendLine($"        if ({param.Name}Expression != null)");
-                sourceBuilder.AppendLine("        {");
-                sourceBuilder.AppendLine("            source.Context.ExpressionBuilder.Append(added ? \", \" : \"\");");
-                sourceBuilder.AppendLine($"            source.Context.ExpressionBuilder.Append({param.Name}Expression);");
-                sourceBuilder.AppendLine($"            added = true;");
-                sourceBuilder.AppendLine("        }");
-
+                sourceBuilder.AppendLine();
+                sourceBuilder.AppendLine($"        source.Context.ExpressionBuilder.Append({additionalParams[0].Name}Expression);");
             }
+            else if (additionalParams.Count > 0)
+            {
+                sourceBuilder.AppendLine();
+                sourceBuilder.AppendLine("        var added = false;");
+                foreach (var param in additionalParams)
+                {
+                    sourceBuilder.AppendLine($"        if ({param.Name}Expression != null)");
+                    sourceBuilder.AppendLine("        {");
+                    sourceBuilder.AppendLine("            source.Context.ExpressionBuilder.Append(added ? \", \" : \"\");");
+                    sourceBuilder.AppendLine($"            source.Context.ExpressionBuilder.Append({param.Name}Expression);");
+                    sourceBuilder.AppendLine($"            added = true;");
+                    sourceBuilder.AppendLine("        }");
+                }
+            }
+            sourceBuilder.AppendLine("        source.Context.ExpressionBuilder.Append(\")\");");
         }
-        sourceBuilder.AppendLine("        source.Context.ExpressionBuilder.Append(\")\");");
 
         // Construct and return the assertion
         sourceBuilder.Append($"        return new {data.ClassName}");
@@ -611,6 +643,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
     /// it compares by value across compilations and never roots a compilation.
     /// </summary>
     private sealed record AssertionExtensionData(
+        bool IsBuiltIn,
         string ClassName,
         string? ClassNamespace,
         string MethodName,
@@ -639,7 +672,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
     /// </summary>
     private sealed record ConstructorData(
         ImmutableEquatableArray<ParameterData> Parameters,
-        string? RequiresUnreferencedCodeMessage,
+        ImmutableEquatableArray<string> ForwardedAttributes,
         bool EmitPinned,
         string? DocumentationId,
         string ContextParameterName

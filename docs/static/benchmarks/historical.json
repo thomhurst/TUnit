@@ -1,13 +1,5 @@
 [
   {
-    "date": "2026-04-15",
-    "environment": "Ubuntu"
-  },
-  {
-    "date": "2026-04-16",
-    "environment": "Ubuntu"
-  },
-  {
     "date": "2026-04-17",
     "environment": "Ubuntu"
   },
@@ -357,6 +349,14 @@
   },
   {
     "date": "2026-12-13",
+    "environment": "Ubuntu"
+  },
+  {
+    "date": "2026-12-20",
+    "environment": "Ubuntu"
+  },
+  {
+    "date": "2026-12-27",
     "environment": "Ubuntu"
   }
 ]

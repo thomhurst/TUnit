@@ -45,7 +45,10 @@ public class UploadToNuGetModule(IOptions<NuGetOptions> options) : Module<Comman
 
     private const string AotWorkflowFileName = "aot.yml";
     private static readonly TimeSpan AotWorkflowPollInterval = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan AotWorkflowTimeout = TimeSpan.FromMinutes(60);
+
+    // Publishing the release starts that workflow together with this pipeline, so the wait includes
+    // its time in the runner queue: busy periods have taken it past two hours from start to finish.
+    private static readonly TimeSpan AotWorkflowTimeout = TimeSpan.FromMinutes(150);
 
     // Above the AOT wait, with time left to push the packages, so the module's own timeout
     // cannot cut the wait short.
@@ -125,7 +128,7 @@ public class UploadToNuGetModule(IOptions<NuGetOptions> options) : Module<Comman
     // Blocks the release until an aot.yml run for this commit has succeeded. Fails when every
     // run for the commit finished without success, or when no run succeeds within the timeout.
     // A run that is not listed yet counts as pending. Any successful run on the commit passes the
-    // gate, whatever its trigger: a push run and a dispatched run build the same code. A
+    // gate, whatever its trigger: a release run and a dispatched run build the same code. A
     // release whose commit has no aot.yml run fails closed.
     private static async Task WaitForAotWorkflowAsync(IModuleContext context, CancellationToken cancellationToken)
     {

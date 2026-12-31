@@ -9,7 +9,6 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
 {
     private readonly TestRunner _testRunner;
     private readonly TUnitFrameworkLogger _logger;
-    private readonly HashSetPool _hashSetPool;
 
     // Constraint keys only exclude tests that share a key, so without this cap distinct
     // keys would all run at once (#7074). The limiter is the session-wide budget that the
@@ -19,22 +18,22 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
     public ConstraintKeyScheduler(
         TestRunner testRunner,
         TUnitFrameworkLogger logger,
-        HashSetPool hashSetPool,
         MaxParallelismLimiter maxParallelismLimiter)
     {
         _testRunner = testRunner;
         _logger = logger;
-        _hashSetPool = hashSetPool;
         _maxParallelismLimiter = maxParallelismLimiter;
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
     public async ValueTask ExecuteTestsWithConstraintsAsync(
         (AbstractExecutableTest Test, IReadOnlyList<string> ConstraintKeys, int Priority)[] tests,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TaskCompletionSource? queued = null)
     {
         if (tests == null || tests.Length == 0)
         {
+            queued?.TrySetResult();
             return;
         }
 
@@ -72,108 +71,128 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
             }
         }
 
-        // Track which constraint keys are currently in use
-        var lockedKeys = new HashSet<string>();
-        var lockObject = new Lock();
-
-        // Indexed structure for tests waiting for their constraint keys to become available
-        var waitingTestIndex = new WaitingTestIndex();
+        // Keys are held session-wide, not per call: dynamic batches schedule their own keyed
+        // tests, and dependency recursion in TestRunner runs keyed tests inline.
+        var gate = _testRunner.ConstraintKeyGate;
+        var remainingLock = new Lock();
 
         // Active test tasks
         var activeTasks = new List<Task>();
 
-        // Process each test
-        foreach (var (test, constraintKeys, priority) in sortedTests)
+        try
         {
-            // Run continuations asynchronously: a releasing test signals waiters from its
-            // finally block, and an inline continuation would run the next (possibly
-            // synchronous) test on that thread before the remaining waiters are signalled.
-            var startSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            string? blocker = null;
-            bool canStart;
-            lock (lockObject)
+            // Process each test
+            foreach (var (test, constraintKeys, priority) in sortedTests)
             {
-                // Check if all constraint keys are available - manual loop avoids LINQ allocation
-                canStart = true;
-                var keyCount = constraintKeys.Count;
-                for (var i = 0; i < keyCount; i++)
+                // Run continuations asynchronously: a releasing test signals waiters from its
+                // finally block, and an inline continuation would run the next (possibly
+                // synchronous) test on that thread before the remaining waiters are signalled.
+                var startSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+                // The grouping step records the keys on the test; a caller that schedules
+                // directly (unit tests) may not have.
+                if (test.ConstraintKeys.Count == 0)
                 {
-                    if (lockedKeys.Contains(constraintKeys[i]))
-                    {
-                        canStart = false;
-                        blocker = constraintKeys[i];
-                        break;
-                    }
+                    test.ConstraintKeys = constraintKeys;
                 }
 
+                // The keys of the dependencies too: TestRunner runs those inline in this flow,
+                // which must then never wait for keys while it holds these (see ConstraintKeyGate).
+                // Not those of a dependency another flow has already started or finished: this
+                // flow awaits that one instead of running it, so it does not need its keys.
+                var heldKeys = _testRunner.GetUnstartedSubtreeKeys(test);
+
+                var canStart = gate.TryTakeOrQueue(new WaitingTest
+                {
+                    TestId = test.TestId,
+                    ConstraintKeys = heldKeys,
+                    StartSignal = startSignal,
+                    Priority = priority
+                });
+
+                // The keys are taken (or will be given to the waiter), and only the test task's
+                // finally block releases them: start that task even when a trace write throws.
                 if (canStart)
                 {
-                    // Lock all the constraint keys for this test
-                    for (var i = 0; i < keyCount; i++)
+                    try
                     {
-                        lockedKeys.Add(constraintKeys[i]);
+                        if (_logger.IsTraceEnabled)
+                            await _logger.LogTraceAsync($"Starting test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        // Start the test immediately
+                        startSignal.SetResult(true);
+
+                        // Dispatch to the thread pool: invoking directly would run a synchronous
+                        // test body on this loop's thread, serializing every test with distinct keys.
+                        // Pass CancellationToken.None so the delegate always runs: the keys are already
+                        // taken, and only its finally block releases them and signals waiting tests.
+                        var testTask = Task.Run(
+                            () => ExecuteTestAndReleaseKeysAsync(test, constraintKeys, heldKeys, gate, remainingLock, remaining, wasQueued: false, cancellationToken),
+                            CancellationToken.None);
+                        test.ExecutionTask = testTask;
+                        activeTasks.Add(testTask);
                     }
                 }
                 else
                 {
-                    // Add to the indexed waiting structure while still under lock
-                    var waiter = new WaitingTest
+                    try
                     {
-                        TestId = test.TestId,
-                        ConstraintKeys = constraintKeys,
-                        StartSignal = startSignal,
-                        Priority = priority
-                    };
-                    if (_maxParallelismLimiter.Activity.IsObserved || report is not null)
-                    {
-                        waiter.SetBlocker(blocker, _maxParallelismLimiter.Activity, report, waitingTestIndex);
+                        // Test was already added to the waiting index inside the lock above
+                        if (_logger.IsTraceEnabled)
+                            await _logger.LogTraceAsync($"Queueing test {test.TestId} waiting for constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
                     }
-                    waitingTestIndex.Add(waiter);
+                    finally
+                    {
+                        var testTask = WaitAndExecuteTestAsync(test, constraintKeys, heldKeys, startSignal, gate, remainingLock, remaining, cancellationToken);
+                        test.ExecutionTask = testTask;
+                        activeTasks.Add(testTask);
+                    }
                 }
             }
-
-            if (canStart)
-            {
-                // Start the test immediately
-                if (_logger.IsTraceEnabled)
-                    await _logger.LogTraceAsync($"Starting test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
-                startSignal.SetResult(true);
-
-                // Dispatch to the thread pool: invoking directly would run a synchronous
-                // test body on this loop's thread, serializing every test with distinct keys.
-                // Pass CancellationToken.None so the delegate always runs: the keys are already
-                // taken, and only its finally block releases them and signals waiting tests.
-                var testTask = Task.Run(
-                    () => ExecuteTestAndReleaseKeysAsync(test, constraintKeys, lockedKeys, lockObject, waitingTestIndex, remaining, cancellationToken),
-                    CancellationToken.None);
-                test.ExecutionTask = testTask;
-                activeTasks.Add(testTask);
-            }
-            else
-            {
-                // Test was already added to the waiting index inside the lock above
-                if (_logger.IsTraceEnabled)
-                    await _logger.LogTraceAsync($"Queueing test {test.TestId} waiting for constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
-
-                var testTask = WaitAndExecuteTestAsync(test, constraintKeys, startSignal, lockedKeys, lockObject, waitingTestIndex, remaining, cancellationToken);
-                test.ExecutionTask = testTask;
-                activeTasks.Add(testTask);
-            }
+        }
+        catch
+        {
+            // A trace write failed after some tests were dispatched: they still run, and must
+            // finish before the failure reaches session teardown, which disposes what they use.
+            // Signal first: a later dynamic batch waits for it, and these tests may wait for
+            // that batch's tests.
+            queued?.TrySetResult();
+            await JoinAsync(activeTasks).ConfigureAwait(false);
+            throw;
+        }
+        finally
+        {
+            queued?.TrySetResult();
         }
 
         // Wait for all tests to complete
         await Task.WhenAll(activeTasks).ConfigureAwait(false);
     }
 
+    // Their own failures are reported through their results; the scheduling failure is the
+    // one that propagates.
+    private static async Task JoinAsync(List<Task> tasks)
+    {
+        try
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Reported by the tests themselves.
+        }
+    }
+
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
     private async Task WaitAndExecuteTestAsync(
         AbstractExecutableTest test,
         IReadOnlyList<string> constraintKeys,
+        IReadOnlyList<string> heldKeys,
         TaskCompletionSource<bool> startSignal,
-        HashSet<string> lockedKeys,
-        Lock lockObject,
-        WaitingTestIndex waitingTestIndex,
+        ConstraintKeyGate gate,
+        Lock remainingLock,
         Dictionary<string, int>? remaining,
         CancellationToken cancellationToken)
     {
@@ -187,24 +206,26 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         await new ForceYieldingTaskAwaitable(startSignal.Task);
 #endif
 
-        if (_logger.IsTraceEnabled)
-            await _logger.LogTraceAsync($"Starting previously queued test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
-
-        await ExecuteTestAndReleaseKeysAsync(test, constraintKeys, lockedKeys, lockObject, waitingTestIndex, remaining, cancellationToken).ConfigureAwait(false);
+        await ExecuteTestAndReleaseKeysAsync(test, constraintKeys, heldKeys, gate, remainingLock, remaining, wasQueued: true, cancellationToken).ConfigureAwait(false);
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
     private async Task ExecuteTestAndReleaseKeysAsync(
         AbstractExecutableTest test,
         IReadOnlyList<string> constraintKeys,
-        HashSet<string> lockedKeys,
-        Lock lockObject,
-        WaitingTestIndex waitingTestIndex,
+        IReadOnlyList<string> heldKeys,
+        ConstraintKeyGate gate,
+        Lock remainingLock,
         Dictionary<string, int>? remaining,
+        bool wasQueued,
         CancellationToken cancellationToken)
     {
         try
         {
+            // Inside the try, so a failing trace write still releases the keys.
+            if (wasQueued && _logger.IsTraceEnabled)
+                await _logger.LogTraceAsync($"Starting previously queued test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
+
             // Take a parallelism slot only after the constraint keys are held: slot holders
             // are always running tests, never waiting on keys, so the two never deadlock.
             // Acquired before entering TestRunner so a dependency that reaches this test
@@ -214,7 +235,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
             {
                 var profile = _maxParallelismLimiter.Profile;
                 var weight = profile is not null ? Math.Max(1, profile.GetEstimatedDurationMs(test.TestId, defaultMs: 100)) : 1;
-                lock (lockObject)
+                lock (remainingLock)
                 {
                     foreach (var key in constraintKeys)
                     {
@@ -224,7 +245,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
                     }
                 }
             }
-            var observeSlotWait = _maxParallelismLimiter.Report?.SlotWaitObserver(constraintKeys, waitingTestIndex);
+            var observeSlotWait = _maxParallelismLimiter.Report?.SlotWaitObserver(constraintKeys, gate.Waiting);
             var wait = _maxParallelismLimiter.WaitAsync(cancellationToken, test, backlog);
             var slotWait = wait.IsCompleted ? null : observeSlotWait?.Invoke();
             var counted = _maxParallelismLimiter.BeginWait(wait);
@@ -242,7 +263,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
             test.HoldsParallelSlot = true;
             try
             {
-                await _testRunner.ExecuteTestWithoutExecutionTaskAsync(test, slotOwner: test, cancellationToken, observeSlotWait).ConfigureAwait(false);
+                await _testRunner.ExecuteTestWithoutExecutionTaskAsync(test, slotOwner: test, cancellationToken, observeSlotWait, heldKeys).ConfigureAwait(false);
             }
             finally
             {
@@ -251,82 +272,20 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         }
         finally
         {
-            // Release the constraint keys and check if any waiting tests can now run
-            var testsToStart = new List<WaitingTest>();
+            // Release the constraint keys; the gate starts the waiting tests that can now run
+            var started = gate.Release(heldKeys);
 
-            // Rent a pooled HashSet to collect candidates; returned immediately after we
-            // copy out the (priority-sorted) elements so we avoid allocating a fresh set
-            // per constraint-key release on hot scheduling paths.
-            var candidates = _hashSetPool.Rent<WaitingTest>();
-            try
+            if (_logger.IsTraceEnabled)
             {
-                lock (lockObject)
+                await _logger.LogTraceAsync($"Released constraint keys for test {test.TestId}: {string.Join(", ", heldKeys)}").ConfigureAwait(false);
+
+                if (started is not null)
                 {
-                    // Release all constraint keys for this test
-                    foreach (var key in constraintKeys)
+                    foreach (var startedTest in started)
                     {
-                        lockedKeys.Remove(key);
-                    }
-
-                    // Only examine tests that are waiting on the keys we just released (O(k) lookup)
-                    waitingTestIndex.GetCandidatesForReleasedKeys(constraintKeys, candidates);
-
-                    // Sort candidates by priority to respect ordering
-                    // Use a simple list + sort rather than a SortedSet to avoid per-element allocation
-                    var sortedCandidates = new List<WaitingTest>(candidates.Count);
-                    sortedCandidates.AddRange(candidates);
-                    sortedCandidates.Sort(static (a, b) => a.Priority.CompareTo(b.Priority));
-
-                    foreach (var candidate in sortedCandidates)
-                    {
-                        // Check if all constraint keys are available for this candidate
-                        string? blocker = null;
-                        var canStart = true;
-                        var waitingKeyCount = candidate.ConstraintKeys.Count;
-                        for (var i = 0; i < waitingKeyCount; i++)
-                        {
-                            if (lockedKeys.Contains(candidate.ConstraintKeys[i]))
-                            {
-                                canStart = false;
-                                blocker = candidate.ConstraintKeys[i];
-                                break;
-                            }
-                        }
-
-                        if (_maxParallelismLimiter.Activity.IsObserved || _maxParallelismLimiter.Report is not null)
-                        {
-                            candidate.SetBlocker(blocker, _maxParallelismLimiter.Activity, _maxParallelismLimiter.Report, waitingTestIndex);
-                        }
-                        if (canStart)
-                        {
-                            // Lock the keys for this test
-                            for (var i = 0; i < waitingKeyCount; i++)
-                            {
-                                lockedKeys.Add(candidate.ConstraintKeys[i]);
-                            }
-
-                            // Remove from the index and mark for starting
-                            waitingTestIndex.Remove(candidate);
-                            testsToStart.Add(candidate);
-                        }
-                        // If can't start, leave it in the index for future key releases
+                        await _logger.LogTraceAsync($"Unblocking waiting test {startedTest.TestId} with constraint keys: {string.Join(", ", startedTest.ConstraintKeys)}").ConfigureAwait(false);
                     }
                 }
-            }
-            finally
-            {
-                _hashSetPool.Return(candidates);
-            }
-
-            // Log and signal tests to start outside the lock
-            if (_logger.IsTraceEnabled)
-                await _logger.LogTraceAsync($"Released constraint keys for test {test.TestId}: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
-
-            foreach (var testToStart in testsToStart)
-            {
-                if (_logger.IsTraceEnabled)
-                    await _logger.LogTraceAsync($"Unblocking waiting test {testToStart.TestId} with constraint keys: {string.Join(", ", testToStart.ConstraintKeys)}").ConfigureAwait(false);
-                testToStart.StartSignal.SetResult(true);
             }
         }
     }

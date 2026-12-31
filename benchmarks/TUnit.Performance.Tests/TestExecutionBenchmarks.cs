@@ -1,5 +1,4 @@
 using BenchmarkDotNet.Attributes;
-using BenchmarkDotNet.Jobs;
 using System;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -7,8 +6,6 @@ using TUnit.Core;
 
 namespace TUnit.Performance.Tests;
 
-[SimpleJob(RuntimeMoniker.Net11_0)]
-[SimpleJob(RuntimeMoniker.NativeAot11_0)]
 [MemoryDiagnoser]
 [JsonExporterAttribute.Full]
 public class TestExecutionBenchmarks
@@ -162,8 +159,6 @@ public class TestExecutionBenchmarks
         public void SyncTest()
         {
             _counter++;
-            if (_counter > 1000)
-                throw new InvalidOperationException("Should not reach here");
         }
 
         public async Task AsyncTest()

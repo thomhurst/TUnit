@@ -19,7 +19,8 @@ public sealed class SingleItemSource<TItem> : ValueAssertion<TItem>
         AssertionContext<TValue> context,
         Func<TValue?, TItem?> mapper)
     {
-        var itemContext = context.MapWithPendingLinkAsPreWork(mapper);
+        // The item is the one HasSingleItem captured, so polling it does not read the collection again.
+        var itemContext = context.MapWithPendingLinkAsPreWork(mapper, readsSourceAgain: false);
         itemContext.PreservePendingPreWorkOnMap = true;
         itemContext.SkipAssertionOnPreWorkFailure = true;
         return new SingleItemSource<TItem>(itemContext);

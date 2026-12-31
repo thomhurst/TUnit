@@ -26,10 +26,9 @@ public static partial class AssertionExtensions
         this IAssertionSource<TValue> source)
         where TValue : class
     {
-        source.Context.ExpressionBuilder.Append(".IsNotNull()");
-        // Map from TValue? to TValue (nullable to non-nullable)
-        var mappedContext = source.Context.Map((TValue? v) => v!);
-        return new NotNullAssertion<TValue>(mappedContext);
+        // Reference nullability changes only the annotation, so no evaluation map is needed.
+        source.Context.AppendCall("IsNotNull");
+        return new NotNullAssertion<TValue>(source.Context);
     }
 
     /// <summary>
@@ -55,7 +54,7 @@ public static partial class AssertionExtensions
         TValue? expected,
         [CallerArgumentExpression(nameof(expected))] string? expression = null)
     {
-        source.Context.ExpressionBuilder.Append($".EqualTo({expression})");
+        source.Context.AppendCall("EqualTo", expression);
         return new EqualsAssertion<TValue>(source.Context, expected);
     }
 

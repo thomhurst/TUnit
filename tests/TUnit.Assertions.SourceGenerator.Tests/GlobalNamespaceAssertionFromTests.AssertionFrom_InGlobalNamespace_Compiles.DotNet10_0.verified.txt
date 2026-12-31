@@ -27,7 +27,7 @@ public class StringIsNullOrEmptyWithStringAssertion : Assertion<string>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = string.IsNullOrEmpty(actualValue);

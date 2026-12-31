@@ -73,7 +73,7 @@ internal static class CollectionEquivalencyChecker
             {
                 var diff = DescribeItemDifference(expectedItem, actualItem);
                 return CheckResult.Failure(
-                    $"collection item at index {i} does not match: expected {expectedItem}, but was {actualItem}{diff}");
+                    $"collection item at index {i} does not match: expected {MessageValue.Format(expectedItem)}, but was {MessageValue.Format(actualItem)}{diff}");
             }
         }
 
@@ -157,7 +157,7 @@ internal static class CollectionEquivalencyChecker
                 // paired up earlier in the loop are by definition not the candidate we want.
                 var diff = DescribeClosestDiff(expectedItem, remainingActual);
                 return CheckResult.Failure(
-                    $"collection does not contain expected item: {expectedItem}{diff}");
+                    $"collection does not contain expected item: {MessageValue.Format(expectedItem)}{diff}");
             }
 
             remainingActual.RemoveAt(foundIndex);
@@ -230,7 +230,7 @@ internal static class CollectionEquivalencyChecker
             return string.Empty;
         }
 
-        return $" (closest match {bestCandidate} {formatted})";
+        return $" (closest match {MessageValue.Format(bestCandidate)} {formatted})";
     }
 
     private static CheckResult CheckUnorderedEquivalenceDictionary<TItem>(
@@ -287,7 +287,7 @@ internal static class CollectionEquivalencyChecker
                     var remaining = ExpandRemaining(actualCounts, nullCount);
                     var diff = DescribeClosestDiff(expectedItem, remaining);
                     return CheckResult.Failure(
-                        $"collection does not contain expected item: {expectedItem}{diff}");
+                        $"collection does not contain expected item: {MessageValue.Format(expectedItem)}{diff}");
                 }
                 actualCounts[expectedItem] = count - 1;
             }

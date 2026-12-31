@@ -35,7 +35,7 @@ public sealed class String_ContainsAny_String_StringArray_Assertion : Assertion<
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -81,7 +81,7 @@ public sealed class Int_IsBetweenExcluding_Int_Int_IntArray_Assertion : Assertio
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value!.IsBetweenExcluding(_min, _max, _excluded);
@@ -120,7 +120,7 @@ public sealed class String_MeetsLength_Int_StringArray_Assertion : Assertion<str
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -165,7 +165,7 @@ public sealed class T_IsOneOfWithDefault_T_TArray_Assertion<T> : Assertion<T>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value!.IsOneOfWithDefault<T>(_fallback, _alternatives);
@@ -204,7 +204,7 @@ public sealed class String_StartsWithAny_String_StringArray_Assertion : Assertio
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -246,7 +246,7 @@ public sealed class String_ContainsExactly_StringArray_Assertion : Assertion<str
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)

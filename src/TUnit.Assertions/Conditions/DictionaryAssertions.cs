@@ -97,10 +97,10 @@ public class DictionaryContainsKeyAssertion<TDictionary, TKey, TValue> : Sources
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"key {_expectedKey} not found"));
+        return Task.FromResult(AssertionResult.Failed($"key {MessageValue.Format(_expectedKey)} not found"));
     }
 
-    protected override string GetExpectation() => $"to contain key {_expectedKey}";
+    protected override string GetExpectation() => $"to contain key {MessageValue.Format(_expectedKey)}";
 }
 
 /// <summary>
@@ -142,10 +142,10 @@ public class DictionaryDoesNotContainKeyAssertion<TDictionary, TKey, TValue> : S
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"key {_expectedKey} was found"));
+        return Task.FromResult(AssertionResult.Failed($"key {MessageValue.Format(_expectedKey)} was found"));
     }
 
-    protected override string GetExpectation() => $"to not contain key {_expectedKey}";
+    protected override string GetExpectation() => $"to not contain key {MessageValue.Format(_expectedKey)}";
 }
 
 /// <summary>
@@ -185,7 +185,7 @@ public class DictionaryContainsValueAssertion<TDictionary, TKey, TValue> : Sourc
         return Task.FromResult(CollectionChecks.CheckContainsValue(adapter, _expectedValue, _comparer));
     }
 
-    protected override string GetExpectation() => $"to contain value {_expectedValue}";
+    protected override string GetExpectation() => $"to contain value {MessageValue.Format(_expectedValue)}";
 }
 
 /// <summary>
@@ -225,7 +225,7 @@ public class DictionaryDoesNotContainValueAssertion<TDictionary, TKey, TValue> :
         return Task.FromResult(CollectionChecks.CheckDoesNotContainValue(adapter, _expectedValue, _comparer));
     }
 
-    protected override string GetExpectation() => $"to not contain value {_expectedValue}";
+    protected override string GetExpectation() => $"to not contain value {MessageValue.Format(_expectedValue)}";
 }
 
 /// <summary>
@@ -268,7 +268,7 @@ public class DictionaryContainsKeyWithValueAssertion<TDictionary, TKey, TValue> 
         return Task.FromResult(CollectionChecks.CheckContainsKeyWithValue(adapter, _expectedKey, _expectedValue, _comparer));
     }
 
-    protected override string GetExpectation() => $"to contain key {_expectedKey} with value {_expectedValue}";
+    protected override string GetExpectation() => $"to contain key {MessageValue.Format(_expectedKey)} with value {MessageValue.Format(_expectedValue)}";
 }
 
 /// <summary>

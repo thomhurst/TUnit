@@ -132,21 +132,13 @@ public class PerTestWebApplicationTestTests : PerTestWebApplicationTest<TestWebA
 /// <summary>
 /// A failure while disposing one created application must not leave the others running.
 /// </summary>
-/// <remarks>
-/// Uses its own factory type, so it gets its own session-shared global factory. That factory disposes
-/// its derived factories again at session end, so the failing hosted service stops failing once the test
-/// has seen its failure.
-/// <see cref="TestWebApplicationFactory{TEntryPoint}.SuppressHostedServiceExecutionContextFlow"/> is off
-/// because its wrapper replays the first stop result, which would fail that second disposal too.
-/// </remarks>
 public class PerTestWebApplicationTestDisposalFailureTests : PerTestWebApplicationTest<StopFailureWebAppFactory, Program>
 {
     [Test]
     public async Task DisposeFactoryAsync_Waits_For_Concurrent_Application_Disposal_After_Stop_Failure()
     {
-        var stopFailure = new ThrowingOnStopService();
-        await CreateFactoryAsync(builder =>
-            builder.ConfigureTestServices(services => services.AddHostedService(_ => stopFailure)));
+        var failing = await CreateFactoryAsync(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<FactoryStopFailure>()));
         var checkpoint = new FactoryStopCheckpoint();
         var healthy = await CreateFactoryAsync(builder =>
             builder.ConfigureTestServices(services =>
@@ -174,13 +166,13 @@ public class PerTestWebApplicationTestDisposalFailureTests : PerTestWebApplicati
             probe.Release.Set();
 
             await Assert.That(async () => await disposal.WaitAsync(TimeSpan.FromSeconds(30)))
-                .Throws<Exception>().WithMessageContaining(ThrowingOnStopService.Message);
+                .Throws<Exception>().WithMessageContaining(FactoryStopFailure.Message);
             await Assert.That(probe.IsDisposed).IsTrue();
+            await failing.DisposeAsync();
         }
         finally
         {
             probe.Release.Set();
-            stopFailure.StopFailing();
             if (disposal is not null)
             {
                 try
@@ -198,37 +190,51 @@ public class PerTestWebApplicationTestDisposalFailureTests : PerTestWebApplicati
     [Test]
     public async Task DisposeFactoryAsync_Disposes_Remaining_Factories_When_One_Throws()
     {
-        var stopFailure = new ThrowingOnStopService();
-        await CreateFactoryAsync(builder =>
-            builder.ConfigureTestServices(services => services.AddHostedService(_ => stopFailure)));
+        var failing = await CreateFactoryAsync(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<FactoryStopFailure>()));
         var healthy = await CreateFactoryAsync(builder =>
             builder.ConfigureTestServices(services => services.AddSingleton<DisposalProbe>()));
 
         var probe = healthy.Services.GetRequiredService<DisposalProbe>();
 
-        try
-        {
-            await Assert.That(DisposeFactoryAsync).Throws<Exception>().WithMessageContaining(ThrowingOnStopService.Message);
-        }
-        finally
-        {
-            stopFailure.StopFailing();
-        }
-
+        await Assert.That(DisposeFactoryAsync).Throws<Exception>().WithMessageContaining(FactoryStopFailure.Message);
         await Assert.That(probe.IsDisposed).IsTrue();
+        await failing.DisposeAsync();
     }
 }
 
 public class StopFailureWebAppFactory : TestWebApplicationFactory<Program>
 {
-    protected override bool SuppressHostedServiceExecutionContextFlow => false;
-
     protected override IHost CreateHost(IHostBuilder builder)
     {
         var host = base.CreateHost(builder);
+        // Only the factory sees this wrapper. app.Run() stops the real host directly.
+        if (host.Services.GetService<FactoryStopFailure>() is not null)
+        {
+            return new FailOnceOnStopHost(host);
+        }
+
         return host.Services.GetService<FactoryStopCheckpoint>() is { } checkpoint
             ? new CheckpointHost(host, checkpoint)
             : host;
+    }
+
+    private sealed class FailOnceOnStopHost(IHost inner) : IHost
+    {
+        private int _failureInjected;
+
+        public IServiceProvider Services => inner.Services;
+        public Task StartAsync(CancellationToken cancellationToken = default) => inner.StartAsync(cancellationToken);
+        public void Dispose() => inner.Dispose();
+
+        public async Task StopAsync(CancellationToken cancellationToken = default)
+        {
+            await inner.StopAsync(cancellationToken);
+            if (Interlocked.Exchange(ref _failureInjected, 1) == 0)
+            {
+                throw new InvalidOperationException(FactoryStopFailure.Message);
+            }
+        }
     }
 
     private sealed class CheckpointHost(IHost inner, FactoryStopCheckpoint checkpoint) : IHost
@@ -244,6 +250,11 @@ public class StopFailureWebAppFactory : TestWebApplicationFactory<Program>
             return task;
         }
     }
+}
+
+internal sealed class FactoryStopFailure
+{
+    public const string Message = "Stop failed on purpose.";
 }
 
 internal sealed class FactoryStopCheckpoint
@@ -307,32 +318,6 @@ public sealed class DisposalProbe : IDisposable
     public bool IsDisposed { get; private set; }
 
     public void Dispose() => IsDisposed = true;
-}
-
-/// <summary>
-/// Fails every stop until <see cref="StopFailing"/> is called, so the global factory's second
-/// disposal at session end succeeds.
-/// </summary>
-/// <remarks>
-/// It must not fail only the first stop. A minimal-hosting app stops its host twice, concurrently:
-/// once from <c>WebApplicationFactory.DisposeAsync</c> and once from its own <c>app.Run()</c>,
-/// which wakes on <c>ApplicationStopping</c>. When <c>app.Run()</c> made the first call, the
-/// disposal saw a clean stop and the test failed.
-/// </remarks>
-public sealed class ThrowingOnStopService : Microsoft.Extensions.Hosting.IHostedService
-{
-    public const string Message = "Stop failed on purpose.";
-
-    private volatile bool _failStops = true;
-
-    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StopAsync(CancellationToken cancellationToken) =>
-        _failStops
-            ? throw new InvalidOperationException(Message)
-            : Task.CompletedTask;
-
-    public void StopFailing() => _failStops = false;
 }
 
 internal sealed class BlockingDisposalProbe : IDisposable

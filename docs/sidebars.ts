@@ -160,6 +160,7 @@ const sidebars: SidebarsConfig = {
       collapsed: true,
       items: [
         'execution/test-filters',
+        'execution/impact',
         'execution/parameters',
         'execution/cancellation',
         'execution/timeouts',
@@ -170,6 +171,7 @@ const sidebars: SidebarsConfig = {
         'execution/engine-modes',
         'writing-tests/aot',
         'guides/performance',
+        'guides/build-performance',
       ],
     },
     {

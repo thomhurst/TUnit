@@ -94,6 +94,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ILongReturningSignature_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ILongReturningSignature;M0:Sum`0(0:int~0:int~0:int~0:int~0:int~0:int~0:int~0:int~0:int~0:int~0:int~0:int~0:int~0:int~0:int~0:int~0:int)|global::System.Threading.Tasks.Task<int>;";
         public static ILongReturningSignature_Sum_M0_MockCall Sum(this global::TUnit.Mocks.Mock<global::ILongReturningSignature> mock, global::TUnit.Mocks.Arguments.Arg<int> _1, global::TUnit.Mocks.Arguments.Arg<int> _2, global::TUnit.Mocks.Arguments.Arg<int> _3, global::TUnit.Mocks.Arguments.Arg<int> _4, global::TUnit.Mocks.Arguments.Arg<int> _5, global::TUnit.Mocks.Arguments.Arg<int> _6, global::TUnit.Mocks.Arguments.Arg<int> _7, global::TUnit.Mocks.Arguments.Arg<int> _8, global::TUnit.Mocks.Arguments.Arg<int> _9, global::TUnit.Mocks.Arguments.Arg<int> _10, global::TUnit.Mocks.Arguments.Arg<int> _11, global::TUnit.Mocks.Arguments.Arg<int> _12, global::TUnit.Mocks.Arguments.Arg<int> _13, global::TUnit.Mocks.Arguments.Arg<int> _14, global::TUnit.Mocks.Arguments.Arg<int> _15, global::TUnit.Mocks.Arguments.Arg<int> _16, global::TUnit.Mocks.Arguments.Arg<int> _17)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { _1.Matcher, _2.Matcher, _3.Matcher, _4.Matcher, _5.Matcher, _6.Matcher, _7.Matcher, _8.Matcher, _9.Matcher, _10.Matcher, _11.Matcher, _12.Matcher, _13.Matcher, _14.Matcher, _15.Matcher, _16.Matcher, _17.Matcher };
@@ -158,7 +159,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ILongReturningSignature_Sum_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<ILongReturningSignature_Sum_M0_MockCall, int>
     {
-        internal ILongReturningSignature_Sum_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ILongReturningSignature_Sum_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>

@@ -171,7 +171,9 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
 
         public ClassLevelCode GetClassLevelCode(INamedTypeSymbol typeSymbol) =>
-            _classCode.GetOrAdd(typeSymbol, static type => CreateClassLevelCode(type));
+            _classCode.TryGetValue(typeSymbol, out var code)
+                ? code
+                : _classCode.GetOrAdd(typeSymbol, CreateClassLevelCode(typeSymbol, CompilationContext));
     }
 
     /// <summary>
@@ -183,10 +185,11 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         public required string TestSourceName { get; init; }
         public required string InstanceFactoryBodyCode { get; init; }
         public required string ReflectionFieldAccessorsCode { get; init; }
-        public required string SharedFieldsCode { get; init; }
+        public required string ClassMetadataExpression { get; init; }
+        public string? ClassDataSourcesCode { get; init; }
     }
 
-    private static ClassLevelCode CreateClassLevelCode(INamedTypeSymbol typeSymbol)
+    private static ClassLevelCode CreateClassLevelCode(INamedTypeSymbol typeSymbol, CompilationContext compilationContext)
     {
         var className = typeSymbol.GloballyQualified();
 
@@ -196,7 +199,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             TestSourceName = FileNameHelper.GetSafeTestSourceName(typeSymbol),
             InstanceFactoryBodyCode = InstanceFactoryGenerator.GenerateInstanceFactoryBody(typeSymbol),
             ReflectionFieldAccessorsCode = PreGenerateReflectionFieldAccessors(typeSymbol),
-            SharedFieldsCode = PreGenerateSharedFields(typeSymbol, className),
+            ClassMetadataExpression = MetadataGenerationHelper.GenerateClassMetadataGetOrAddWithParentExpression(typeSymbol, 0),
+            ClassDataSourcesCode = PreGenerateClassDataSourcesExpression(typeSymbol, compilationContext),
         };
     }
 
@@ -2940,7 +2944,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     private static void EmitTestEntryFields(CodeWriter writer, TestMethodMetadata testMethod, ConcreteInstantiation entry, int entryIndex, int groupIndex)
     {
         var methodName = entry.TestName;
-        var namespaceName = testMethod.TypeSymbol.ContainingNamespace?.ToDisplayString() ?? "";
+        var namespaceName = testMethod.TypeSymbol.GetMetadataNamespace();
         var simpleClassName = testMethod.TypeSymbol.GetNestedClassName();
 
         // For generic classes, include type arguments in the class name
@@ -2969,7 +2973,12 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             var identity = $"<{string.Join(", ", entry.MethodTypeArgs.Select(t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))}>";
             writer.AppendLine($"methodTypeArgumentsIdentity: \"{EscapeString(identity)}\",");
         }
-        WriteSourceLocationArguments(writer, testMethod);
+        if (testMethod.InheritanceDepth > 0)
+        {
+            writer.AppendLine($"inheritanceDepth: {testMethod.InheritanceDepth.ToString(CultureInfo.InvariantCulture)},");
+        }
+        WriteSourceLocationArguments(writer, testMethod.FilePath ?? "", testMethod.LineNumber,
+            testMethod.StartColumnNumber, testMethod.EndLineNumber, testMethod.EndColumnNumber);
         WriteFilterDataArguments(writer, testMethod);
 
         // Data sources
@@ -3013,7 +3022,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// Writes the optional filter-data named arguments (categories, properties, hasDataSource,
     /// repeatCount, dependsOn) for a TestEntryFactory.Create call, omitting factory defaults.
     /// </summary>
-    private static void WriteFilterDataArguments(CodeWriter writer, TestMethodMetadata testMethod)
+    private static void WriteFilterDataArguments(CodeWriter writer, TestMethodMetadata testMethod, bool includeHasDataSource = true)
     {
         var categories = ExtractCategories(testMethod);
         if (categories.Count > 0)
@@ -3027,7 +3036,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             writer.AppendLine($"properties: new string[] {{ {string.Join(", ", properties.Select(p => $"\"{EscapeString(p)}\""))} }},");
         }
 
-        if (HasDataSources(testMethod))
+        if (includeHasDataSource && HasDataSources(testMethod))
         {
             writer.AppendLine("hasDataSource: true,");
         }
@@ -3381,25 +3390,26 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         };
     }
 
-    /// <summary>
-    /// Writes the source location as named arguments for TestEntryFactory.Create call sites. Column/end-location values are omitted when zero (the factory default) — snapshot
-    /// scrubbing removes these lines anyway, so presence differences across Roslyn versions are benign.
-    /// </summary>
-    private static void WriteSourceLocationArguments(CodeWriter writer, TestMethodMetadata testMethod)
+    // A null path means the builder already holds this method's file path.
+    private static void WriteSourceLocationArguments(CodeWriter writer, string? filePath, int lineNumber,
+        int startColumnNumber, int endLineNumber, int endColumnNumber)
     {
-        writer.AppendLine($"filePath: {SymbolDisplay.FormatLiteral(testMethod.FilePath ?? "", quote: true)},");
-        writer.AppendLine($"lineNumber: {testMethod.LineNumber.ToString(CultureInfo.InvariantCulture)},");
-        if (testMethod.StartColumnNumber != 0)
+        if (filePath != null)
         {
-            writer.AppendLine($"startColumnNumber: {testMethod.StartColumnNumber.ToString(CultureInfo.InvariantCulture)},");
+            writer.AppendLine($"filePath: {SymbolDisplay.FormatLiteral(filePath, quote: true)},");
         }
-        if (testMethod.EndLineNumber != 0)
+        writer.AppendLine($"lineNumber: {lineNumber.ToString(CultureInfo.InvariantCulture)},");
+        if (startColumnNumber != 0)
         {
-            writer.AppendLine($"endLineNumber: {testMethod.EndLineNumber.ToString(CultureInfo.InvariantCulture)},");
+            writer.AppendLine($"startColumnNumber: {startColumnNumber.ToString(CultureInfo.InvariantCulture)},");
         }
-        if (testMethod.EndColumnNumber != 0)
+        if (endLineNumber != 0)
         {
-            writer.AppendLine($"endColumnNumber: {testMethod.EndColumnNumber.ToString(CultureInfo.InvariantCulture)},");
+            writer.AppendLine($"endLineNumber: {endLineNumber.ToString(CultureInfo.InvariantCulture)},");
+        }
+        if (endColumnNumber != 0)
+        {
+            writer.AppendLine($"endColumnNumber: {endColumnNumber.ToString(CultureInfo.InvariantCulture)},");
         }
     }
 
@@ -4569,30 +4579,100 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 .Where((p, index) => index != lastIndex || !hasParams)
                 .Count(p => !p.HasExplicitDefaultValue && p is { IsOptional: false, IsParams: false });
 
-            // Generate runtime logic to handle variable argument counts
-            writer.AppendLine("switch (args.Length)");
-            writer.AppendLine("{");
-            writer.Indent();
-
-            // A trailing params/array parameter accepts any argument count >= the required minimum.
-            // Emit explicit switch cases up to `maxExtraTrailingArgs` beyond the declared parameters;
-            // the `default` arm binds larger counts dynamically (matching the reflection path).
-            // Fixed-arity methods only need one case per optional parameter.
-            // Both bounds in the loop guard are real: `casesToGenerate` caps total cases, while the
-            // `+ maxExtraTrailingArgs` term caps how far past the declared arity we enumerate.
-            const int maxParamsCases = 10;
-            const int maxExtraTrailingArgs = 5;
-            var casesToGenerate = hasParams ? maxParamsCases : parametersFromArgs.Length - requiredParamCount + 1;
-
-            // Generate cases for each valid argument count
-            for (var i = 0; i < casesToGenerate && requiredParamCount + i <= parametersFromArgs.Length + maxExtraTrailingArgs; i++)
+            // A fixed-arity method takes exactly one argument count, so a switch over `args.Length`
+            // would hold a single case. A guard is the same behaviour in far less generated code:
+            // the compiler no longer binds, lowers and emits an interpolated string per test, and
+            // the message comes from one shared helper in TUnit.Core instead.
+            if (requiredParamCount == parametersFromArgs.Length && !hasParams)
             {
-                var argCount = requiredParamCount + i;
-                writer.AppendLine($"case {argCount.ToString(CultureInfo.InvariantCulture)}:");
+                var fixedArgCount = parametersFromArgs.Length.ToString(CultureInfo.InvariantCulture);
+                writer.AppendLine($"if (args.Length != {fixedArgCount})");
+                writer.AppendLine("{");
                 writer.Indent();
+                writer.AppendLine($"throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount({fixedArgCount}, args.Length);");
+                writer.Unindent();
+                writer.AppendLine("}");
+                GenerateInvocation(parametersFromArgs.Length);
+            }
+            else
+            {
+                // Generate runtime logic to handle variable argument counts
+                writer.AppendLine("switch (args.Length)");
                 writer.AppendLine("{");
                 writer.Indent();
 
+                // A trailing params/array parameter accepts any argument count >= the required minimum.
+                // Emit explicit switch cases up to `maxExtraTrailingArgs` beyond the declared parameters;
+                // the `default` arm binds larger counts dynamically (matching the reflection path).
+                // Fixed-arity methods only need one case per optional parameter.
+                // Both bounds in the loop guard are real: `casesToGenerate` caps total cases, while the
+                // `+ maxExtraTrailingArgs` term caps how far past the declared arity we enumerate.
+                const int maxParamsCases = 10;
+                const int maxExtraTrailingArgs = 5;
+                var casesToGenerate = hasParams ? maxParamsCases : parametersFromArgs.Length - requiredParamCount + 1;
+
+                // Generate cases for each valid argument count
+                for (var i = 0; i < casesToGenerate && requiredParamCount + i <= parametersFromArgs.Length + maxExtraTrailingArgs; i++)
+                {
+                    var argCount = requiredParamCount + i;
+                    writer.AppendLine($"case {argCount.ToString(CultureInfo.InvariantCulture)}:");
+                    writer.Indent();
+                    writer.AppendLine("{");
+                    writer.Indent();
+                    GenerateInvocation(argCount);
+                    writer.Unindent();
+                    writer.AppendLine("}");
+                    writer.Unindent();
+                }
+
+                writer.AppendLine("default:");
+                writer.Indent();
+                if (hasParams)
+                {
+                    // A trailing array/params parameter accepts any number of trailing values, so there
+                    // is no fixed upper bound — only a minimum (the required, non-collecting parameters).
+                    // Counts beyond the statically-generated cases are bound dynamically so behaviour
+                    // matches the reflection path (which has no such cap) — see issue #6120.
+                    if (requiredParamCount > 0)
+                    {
+                        writer.AppendLine($"if (args.Length < {requiredParamCount.ToString(CultureInfo.InvariantCulture)})");
+                        writer.AppendLine("{");
+                        writer.Indent();
+                        writer.AppendLine($"throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast({requiredParamCount.ToString(CultureInfo.InvariantCulture)}, args.Length);");
+                        writer.Unindent();
+                        writer.AppendLine("}");
+                    }
+
+                    var dynamicArgs = TupleArgumentHelper.GenerateArgumentAccessWithParams(parametersFromArgs, "args", "args.Length");
+                    if (hasCancellationToken)
+                    {
+                        const string cancellationTokenArgument = "context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None";
+                        AddCancellationTokenArguments(dynamicArgs, parametersFromArgs, cancellationTokenArgument, nameTrailingTokens: false);
+                    }
+
+                    var dynamicMethodCall = $"instance.{methodName}({string.Join(", ", dynamicArgs)})";
+                    GenerateReturnHandling(writer, dynamicMethodCall, returnPattern);
+                }
+                else
+                {
+                    writer.AppendLine($"throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountBetween({requiredParamCount.ToString(CultureInfo.InvariantCulture)}, {parametersFromArgs.Length.ToString(CultureInfo.InvariantCulture)}, args.Length);");
+                }
+                writer.Unindent();
+
+                writer.Unindent();
+                writer.AppendLine("}");
+            }
+
+            if (singleReferenceTupleParam is not null)
+            {
+                writer.Unindent();
+                writer.AppendLine("}");
+            }
+
+            // Writes the call to the test method for one argument count, used by both the
+            // fixed-arity guard above and every case of the variable-arity switch.
+            void GenerateInvocation(int argCount)
+            {
                 // Build the arguments to pass, handling params arrays correctly
                 var argsToPass = TupleArgumentHelper.GenerateArgumentAccessWithParams(parametersFromArgs, "args", argCount);
 
@@ -4613,56 +4693,6 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
                 var typedMethodCall = $"instance.{methodName}({string.Join(", ", argsToPass)})";
                 GenerateReturnHandling(writer, typedMethodCall, returnPattern);
-                writer.Unindent();
-                writer.AppendLine("}");
-                writer.Unindent();
-            }
-
-            writer.AppendLine("default:");
-            writer.Indent();
-            if (requiredParamCount == parametersFromArgs.Length && !hasParams)
-            {
-                writer.AppendLine($"throw new global::System.ArgumentException($\"Expected exactly {parametersFromArgs.Length.ToString(CultureInfo.InvariantCulture)} argument{(parametersFromArgs.Length == 1 ? "" : "s")}, but got {{args.Length}}\");");
-            }
-            else if (hasParams)
-            {
-                // A trailing array/params parameter accepts any number of trailing values, so there
-                // is no fixed upper bound — only a minimum (the required, non-collecting parameters).
-                // Counts beyond the statically-generated cases are bound dynamically so behaviour
-                // matches the reflection path (which has no such cap) — see issue #6120.
-                if (requiredParamCount > 0)
-                {
-                    writer.AppendLine($"if (args.Length < {requiredParamCount.ToString(CultureInfo.InvariantCulture)})");
-                    writer.AppendLine("{");
-                    writer.Indent();
-                    writer.AppendLine($"throw new global::System.ArgumentException($\"Expected at least {requiredParamCount.ToString(CultureInfo.InvariantCulture)} argument{(requiredParamCount == 1 ? "" : "s")}, but got {{args.Length}}\");");
-                    writer.Unindent();
-                    writer.AppendLine("}");
-                }
-
-                var dynamicArgs = TupleArgumentHelper.GenerateArgumentAccessWithParams(parametersFromArgs, "args", "args.Length");
-                if (hasCancellationToken)
-                {
-                    const string cancellationTokenArgument = "context?.Execution.CancellationToken ?? global::System.Threading.CancellationToken.None";
-                    AddCancellationTokenArguments(dynamicArgs, parametersFromArgs, cancellationTokenArgument, nameTrailingTokens: false);
-                }
-
-                var dynamicMethodCall = $"instance.{methodName}({string.Join(", ", dynamicArgs)})";
-                GenerateReturnHandling(writer, dynamicMethodCall, returnPattern);
-            }
-            else
-            {
-                writer.AppendLine($"throw new global::System.ArgumentException($\"Expected between {requiredParamCount.ToString(CultureInfo.InvariantCulture)} and {parametersFromArgs.Length.ToString(CultureInfo.InvariantCulture)} arguments, but got {{args.Length}}\");");
-            }
-            writer.Unindent();
-
-            writer.Unindent();
-            writer.AppendLine("}");
-
-            if (singleReferenceTupleParam is not null)
-            {
-                writer.Unindent();
-                writer.AppendLine("}");
             }
         }
 
@@ -5024,72 +5054,65 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         return writer.ToString();
     }
 
-    /// <summary>
-    /// Pre-generates the pure data fields for a TestEntry initializer.
-    /// These are the filter-relevant fields: MethodName, FullyQualifiedName, FilePath, etc.
-    /// </summary>
-    private static string PreGenerateTestEntryDataFields(TestMethodMetadata testMethod)
+    private static StandardReturnType ClassifyReturnType(IMethodSymbol method)
+    {
+        if (method.ReturnsVoid)
+        {
+            return StandardReturnType.Void;
+        }
+
+        if (method.ReturnType is INamedTypeSymbol { Arity: 0, ContainingType: null } type
+            && type.ContainingNamespace is
+            {
+                Name: "Tasks",
+                ContainingNamespace.Name: "Threading",
+                ContainingNamespace.ContainingNamespace.Name: "System",
+                ContainingNamespace.ContainingNamespace.ContainingNamespace.IsGlobalNamespace: true
+            })
+        {
+            return type.Name switch
+            {
+                "Task" => StandardReturnType.Task,
+                "ValueTask" => StandardReturnType.ValueTask,
+                _ => StandardReturnType.Custom
+            };
+        }
+
+        return StandardReturnType.Custom;
+    }
+
+    private static TestMethodSourceCode PreGenerateMethodCode(TestMethodMetadata testMethod)
     {
         var writer = new CodeWriter(includeHeader: false);
-
+        WriteFilterDataArguments(writer, testMethod, includeHasDataSource: false);
+        var method = testMethod.MethodSymbol;
+        var parameterParts = MetadataGenerationHelper.GenerateParameterMetadataPartsForMethod(method);
+        var returnType = ClassifyReturnType(method);
         var methodName = testMethod.MethodSymbol.Name;
-        var namespaceName = testMethod.TypeSymbol.ContainingNamespace?.ToDisplayString() ?? "";
+        var namespaceName = testMethod.TypeSymbol.GetMetadataNamespace();
         var simpleClassName = testMethod.TypeSymbol.GetNestedClassName();
         var fullyQualifiedName = string.IsNullOrEmpty(namespaceName)
             ? $"{simpleClassName}.{methodName}"
             : $"{namespaceName}.{simpleClassName}.{methodName}";
 
-        writer.AppendLine($"methodName: \"{EscapeString(methodName)}\",");
-        writer.AppendLine($"fullyQualifiedName: \"{EscapeString(fullyQualifiedName)}\",");
-        WriteSourceLocationArguments(writer, testMethod);
-        WriteFilterDataArguments(writer, testMethod);
-
-        return writer.ToString();
-    }
-
-    /// <summary>
-    /// Generates __classMetadata and __classType as static readonly fields instead of local variables.
-    /// Used by the per-class path to inline MethodMetadata construction into field initializers,
-    /// eliminating the separate __InitMethodMetadatas method and saving one JIT per class.
-    /// </summary>
-    private static string PreGenerateSharedFields(INamedTypeSymbol typeSymbol, string className)
-    {
-        var writer = new CodeWriter(includeHeader: false);
-        var classMetadataExpr = MetadataGenerationHelper.GenerateClassMetadataGetOrAddWithParentExpression(typeSymbol, writer.IndentLevel);
-        writer.AppendLine($"private static readonly global::TUnit.Core.ClassMetadata __classMetadata = {classMetadataExpr};");
-        writer.AppendLine($"private static readonly global::System.Type __classType = typeof({className});");
-        return writer.ToString();
-    }
-
-    /// <summary>
-    /// Pre-generates the named arguments that let TestEntryFactory.CreateWithClassMetadata build the method's
-    /// MethodMetadata itself (return type, generic arity, parameters), omitting factory defaults.
-    /// Called during the transform step where ISymbol is available.
-    /// </summary>
-    private static string PreGenerateMethodMetadataArguments(IMethodSymbol methodSymbol)
-    {
-        var writer = new CodeWriter(includeHeader: false);
-
-        if (!methodSymbol.ReturnsVoid)
+        return new TestMethodSourceCode
         {
-            writer.AppendLine($"returnType: typeof({ReturnTypeForTypeOf(methodSymbol.ReturnType)}),");
-        }
-
-        if (methodSymbol.TypeParameters.Length > 0)
-        {
-            writer.AppendLine($"genericTypeCount: {methodSymbol.TypeParameters.Length.ToString(CultureInfo.InvariantCulture)},");
-        }
-
-        if (methodSymbol.Parameters.Length > 0)
-        {
-            var paramExpr = MetadataGenerationHelper.GenerateParameterMetadataArrayForMethodExpression(methodSymbol);
-            if (paramExpr != null)
-            {
-                writer.AppendLine($"parameters: {paramExpr},");
-            }
-        }
-
-        return writer.ToString();
+            MethodName = methodName,
+            FullyQualifiedName = fullyQualifiedName,
+            FilePath = testMethod.FilePath,
+            LineNumber = testMethod.LineNumber,
+            StartColumnNumber = testMethod.StartColumnNumber,
+            EndLineNumber = testMethod.EndLineNumber,
+            EndColumnNumber = testMethod.EndColumnNumber,
+            FilterDataArgumentsCode = writer.ToString(),
+            ReturnType = returnType,
+            CustomReturnTypeCode = returnType == StandardReturnType.Custom ? $"typeof({ReturnTypeForTypeOf(method.ReturnType)})" : null,
+            ParametersAttachCode = parameterParts?.Attach,
+            ParametersArrayCode = parameterParts?.Array,
+            InvokeBodyCode = PreGenerateInvokeBody(testMethod),
+            TestDataSourcesCode = PreGenerateMethodDataSourcesExpression(testMethod),
+            DependenciesCode = PreGenerateDependenciesExpression(method),
+        };
     }
 
     /// <summary>
@@ -5239,9 +5262,9 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// <summary>
     /// Returns an IDataSourceAttribute[] expression for class-level data sources, or null if empty.
     /// </summary>
-    private static string? PreGenerateClassDataSourcesExpression(TestMethodMetadata testMethod)
+    private static string? PreGenerateClassDataSourcesExpression(INamedTypeSymbol typeSymbol, CompilationContext compilationContext)
     {
-        var classDataSources = testMethod.TypeSymbol.GetAttributesIncludingBaseTypes()
+        var classDataSources = typeSymbol.GetAttributesIncludingBaseTypes()
             .Where(a => DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass))
             .ToArray();
 
@@ -5256,7 +5279,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         writer.Indent();
         foreach (var attr in classDataSources)
         {
-            GenerateDataSourceAttribute(writer, testMethod.CompilationContext, attr, GetClassSourceConstructor(testMethod.TypeSymbol, attr, testMethod), testMethod.TypeSymbol);
+            GenerateDataSourceAttribute(writer, compilationContext, attr, GetClassSourceConstructor(typeSymbol, attr, typeSymbol, compilationContext), typeSymbol);
         }
         writer.Unindent();
         writer.Append("}");
@@ -5288,14 +5311,10 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             TestSourceName = classCode.TestSourceName,
             InstanceFactoryBodyCode = classCode.InstanceFactoryBodyCode,
             ReflectionFieldAccessorsCode = classCode.ReflectionFieldAccessorsCode,
-            SharedFieldsCode = classCode.SharedFieldsCode,
+            ClassMetadataExpression = classCode.ClassMetadataExpression,
             AttributesCode = PreGenerateCreateAttributesCode(testMethod),
-            MethodMetadataArgumentsCode = PreGenerateMethodMetadataArguments(testMethod.MethodSymbol),
-            InvokeBodyCode = PreGenerateInvokeBody(testMethod),
-            TestEntryDataFieldsCode = PreGenerateTestEntryDataFields(testMethod),
-            TestDataSourcesCode = PreGenerateMethodDataSourcesExpression(testMethod),
-            ClassDataSourcesCode = PreGenerateClassDataSourcesExpression(testMethod),
-            DependenciesCode = PreGenerateDependenciesExpression(testMethod.MethodSymbol),
+            ClassDataSourcesCode = classCode.ClassDataSourcesCode,
+            Method = PreGenerateMethodCode(testMethod),
         };
     }
 
@@ -5312,13 +5331,35 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 var methodsList = g.ToList();
                 var first = methodsList[0];
 
+                var classFilePath = first.Method.FilePath;
+                var hasMultipleFiles = false;
+
                 // Deduplicate attribute factory bodies
                 var bodyToIndex = new Dictionary<string, int>();
                 var distinctBodies = new List<string>();
+
+                // Deduplicate parameter-metadata array expressions. Only an expression that more than one method
+                // uses becomes a __SigN() factory: hoisting one that is used once would add a method and a call
+                // without removing anything. Counting first, then assigning indices in the order the shared
+                // expressions are first used, keeps the numbering a function of the methods alone.
+                var signatureUseCount = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var m in methodsList)
+                {
+                    if (m.Method.ParametersArrayCode is { } arrayCode)
+                    {
+                        signatureUseCount.TryGetValue(arrayCode, out var count);
+                        signatureUseCount[arrayCode] = count + 1;
+                    }
+                }
+
+                var signatureToIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+                var sharedSignatures = new List<string>();
+
                 var methodSourceCodes = new List<TestMethodSourceCode>(methodsList.Count);
                 for (var i = 0; i < methodsList.Count; i++)
                 {
                     var m = methodsList[i];
+                    hasMultipleFiles |= m.Method.FilePath != classFilePath;
 
                     if (!bodyToIndex.TryGetValue(m.AttributesCode, out var attributeGroupIndex))
                     {
@@ -5327,16 +5368,22 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                         distinctBodies.Add(m.AttributesCode);
                     }
 
-                    methodSourceCodes.Add(new TestMethodSourceCode
+                    var signatureIndex = -1;
+                    if (m.Method.ParametersArrayCode is { } methodArrayCode && signatureUseCount[methodArrayCode] > 1)
+                    {
+                        if (!signatureToIndex.TryGetValue(methodArrayCode, out signatureIndex))
+                        {
+                            signatureIndex = sharedSignatures.Count;
+                            signatureToIndex[methodArrayCode] = signatureIndex;
+                            sharedSignatures.Add(methodArrayCode);
+                        }
+                    }
+
+                    methodSourceCodes.Add(m.Method with
                     {
                         MethodIndex = i,
                         AttributeGroupIndex = attributeGroupIndex,
-                        MethodMetadataArgumentsCode = m.MethodMetadataArgumentsCode,
-                        InvokeBodyCode = m.InvokeBodyCode,
-                        TestEntryDataFieldsCode = m.TestEntryDataFieldsCode,
-                        TestDataSourcesCode = m.TestDataSourcesCode,
-                        ClassDataSourcesCode = m.ClassDataSourcesCode,
-                        DependenciesCode = m.DependenciesCode,
+                        ParameterSignatureIndex = signatureIndex,
                     });
                 }
 
@@ -5346,9 +5393,14 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                     TestSourceName = first.TestSourceName,
                     Methods = methodSourceCodes.ToEquatableArray(),
                     AttributeGroups = distinctBodies.ToEquatableArray(),
+                    ParameterSignatures = sharedSignatures.ToEquatableArray(),
                     InstanceFactoryBodyCode = first.InstanceFactoryBodyCode,
                     ReflectionFieldAccessorsCode = first.ReflectionFieldAccessorsCode,
-                    SharedFieldsCode = first.SharedFieldsCode,
+                    ClassMetadataExpression = first.ClassMetadataExpression,
+                    ClassDataSourcesCode = first.ClassDataSourcesCode,
+                    ClassFilePath = hasMultipleFiles
+                        ? methodSourceCodes.GroupBy(m => m.FilePath, StringComparer.Ordinal).OrderByDescending(group => group.Count()).First().Key
+                        : classFilePath,
                 };
             });
     }
@@ -5371,9 +5423,6 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             {
                 writer.AppendRaw(classGroup.ReflectionFieldAccessorsCode);
             }
-
-            // Shared ClassMetadata + classType as static fields (no separate method needed)
-            writer.AppendRaw(classGroup.SharedFieldsCode);
 
             // CreateInstance — shared across all entries (1 per class)
             writer.AppendLine($"private static {classGroup.ClassFullyQualified} __CreateInstance(global::System.Type[] typeArgs, object?[] args)");
@@ -5445,24 +5494,44 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             writer.Unindent();
             writer.AppendLine("}");
 
-            // The three class-shared delegates are created once. Converting the method groups at each
-            // entry would allocate three delegates per test and emit a ldftn/newobj pair for each in
-            // the static constructor, which dominated its JIT cost for large classes.
-            writer.AppendLine($"private static readonly global::System.Func<global::System.Type[], object?[], {classGroup.ClassFullyQualified}> __createInstance = __CreateInstance;");
-            writer.AppendLine($"private static readonly global::System.Func<{classGroup.ClassFullyQualified}, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;");
-            writer.AppendLine("private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;");
+            // One __SigN factory per parameter signature that more than one test in this class uses. Each call
+            // returns a new array of new ParameterMetadata instances: ParameterMetadataFactory.Attach writes the
+            // resolver and the parameter index into the elements it is given, so a test's metadata objects must
+            // belong to that test alone. Only the expression that builds them is shared, never the result.
+            for (var i = 0; i < classGroup.ParameterSignatures.Length; i++)
+            {
+                writer.AppendRaw(
+                    $"private static global::TUnit.Core.ParameterMetadata[] __Sig{i.ToString(CultureInfo.InvariantCulture)}() => {classGroup.ParameterSignatures[i]};");
+            }
 
-            // TestEntry<T>[] array — all entries share the same 3 delegates and are built via the
-            // shared TestEntryFactory so each call site is a single factory call instead of a
-            // large object initializer (#6227). The factory also builds each entry's MethodMetadata.
             var entryType = $"global::TUnit.Core.TestEntry<{classGroup.ClassFullyQualified}>";
+            writer.AppendLine($"public static readonly {entryType}[] Entries;");
+            writer.AppendLine($"static {classGroup.TestSourceName}()");
+            writer.AppendLine("{");
+            writer.Indent();
+            writer.AppendLine($"var __builder = new global::TUnit.Core.TestEntryBuilder<{classGroup.ClassFullyQualified}>(");
+            writer.Indent();
+            writer.AppendRaw($"classMetadata: {classGroup.ClassMetadataExpression},");
+            writer.AppendLine("createInstance: __CreateInstance,");
+            writer.AppendLine("invokeBody: __Invoke,");
+            writer.AppendLine("createAttributes: __Attributes,");
+            if (classGroup.ClassDataSourcesCode != null)
+            {
+                writer.AppendRaw($"createClassDataSources: static () => {classGroup.ClassDataSourcesCode},");
+            }
+            writer.AppendLine($"filePath: {SymbolDisplay.FormatLiteral(classGroup.ClassFilePath, quote: true)});");
+            writer.Unindent();
+            if (HasPlainEntry(classGroup))
+            {
+                writer.AppendLine(PlainEntryArgumentOrderComment);
+            }
             if (ShouldChunkEntries(classGroup))
             {
                 WriteChunkedEntries(writer, classGroup, entryType);
             }
             else
             {
-                writer.AppendLine($"public static readonly {entryType}[] Entries = new {entryType}[]");
+                writer.AppendLine($"Entries = new {entryType}[]");
                 writer.AppendLine("{");
                 writer.Indent();
                 foreach (var method in classGroup.Methods)
@@ -5471,6 +5540,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 }
                 writer.Unindent();
                 writer.AppendLine("};");
+                writer.Unindent();
+                writer.AppendLine("}");
             }
 
             writer.Unindent();
@@ -5518,9 +5589,9 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     private static bool HasNestedConstruction(TestMethodSourceCode method)
     {
         return method.TestDataSourcesCode != null
-            || method.ClassDataSourcesCode != null
             || method.DependenciesCode != null
-            || method.MethodMetadataArgumentsCode.Length > 0;
+            || method.ParametersArrayCode != null
+            || method.CustomReturnTypeCode != null;
     }
 
     /// <summary>
@@ -5575,22 +5646,18 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
         }
 
-        writer.AppendLine($"public static readonly {entryType}[] Entries = __CreateEntries();");
-        writer.AppendLine($"private static {entryType}[] __CreateEntries()");
-        writer.AppendLine("{");
-        writer.Indent();
         writer.AppendLine($"var entries = new {entryType}[{methods.Length.ToString(CultureInfo.InvariantCulture)}];");
         for (var chunk = 0; chunk < chunkStarts.Count; chunk++)
         {
-            writer.AppendLine($"__FillEntries{chunk.ToString(CultureInfo.InvariantCulture)}(entries);");
+            writer.AppendLine($"__FillEntries{chunk.ToString(CultureInfo.InvariantCulture)}(in __builder, entries);");
         }
-        writer.AppendLine("return entries;");
+        writer.AppendLine("Entries = entries;");
         writer.Unindent();
         writer.AppendLine("}");
 
         for (var chunk = 0; chunk < chunkStarts.Count; chunk++)
         {
-            writer.AppendLine($"private static void __FillEntries{chunk.ToString(CultureInfo.InvariantCulture)}({entryType}[] entries)");
+            writer.AppendLine($"private static void __FillEntries{chunk.ToString(CultureInfo.InvariantCulture)}(in global::TUnit.Core.TestEntryBuilder<{classGroup.ClassFullyQualified}> __builder, {entryType}[] entries)");
             writer.AppendLine("{");
             writer.Indent();
             var end = chunk + 1 < chunkStarts.Count ? chunkStarts[chunk + 1] : methods.Length;
@@ -5604,34 +5671,115 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
     }
 
+    private static bool IsPlainEntry(TestMethodSourceCode method, string classFilePath) =>
+        !HasNestedConstruction(method) && method.FilterDataArgumentsCode.Length == 0 && method.FilePath == classFilePath;
+
     /// <summary>
-    /// Writes one TestEntryFactory.CreateWithClassMetadata call followed by <paramref name="terminator"/>.
+    /// Documents the positional argument list of the plain entry factories in the generated file,
+    /// so a reader of the generated code can map the integers back to parameters. Emitted once per
+    /// class rather than once per entry, because the compiler pays for every token it lexes.
     /// </summary>
+    private const string PlainEntryArgumentOrderComment =
+        "// CreateVoid, CreateTask and CreateValueTask take, in order: methodName, "
+        + "fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, "
+        + "endLineNumber, endColumnNumber.";
+
+    private static bool HasPlainEntry(ClassTestGroup classGroup)
+    {
+        foreach (var method in classGroup.Methods)
+        {
+            if (IsPlainEntry(method, classGroup.ClassFilePath))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void WriteTestEntryFactoryCall(CodeWriter writer, ClassTestGroup classGroup, TestMethodSourceCode method, string terminator)
     {
-        writer.AppendLine($"global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<{classGroup.ClassFullyQualified}>(");
+        if (IsPlainEntry(method, classGroup.ClassFilePath))
+        {
+            WritePlainTestEntryFactoryCall(writer, method, terminator);
+            return;
+        }
+
+        writer.AppendLine("__builder.Create(");
         writer.Indent();
-        writer.AppendRaw(method.TestEntryDataFieldsCode);
+        writer.AppendLine($"methodName: \"{EscapeString(method.MethodName)}\",");
+        writer.AppendLine($"fullyQualifiedName: \"{EscapeString(method.FullyQualifiedName)}\",");
+        WriteSourceLocationArguments(writer, method.FilePath == classGroup.ClassFilePath ? null : method.FilePath,
+            method.LineNumber, method.StartColumnNumber, method.EndLineNumber, method.EndColumnNumber);
+        writer.AppendRaw(method.FilterDataArgumentsCode);
         if (method.TestDataSourcesCode != null)
         {
             writer.AppendLine($"testDataSources: {method.TestDataSourcesCode},");
-        }
-        if (method.ClassDataSourcesCode != null)
-        {
-            writer.AppendLine($"classDataSources: {method.ClassDataSourcesCode},");
         }
         if (method.DependenciesCode != null)
         {
             writer.AppendLine($"dependencies: {method.DependenciesCode},");
         }
-        writer.AppendRaw(method.MethodMetadataArgumentsCode);
-        writer.AppendLine("classMetadata: __classMetadata,");
-        writer.AppendLine("createInstance: __createInstance,");
-        writer.AppendLine("invokeBody: __invoke,");
+        if (method.ReturnType != StandardReturnType.Task)
+        {
+            var returnType = method.CustomReturnTypeCode ?? (method.ReturnType == StandardReturnType.Void
+                ? "global::TUnit.Core.TestEntryFactory.VoidReturnType"
+                : "global::TUnit.Core.TestEntryFactory.ValueTaskReturnType");
+            writer.AppendLine($"returnType: {returnType},");
+        }
+        if (method.ParametersArrayCode != null)
+        {
+            if (method.ParameterSignatureIndex >= 0)
+            {
+                writer.AppendLine($"parameters: {method.ParametersAttachCode}__Sig{method.ParameterSignatureIndex.ToString(CultureInfo.InvariantCulture)}()),");
+            }
+            else
+            {
+                writer.AppendRaw($"parameters: {method.ParametersAttachCode}{method.ParametersArrayCode}),");
+            }
+        }
         writer.AppendLine($"methodIndex: {method.MethodIndex.ToString(CultureInfo.InvariantCulture)},");
-        writer.AppendLine("createAttributes: __attributes,");
         writer.AppendLine($"attributeGroupIndex: {method.AttributeGroupIndex.ToString(CultureInfo.InvariantCulture)}){terminator}");
         writer.Unindent();
+    }
+
+    /// <summary>
+    /// Writes a plain entry as a single call with positional arguments.
+    /// </summary>
+    /// <remarks>
+    /// The arguments are positional and complete: every optional parameter is supplied, so the
+    /// compiler neither matches argument names nor synthesises defaults. This call is emitted once
+    /// per test, and one line of it is about a third shorter than the named form. At 5,000 plain
+    /// tests that is 38% less generated source and a few percent fewer allocations in the
+    /// compiler. The emitted IL is byte for byte the same either way.
+    /// <para>
+    /// The order must match <c>TestEntryBuilder&lt;T&gt;.CreateVoid</c>, <c>CreateTask</c> and
+    /// <c>CreateValueTask</c>, which all declare the same parameters. Getting it wrong would not
+    /// fail the build, because six of the eight parameters are <see cref="int"/>: it would silently
+    /// report the wrong line and column numbers. Two things pin the order. The snapshot tests in
+    /// <c>TUnit.Core.SourceGenerator.Tests</c> pin what this method emits, and
+    /// <c>TestEntryBuilderTests</c> pins what the factories do with each position, including a test
+    /// that asserts the parameter names of all three factories in order.
+    /// </para>
+    /// </remarks>
+    private static void WritePlainTestEntryFactoryCall(CodeWriter writer, TestMethodSourceCode method, string terminator)
+    {
+        var factory = method.ReturnType switch
+        {
+            StandardReturnType.Void => "CreateVoid",
+            StandardReturnType.Task => "CreateTask",
+            StandardReturnType.ValueTask => "CreateValueTask",
+            _ => throw new InvalidOperationException()
+        };
+
+        writer.AppendLine(
+            $"__builder.{factory}(\"{EscapeString(method.MethodName)}\", \"{EscapeString(method.FullyQualifiedName)}\", "
+            + $"{method.LineNumber.ToString(CultureInfo.InvariantCulture)}, "
+            + $"{method.MethodIndex.ToString(CultureInfo.InvariantCulture)}, "
+            + $"{method.AttributeGroupIndex.ToString(CultureInfo.InvariantCulture)}, "
+            + $"{method.StartColumnNumber.ToString(CultureInfo.InvariantCulture)}, "
+            + $"{method.EndLineNumber.ToString(CultureInfo.InvariantCulture)}, "
+            + $"{method.EndColumnNumber.ToString(CultureInfo.InvariantCulture)}){terminator}");
     }
 
     private enum TestReturnPattern

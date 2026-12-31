@@ -49,6 +49,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class System_Func_System_Threading_Tasks_ValueTask__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::System.Func<global::System.Threading.Tasks.ValueTask>;M0:Invoke`0()|global::System.Threading.Tasks.ValueTask;";
         public static System_Func_System_Threading_Tasks_ValueTask__Invoke_M0_MockCall Invoke(this global::TUnit.Mocks.Mock<global::System.Func<global::System.Threading.Tasks.ValueTask>> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -106,7 +107,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class System_Func_System_Threading_Tasks_ValueTask__Invoke_M0_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<System_Func_System_Threading_Tasks_ValueTask__Invoke_M0_MockCall>
     {
-        internal System_Func_System_Threading_Tasks_ValueTask__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public System_Func_System_Threading_Tasks_ValueTask__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Return a pre-built ValueTask directly (e.g., from a TaskCompletionSource).</summary>
@@ -174,6 +175,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class System_Func_int_System_Threading_Tasks_Task__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::System.Func<int, global::System.Threading.Tasks.Task>;M0:Invoke`0(0:int)|global::System.Threading.Tasks.Task;";
         public static System_Func_int_System_Threading_Tasks_Task__Invoke_M0_MockCall Invoke(this global::TUnit.Mocks.Mock<global::System.Func<int, global::System.Threading.Tasks.Task>> mock, global::TUnit.Mocks.Arguments.Arg<int> arg)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { arg.Matcher };
@@ -238,7 +240,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class System_Func_int_System_Threading_Tasks_Task__Invoke_M0_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<System_Func_int_System_Threading_Tasks_Task__Invoke_M0_MockCall>
     {
-        internal System_Func_int_System_Threading_Tasks_Task__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public System_Func_int_System_Threading_Tasks_Task__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Return a pre-built Task directly (e.g., from a TaskCompletionSource).</summary>
@@ -323,6 +325,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class System_Func_int_System_Threading_Tasks_Task_int__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::System.Func<int, global::System.Threading.Tasks.Task<int>>;M0:Invoke`0(0:int)|global::System.Threading.Tasks.Task<int>;";
         public static System_Func_int_System_Threading_Tasks_Task_int__Invoke_M0_MockCall Invoke(this global::TUnit.Mocks.Mock<global::System.Func<int, global::System.Threading.Tasks.Task<int>>> mock, global::TUnit.Mocks.Arguments.Arg<int> arg)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { arg.Matcher };
@@ -387,7 +390,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class System_Func_int_System_Threading_Tasks_Task_int__Invoke_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<System_Func_int_System_Threading_Tasks_Task_int__Invoke_M0_MockCall, int>
     {
-        internal System_Func_int_System_Threading_Tasks_Task_int__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public System_Func_int_System_Threading_Tasks_Task_int__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -527,6 +530,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class System_Func_string_System_Threading_Tasks_ValueTask_string__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::System.Func<string, global::System.Threading.Tasks.ValueTask<string>>;M0:Invoke`0(0:string)|global::System.Threading.Tasks.ValueTask<string>;";
         public static System_Func_string_System_Threading_Tasks_ValueTask_string__Invoke_M0_MockCall Invoke(this global::TUnit.Mocks.Mock<global::System.Func<string, global::System.Threading.Tasks.ValueTask<string>>> mock, global::TUnit.Mocks.Arguments.Arg<string> arg)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { arg.Matcher };
@@ -591,7 +595,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class System_Func_string_System_Threading_Tasks_ValueTask_string__Invoke_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<System_Func_string_System_Threading_Tasks_ValueTask_string__Invoke_M0_MockCall, string>
     {
-        internal System_Func_string_System_Threading_Tasks_ValueTask_string__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public System_Func_string_System_Threading_Tasks_ValueTask_string__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>

@@ -1,47 +1,40 @@
 import Link from '@docusaurus/Link';
 import Layout from '@theme/Layout';
-import {Highlight, themes} from 'prism-react-renderer';
-import {useCallback, useEffect, useRef, useState, type CSSProperties, type JSX, type PointerEvent, type ReactNode} from 'react';
+import AssertionDemo from '../components/AssertionDemo';
+import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type PointerEvent, type ReactNode} from 'react';
 
 import latestBenchmarks from '@site/static/benchmarks/latest.json';
 
 import styles from './index.module.css';
 
-/* The page follows one test through a working day. Each chapter owns one of the five note colours. */
 const chapters = [
-  {id: 'type', label: 'As you type'},
-  {id: 'build', label: 'As you build'},
-  {id: 'run', label: 'As it runs'},
-  {id: 'measured', label: 'Measured'},
-  {id: 'grow', label: 'As it grows'},
+  {id: 'type', label: 'Analyzers'},
+  {id: 'build', label: 'Discovery'},
+  {id: 'run', label: 'Parallelism'},
+  {id: 'measured', label: 'Benchmarks'},
+  {id: 'grow', label: 'Integrations'},
 ];
-
-function noteColour(index: number): CSSProperties {
-  return {'--note': `var(--tunit-note-${index + 1})`} as CSSProperties;
-}
 
 function Hero(): JSX.Element {
   return (
     <header className={styles.hero}>
       <div className={`${styles.container} ${styles.heroTop}`}>
-        <h1 className={styles.heroTitle}>Know sooner.</h1>
-        <div className={styles.heroAside}>
-          <p>
-            TUnit is a testing framework for modern .NET. It checks your tests as you type, finds them
-            as you build, and runs them the way you describe.
-          </p>
+        <div>
+          <h1 className={styles.heroTitle}><span className={styles.mark}>T</span>Unit</h1>
+          <p className={styles.tagline}>Parallel testing for .NET.</p>
+          <p>TUnit discovers tests at compile time. They run in parallel by default, with C# attributes for dependencies and shared resources.</p>
           <div className={styles.actions}>
-            <Link className={styles.primaryButton} to="/docs/getting-started/installation">Get started</Link>
-            <Link className={styles.textLink} to="/docs/guides/philosophy">Why TUnit?</Link>
+            <Link className={styles.primaryButton} to="/docs/getting-started/installation">
+              Get started <span aria-hidden="true">→</span>
+            </Link>
+            <Link className={styles.textLink} to="/docs/intro">Explore docs</Link>
           </div>
         </div>
+        <WorkerTrace />
       </div>
       <nav className={`${styles.container} ${styles.timeline}`} aria-label="On this page">
-        {chapters.map((chapter, index) => (
-          <a key={chapter.id} href={`#${chapter.id}`} style={noteColour(index)}>
-            <span aria-hidden="true" />
-            {chapter.label}
-          </a>
+        {chapters.map(chapter => (
+          <a key={chapter.id} href={`#${chapter.id}`}>{chapter.label}</a>
         ))}
       </nav>
     </header>
@@ -52,94 +45,25 @@ function ChapterHead({index, title, children}: {index: number; title: string; ch
   const chapter = chapters[index];
   return (
     <div className={styles.chapterHead}>
-      <p className={styles.chapterLabel} style={noteColour(index)}><span aria-hidden="true" />{chapter.label}</p>
+      <p className={styles.chapterLabel}>{chapter.label}</p>
       <h2 id={`${chapter.id}-title`} className={styles.sectionTitle}>{title}</h2>
       {children}
     </div>
   );
 }
 
-/* ---------- Code samples. ---------- */
-
-type Token = {types: string[]; content: string};
-type TokenPropsGetter = (input: {token: Token}) => {style?: CSSProperties; className: string; children: string};
-
-/* Underlines a line the way an editor marks a diagnostic, leaving its indentation alone. */
-function FlaggedTokens({line, getTokenProps}: {line: Token[]; getTokenProps: TokenPropsGetter}): JSX.Element {
-  const indent = line[0]?.content.match(/^\s*/)?.[0] ?? '';
-  const tokens = line.map((token, index) => index === 0 ? {...token, content: token.content.slice(indent.length)} : token);
-  return (
-    <>
-      {indent}
-      <span className={styles.squiggle}>
-        {tokens.map((token, index) => {
-          const {style: _style, ...tokenProps} = getTokenProps({token});
-          return <span key={index} {...tokenProps} />;
-        })}
-      </span>
-    </>
-  );
-}
-
-function Code({code, flaggedLine}: {code: string; flaggedLine?: number}): JSX.Element {
-  return (
-    <Highlight code={code} language="csharp" theme={themes.github}>
-      {({tokens, getLineProps, getTokenProps}) => (
-        <pre className={styles.code} tabIndex={0}>
-          <code>
-            {tokens.map((line, lineIndex) => {
-              const {style: _lineStyle, ...lineProps} = getLineProps({line});
-              return (
-                <div key={lineIndex} {...lineProps}>
-                  {lineIndex === flaggedLine ? <FlaggedTokens line={line} getTokenProps={getTokenProps} /> : line.map((token, tokenIndex) => {
-                    const {style: _tokenStyle, ...tokenProps} = getTokenProps({token});
-                    return <span key={tokenIndex} {...tokenProps} />;
-                  })}
-                </div>
-              );
-            })}
-          </code>
-        </pre>
-      )}
-    </Highlight>
-  );
-}
-
-/* ---------- As you type: an analyzer diagnostic, and the one-word fix. ---------- */
-
-const greetingTest = (awaited: boolean) => `[Test]
-public async Task Greeting_contains_name()
-{
-    var greeting = Greet("Ada");
-    ${awaited ? 'await ' : ''}Assert.That(greeting).Contains("Ada");
-}`;
-
 function TypeChapter(): JSX.Element {
-  const [awaited, setAwaited] = useState(false);
   return (
     <section id="type" className={styles.chapter} aria-labelledby="type-title">
       <div className={`${styles.container} ${styles.split}`}>
-        <ChapterHead index={0} title="Mistakes show up in the editor.">
+        <ChapterHead index={0} title="Catch a missing await.">
           <p>
-            Analyzers read your tests while you write them. A forgotten await, a hook with the wrong
-            signature or a data source that doesn't fit its test is flagged in the editor, before anything runs.
+            An assertion runs when you await it. Leave out that keyword and the test could pass without
+            checking anything. Try the analyzer’s fix in this example.
           </p>
           <Link to="/docs/assertions/awaiting">Awaiting assertions</Link>
         </ChapterHead>
-        <figure className={styles.editor}>
-          <Code flaggedLine={awaited ? undefined : 4} code={greetingTest(awaited)} />
-          <figcaption className={awaited ? styles.editorClean : undefined} role="status">
-            {awaited ? (
-              <span>No issues found.</span>
-            ) : (
-              <span>
-                <b className={styles.diagnosticId}>TUnitAssertions0002</b>{' '}
-                Assert statements must be awaited - all TUnit assertions return Task
-              </span>
-            )}
-            <button type="button" onClick={() => setAwaited(!awaited)}>{awaited ? 'Take it out again' : 'Add await'}</button>
-          </figcaption>
-        </figure>
+        <AssertionDemo />
       </div>
     </section>
   );
@@ -162,7 +86,7 @@ const workOrders: {name: string; steps: WorkStep[]}[] = [
   {
     name: 'TUnit',
     steps: [
-      {label: 'Build, and write down every test', share: 38, early: true},
+      {label: 'Build and register tests', share: 38, early: true},
       {label: 'Start', share: 11},
       {label: 'Run', share: 34},
     ],
@@ -173,11 +97,10 @@ function BuildChapter(): JSX.Element {
   return (
     <section id="build" className={`${styles.chapter} ${styles.chapterTint}`} aria-labelledby="build-title">
       <div className={`${styles.container} ${styles.split}`}>
-        <ChapterHead index={1} title="Your tests are found by the compiler.">
+        <ChapterHead index={1} title="Discover tests at build time.">
           <p>
-            A source generator writes the code that registers every test while your project builds. Nothing scans
-            assemblies with reflection at startup, so the first test starts straight away, and test projects can
-            publish with Native AOT.
+            A source generator registers tests as your project builds. This lets TUnit skip scanning assemblies
+            at startup and supports publishing your test project with Native AOT.
           </p>
           <Link to="/docs/writing-tests/aot">Native AOT support</Link>
         </ChapterHead>
@@ -254,12 +177,12 @@ function buildTests(): SimTest[] {
 const simTests = buildTests();
 
 /* Each test goes on the worker that can start it soonest, once the rules that apply to it allow. */
-function planSchedule(rules: Rules): Schedule {
+function planSchedule(rules: Rules, workersAvailable = workerCount): Schedule {
   const lane = new Uint8Array(simTests.length);
   const start = new Float32Array(simTests.length);
   const end = new Float32Array(simTests.length);
   const placed = new Uint8Array(simTests.length);
-  const workers = new Array<number>(workerCount).fill(0);
+  const workers = new Array<number>(workersAvailable).fill(0);
   const apiSlots = [0, 0];
   let databaseFree = 0;
 
@@ -277,7 +200,7 @@ function planSchedule(rules: Rules): Schedule {
 
     // Among the workers that give the earliest start, take the one that was busy latest, to leave fewer gaps.
     let worker = 0;
-    for (let w = 1; w < workerCount; w++) {
+    for (let w = 1; w < workersAvailable; w++) {
       const candidate = Math.max(workers[w], ready);
       const best = Math.max(workers[worker], ready);
       if (candidate < best || (candidate === best && workers[w] > workers[worker])) worker = w;
@@ -292,6 +215,121 @@ function planSchedule(rules: Rules): Schedule {
   };
   simTests.forEach((_, index) => place(index));
   return {lane, start, totalMs: Math.max(...workers)};
+}
+
+// Replay the same tests at different concurrency levels. The three schema
+// operations have to run in order even when all the other workers are free.
+const traces = [2, 4, workerCount].map(count => {
+  const schedule = planSchedule({exclusive: false, ordered: true, limited: false}, count);
+  const finishes = simTests.map((test, index) => schedule.start[index] + test.ms).sort((a, b) => a - b);
+  return {count, schedule, finishes};
+});
+
+function WorkerTrace(): JSX.Element {
+  const [trace, setTrace] = useState(traces[traces.length - 1]);
+  const [inspected, setInspected] = useState<SimTest>();
+  const [position, setPosition] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const {count, schedule, finishes} = trace;
+  const elapsed = position ?? schedule.totalMs;
+  const complete = elapsed === schedule.totalMs;
+  const passed = complete ? simTests.length : finishes.findIndex(time => time > elapsed);
+
+  // Only the playhead and counters change during playback.
+  const bars = useMemo(() => simTests.map((test, index) => (
+    <span key={index} onPointerEnter={() => setInspected(test)} onPointerLeave={() => setInspected(undefined)}
+      className={styles[test.group]}
+      style={{
+        left: `${schedule.start[index] / schedule.totalMs * 100}%`,
+        width: `${test.ms / schedule.totalMs * 100}%`,
+        top: `${schedule.lane[index] / count * 100}%`,
+        height: `${100 / count}%`,
+      }} />
+  )), [count, schedule]);
+
+  const resumeFrom = useRef(0);
+  const replay = (from = 0) => {
+    resumeFrom.current = from;
+    setPosition(from);
+    setPlaying(true);
+  };
+
+  useEffect(() => {
+    if (!playing) return;
+    const start = performance.now() - resumeFrom.current;
+    let frame: number;
+    const advance = (time: number) => {
+      const ms = Math.max(0, Math.round(time - start));
+      if (ms >= schedule.totalMs) {
+        setPlaying(false);
+        setPosition(null);
+      } else {
+        setPosition(ms);
+        frame = requestAnimationFrame(advance);
+      }
+    };
+    frame = requestAnimationFrame(advance);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, schedule]);
+
+  const selectWorkers = (option: typeof trace) => {
+    if (option === trace) return;
+    setTrace(option);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setPlaying(false);
+      setPosition(null);
+    } else {
+      replay();
+    }
+  };
+
+  const playLabel = playing ? 'Pause' : complete || !elapsed ? 'Run tests' : 'Resume';
+  return (
+    <figure className={styles.trace}>
+      <figcaption>
+        <button className={styles.play} type="button" onClick={() => playing ? setPlaying(false) : replay(complete ? 0 : elapsed)}>
+          <span aria-hidden="true">{playing ? 'Ⅱ' : '▶'}</span> {playLabel}
+        </button>
+        <span className={styles.result}>{complete && '✓ '}{passed}/{simTests.length} passed</span>
+        <span>{elapsed} ms</span>
+      </figcaption>
+      <div className={styles.chart}>
+        <div className={styles.workerLabels} aria-hidden="true">
+          {Array.from({length: count}, (_, index) => <span key={index}>W{index + 1}</span>)}
+        </div>
+        <div className={styles.plot} aria-hidden="true">
+          {bars}
+          {!complete && <div className={styles.pending} style={{left: `${elapsed / schedule.totalMs * 100}%`}} />}
+        </div>
+        <input type="range" min={0} max={schedule.totalMs} value={elapsed}
+          aria-label="Simulated test run" aria-valuetext={`${elapsed} ms, ${passed} tests passed`}
+          onChange={event => {
+            setPlaying(false);
+            setPosition(event.currentTarget.valueAsNumber);
+          }} />
+      </div>
+      <div className={styles.traceControls}>
+        Workers
+        {traces.map(option => (
+          <button key={option.count} type="button" aria-pressed={option === trace}
+            aria-label={`${option.count} workers`} onClick={() => selectWorkers(option)}>
+            {option.count}
+          </button>
+        ))}
+        <span>Simulated run</span>
+      </div>
+      <div className={styles.detail}>
+        {inspected ? `${inspected.name} · ${inspected.ms} ms` : (
+          <>
+            <span className={styles.chain}>Schema</span>
+            <span className={styles.api}>API</span>
+            <span className={styles.database}>Database</span>
+            <span className={styles.plain}>Other</span>
+          </>
+        )}
+      </div>
+    </figure>
+  );
 }
 
 /* The time axis never rescales: it fits the longest of the eight possible schedules. */
@@ -326,7 +364,7 @@ function RunChapter(): JSX.Element {
   return (
     <section id="run" className={styles.chapter} aria-labelledby="run-title">
       <div className={styles.container}>
-        <ChapterHead index={2} title="Say how your tests relate. TUnit schedules the rest.">
+        <ChapterHead index={2} title="Which tests can run together?">
           <p>
             Tests run in parallel unless you say otherwise. When some of them share a database, need an order
             or would swamp a service, one attribute says so. Switch them on and watch the same run rearrange.
@@ -367,8 +405,8 @@ function RunChapter(): JSX.Element {
             </div>
           </div>
           <figcaption className={styles.stageCaption}>
-            A simulated run of {simTests.length} tests on {workerCount} workers. Each bar is one test, as long as it took.
-            Rules cost a little time and buy tests that don't trip over each other.
+            Each bar represents one of {simTests.length} simulated tests on {workerCount} workers. Enable the dependency rule
+            to see the three purple schema tests run in sequence.
           </figcaption>
         </figure>
       </div>
@@ -474,9 +512,9 @@ function Race(): JSX.Element | null {
   return (
     <section ref={sectionRef} id="measured" className={`${styles.chapter} ${styles.chapterTint}`} aria-labelledby="measured-title">
       <div className={styles.container}>
-        <ChapterHead index={3} title="Raced in real time.">
+        <ChapterHead index={3} title="Compare test run times.">
           <p>
-            Every bar grows for exactly as long as that framework took to run the same tests in the latest benchmark run.
+            Choose a workload and a runtime to replay the latest benchmarks. Each bar shows how long that framework took to run the same tests.
           </p>
         </ChapterHead>
         <div className={styles.raceControls}>
@@ -604,7 +642,7 @@ function Start(): JSX.Element {
 
 export default function Home(): JSX.Element {
   return (
-    <Layout title="Know sooner" description="TUnit is a source-generated testing framework for modern .NET. Tests are checked as you type, discovered at compile time, and run in parallel the way you describe.">
+    <Layout title="Parallel testing for .NET" description="TUnit is a source-generated testing framework for modern .NET. Tests are checked as you type, discovered at compile time, and run in parallel the way you describe.">
       <main className={styles.page}><Hero /><TypeChapter /><BuildChapter /><RunChapter /><Race /><GrowChapter /><Start /></main>
     </Layout>
   );

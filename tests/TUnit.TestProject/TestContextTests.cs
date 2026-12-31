@@ -7,6 +7,26 @@ namespace TUnit.TestProject;
 public class TestContextTests
 {
     [Test]
+    public async Task GetRequiredCurrent_Follows_The_Async_Flow()
+    {
+        var context = TestContext.GetRequiredCurrent();
+        await Assert.That(TestContext.Current).IsSameReferenceAs(context);
+
+        Task isolated;
+        using (ExecutionContext.SuppressFlow())
+        {
+            isolated = Task.Run(async () =>
+            {
+                await Assert.That(TestContext.Current).IsNull();
+                await Assert.That(() => TestContext.GetRequiredCurrent()).Throws<InvalidOperationException>();
+            });
+        }
+
+        await isolated;
+        await Assert.That(TestContext.GetRequiredCurrent()).IsSameReferenceAs(context);
+    }
+
+    [Test]
     public async Task ResultsDirectory_Is_Exposed()
     {
         var resultsDirectory = TestContext.ResultsDirectory;
@@ -38,7 +58,7 @@ public class TestContextTests
         // where AsyncLocal<TestContext> was never set.
         // Undo() must happen on the same thread as SuppressFlow(), so
         // launch the task inside the suppressed scope but await it outside.
-        Task<TestContext?> task;
+        Task<(TestContext? Current, TestContext Required)> task;
         var flowControl = ExecutionContext.SuppressFlow();
         try
         {
@@ -59,7 +79,7 @@ public class TestContextTests
                 using var activity = source.StartActivity("incoming-request");
                 activity?.SetBaggage(TUnitActivitySource.TagTestId, testId);
 
-                return TestContext.Current;
+                return (TestContext.Current, TestContext.GetRequiredCurrent());
             });
         }
         finally
@@ -68,7 +88,8 @@ public class TestContextTests
         }
 
         var resolved = await task;
-        await Assert.That(resolved).IsSameReferenceAs(context);
+        await Assert.That(resolved.Current).IsSameReferenceAs(context);
+        await Assert.That(resolved.Required).IsSameReferenceAs(context);
     }
 #endif
 }

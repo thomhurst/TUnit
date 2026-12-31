@@ -30,7 +30,7 @@ public sealed class StringBuilder_IsEmpty_Assertion : Assertion<System.Text.Stri
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -69,7 +69,7 @@ public sealed class StringBuilder_IsNotEmpty_Assertion : Assertion<System.Text.S
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)
@@ -108,7 +108,7 @@ public sealed class StringBuilder_HasExcessCapacity_Assertion : Assertion<System
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)

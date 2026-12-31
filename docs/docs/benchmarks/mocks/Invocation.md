@@ -9,7 +9,7 @@ sidebar_position: 4
 > Calling methods on mock objects with bounded history; time and allocation are reported per call — comparing **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries.
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-12-14** from the latest CI run.
+This benchmark was automatically generated on **2026-12-31** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
@@ -22,12 +22,12 @@ Calling methods on mock objects with bounded history; time and allocation are re
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 74.02 ns | 247.328 ns | 13.557 ns | 101 B |
-| Imposter | 32.37 ns | 9.639 ns | 0.528 ns | 48 B |
-| Mockolate | 41.21 ns | 26.579 ns | 1.457 ns | 56 B |
-| Moq | 317.97 ns | 50.304 ns | 2.757 ns | 396 B |
-| NSubstitute | 225.49 ns | 19.659 ns | 1.078 ns | 309 B |
-| FakeItEasy | 861.00 ns | 218.878 ns | 11.997 ns | 981 B |
+| **TUnit.Mocks** | 55.73 ns | 8.236 ns | 0.451 ns | 101 B |
+| Imposter | 14.94 ns | 6.376 ns | 0.349 ns | 48 B |
+| Mockolate | 24.63 ns | 19.317 ns | 1.059 ns | 56 B |
+| Moq | 221.54 ns | 815.606 ns | 44.706 ns | 396 B |
+| NSubstitute | 148.66 ns | 11.834 ns | 0.649 ns | 309 B |
+| FakeItEasy | 234.33 ns | 5.489 ns | 0.301 ns | 981 B |
 
 ```mermaid
 %%{init: {
@@ -53,20 +53,20 @@ Calling methods on mock objects with bounded history; time and allocation are re
 xychart-beta
   title "Invocation (100 calls) Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 1034
-  bar [74.02, 32.37, 41.21, 317.97, 225.49, 861]
+  y-axis "Time (ns)" 0 --> 282
+  bar [55.73, 14.94, 24.63, 221.54, 148.66, 234.33]
 ```
 
 ---
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 58.51 ns | 8.248 ns | 0.452 ns | 108 B |
-| Imposter | 19.70 ns | 4.132 ns | 0.227 ns | 48 B |
-| Mockolate | 27.78 ns | 15.763 ns | 0.864 ns | 56 B |
-| Moq | 318.73 ns | 49.573 ns | 2.717 ns | 392 B |
-| NSubstitute | 234.72 ns | 18.835 ns | 1.032 ns | 320 B |
-| FakeItEasy | 349.67 ns | 84.911 ns | 4.654 ns | 992 B |
+| **TUnit.Mocks** | 56.88 ns | 9.159 ns | 0.502 ns | 108 B |
+| Imposter | 14.75 ns | 1.674 ns | 0.092 ns | 48 B |
+| Mockolate | 17.67 ns | 12.242 ns | 0.671 ns | 56 B |
+| Moq | 202.90 ns | 81.827 ns | 4.485 ns | 392 B |
+| NSubstitute | 266.89 ns | 37.841 ns | 2.074 ns | 376 B |
+| FakeItEasy | 236.64 ns | 25.315 ns | 1.388 ns | 992 B |
 
 ```mermaid
 %%{init: {
@@ -92,8 +92,8 @@ xychart-beta
 xychart-beta
   title "Invocation Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 420
-  bar [58.51, 19.7, 27.78, 318.73, 234.72, 349.67]
+  y-axis "Time (ns)" 0 --> 321
+  bar [56.88, 14.75, 17.67, 202.9, 266.89, 236.64]
 ```
 
 ---
@@ -102,12 +102,12 @@ xychart-beta
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 53.41 ns | 7.565 ns | 0.415 ns | 98 B |
-| Imposter | 18.45 ns | 5.358 ns | 0.294 ns | 48 B |
-| Mockolate | 26.22 ns | 5.888 ns | 0.323 ns | 56 B |
-| Moq | 130.95 ns | 128.090 ns | 7.021 ns | 312 B |
-| NSubstitute | 253.42 ns | 9.633 ns | 0.528 ns | 344 B |
-| FakeItEasy | 268.45 ns | 197.850 ns | 10.845 ns | 832 B |
+| **TUnit.Mocks** | 61.12 ns | 48.259 ns | 2.645 ns | 98 B |
+| Imposter | 13.83 ns | 1.100 ns | 0.060 ns | 48 B |
+| Mockolate | 18.07 ns | 5.201 ns | 0.285 ns | 56 B |
+| Moq | 93.00 ns | 33.836 ns | 1.855 ns | 312 B |
+| NSubstitute | 127.20 ns | 15.928 ns | 0.873 ns | 288 B |
+| FakeItEasy | 199.56 ns | 21.561 ns | 1.182 ns | 832 B |
 
 ```mermaid
 %%{init: {
@@ -133,8 +133,8 @@ xychart-beta
 xychart-beta
   title "Invocation (String) Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 323
-  bar [53.41, 18.45, 26.22, 130.95, 253.42, 268.45]
+  y-axis "Time (ns)" 0 --> 240
+  bar [61.12, 13.83, 18.07, 93, 127.2, 199.56]
 ```
 
 ## 🎯 Key Insights
@@ -147,4 +147,4 @@ This benchmark compares **TUnit.Mocks** (source-generated) against other source-
 View the [mock benchmarks overview](/docs/benchmarks/mocks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-12-14T02:24:27.783Z*
+*Last generated: 2026-12-31T02:20:01.515Z*

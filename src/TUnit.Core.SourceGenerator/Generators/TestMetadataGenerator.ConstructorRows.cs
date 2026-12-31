@@ -153,11 +153,14 @@ public sealed partial class TestMetadataGenerator
     /// <paramref name="classSymbol"/> may be the closed class; constructors keep their declaration order.
     /// </summary>
     private static IMethodSymbol? GetClassSourceConstructor(INamedTypeSymbol classSymbol, AttributeData attribute, TestMethodMetadata testMethod)
+        => GetClassSourceConstructor(classSymbol, attribute, testMethod.TypeSymbol, testMethod.CompilationContext);
+
+    private static IMethodSymbol? GetClassSourceConstructor(INamedTypeSymbol classSymbol, AttributeData attribute,
+        INamedTypeSymbol definition, CompilationContext compilationContext)
     {
-        var compilation = testMethod.CompilationContext.Compilation;
-        var definition = testMethod.TypeSymbol;
+        var compilation = compilationContext.Compilation;
         var index = -1;
-        if (GetClassMemberSourceRow(testMethod, attribute) is { } row)
+        if (GetClassMemberSourceRow(definition, compilationContext, attribute) is { } row)
         {
             index = SelectOwnMemberRowConstructor(definition, row, compilation).ConstructorIndex;
         }
@@ -188,13 +191,13 @@ public sealed partial class TestMetadataGenerator
             return null;
         }
 
-        return GetClassMemberSourceRow(testMethod, attribute) is { } row
+        return GetClassMemberSourceRow(testMethod.TypeSymbol, testMethod.CompilationContext, attribute) is { } row
             ? InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, row, testMethod.CompilationContext.Compilation)
             : null;
     }
 
     /// <summary>The declared row type of a class-level [MethodDataSource] on the class itself or on a typeof(Provider).</summary>
-    private static DeclaredRowInference.DeclaredRow<ITypeSymbol>? GetClassMemberSourceRow(TestMethodMetadata testMethod, AttributeData attribute)
+    private static DeclaredRowInference.DeclaredRow<ITypeSymbol>? GetClassMemberSourceRow(INamedTypeSymbol definition, CompilationContext compilationContext, AttributeData attribute)
     {
         if (!DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "MethodDataSourceAttribute")
             || attribute.AttributeClass is not { IsGenericType: false })
@@ -204,15 +207,15 @@ public sealed partial class TestMetadataGenerator
 
         var (provider, memberName) = attribute.ConstructorArguments switch
         {
-            [{ Value: string name }] => ((ITypeSymbol)testMethod.TypeSymbol, name),
+            [{ Value: string name }] => ((ITypeSymbol)definition, name),
             [{ Value: INamedTypeSymbol type }, { Value: string name }] => (type, name),
             _ => (null!, null!)
         };
 
-        var compilation = testMethod.CompilationContext.Compilation;
+        var compilation = compilationContext.Compilation;
         return memberName is not null
                && ResolveMethodDataSourceMember(provider, memberName, attribute, compilation) is { } member
-            ? GetDeclaredMethodDataSourceRow(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation)
+            ? GetDeclaredMethodDataSourceRow(member, compilationContext.MethodDataSourceRowTypes, compilation)
             : null;
     }
 

@@ -66,6 +66,14 @@ public class NotInParallelAttribute : SingleTUnitAttribute, ITestDiscoveryEventR
 
     public NotInParallelAttribute(string[] constraintKeys)
     {
+        foreach (var constraintKey in constraintKeys)
+        {
+            if (constraintKey is null)
+            {
+                throw new ArgumentException("No constraint key was provided");
+            }
+        }
+
         if (constraintKeys.Length != constraintKeys.Distinct().Count())
         {
             throw new ArgumentException("Duplicate constraint keys are not allowed.");

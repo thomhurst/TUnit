@@ -97,6 +97,10 @@ if ($LASTEXITCODE -ne 0)
     <add key="local-packages" value="$([Security.SecurityElement]::Escape($localPackagesDirectory))" />
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" protocolVersion="3" />
   </packageSources>
+  <packageSourceMapping>
+    <packageSource key="local-packages"><package pattern="TUnit" /><package pattern="TUnit.*" /></packageSource>
+    <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+  </packageSourceMapping>
 </configuration>
 "@)
 

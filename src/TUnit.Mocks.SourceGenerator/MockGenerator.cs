@@ -313,6 +313,13 @@ public class MockGenerator : IIncrementalGenerator
         }
         else if (model.LacksAccessibleConstructor)
         {
+            if (model.IsUnboundGenericType)
+            {
+                // `typeof(Base<>)` cannot be named in the stub's extension block (CS7003), and no
+                // call site can bind to it, so TM006 stays the only error. See issue #8172.
+                return;
+            }
+
             // Unsubclassable class (every constructor private / cross-assembly internal).
             // Emit only the static Mock() entry point so the call site still binds and the
             // TM006 analyzer diagnostic is the single error the user sees, instead of a
@@ -433,7 +440,11 @@ public class MockGenerator : IIncrementalGenerator
         var membersSource = MockMembersBuilder.Build(model);
         spc.AddSource($"{fileName}_MockMembers.g.cs", membersSource);
 
-        if (model.Events.Length > 0)
+        // The events surface (the mock.Events extension property) is reused together with the
+        // setup/verify extensions when a referenced assembly already declares it — both classes
+        // are public in the globally-imported TUnit.Mocks.Generated, and a second copy of either
+        // makes every call ambiguous (CS0121). See issue #7974.
+        if (model.Events.Length > 0 && !model.MemberSurfaceDeclaredElsewhere)
         {
             var eventsSource = MockEventsBuilder.Build(model);
             spc.AddSource($"{fileName}_MockEvents.g.cs", eventsSource);

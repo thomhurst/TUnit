@@ -36,6 +36,31 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
     public EquatableArray<string> ExistingStaticExtensionOverloads { get; init; } = EquatableArray<string>.Empty;
 
     /// <summary>
+    /// True when the <c>{safeName}_MockMemberExtensions</c> class this model would emit is already
+    /// declared in <c>TUnit.Mocks.Generated</c> by a surface this compilation may reuse — decided
+    /// by <see cref="Discovery.MockSurfaceReuse"/> from a surface fingerprint (member ids and
+    /// mocked-type identity), not merely a matching class name. The generator then leaves the
+    /// setup/verify extensions, their call wrappers, the events surface, the local raiser
+    /// interfaces and the local out/ref setter delegates out: a second copy makes every call
+    /// ambiguous (CS0121), while the referenced surface is receiver-based
+    /// (<c>MockRegistry.GetEngine</c>) and drives mocks created by either assembly. The
+    /// implementation then binds the referenced surface's public raiser interfaces and setter
+    /// delegates by name, and this model's member ids are remapped onto the referenced surface's
+    /// when the two layouts differ. See issue #7974.
+    /// </summary>
+    public bool MemberSurfaceDeclaredElsewhere { get; init; }
+
+    /// <summary>
+    /// True together with <see cref="MemberSurfaceDeclaredElsewhere"/> when the referenced surface's
+    /// assembly targeted a framework older than net9.0, so its compiled class lacks the
+    /// <c>#if NET9_0_OR_GREATER</c> control polyfills (<c>mock.Reset()</c>, <c>mock.Invocations</c>,
+    /// …) and the <c>RefStructArg&lt;T&gt;</c> setup overloads even though its source contained them.
+    /// The consumer then emits those itself in a dedicated class; emitting them unconditionally would instead make every polyfill call
+    /// ambiguous with the referenced surface's own copies.
+    /// </summary>
+    public bool MemberSurfacePolyfillsMissing { get; init; }
+
+    /// <summary>
     /// True for the per-(primary, additional-interface) PAIR model that generates the setup/verify
     /// extension surface for one additional interface of a multi-type mock. Pair models carry the
     /// PRIMARY type's identity (<see cref="FullyQualifiedName"/> = T1, so extensions target
@@ -104,6 +129,13 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
     public bool LacksAccessibleConstructor
         => IsPartialMock && !IsInterface && !IsDelegateType && Constructors.Length == 0;
 
+    /// <summary>
+    /// True for an unbound generic class such as <c>typeof(Base&lt;&gt;)</c> in
+    /// <c>[assembly: GenerateMock]</c>. It has no accessible constructor and cannot be named in
+    /// generated code, so TM006 is reported and nothing is emitted. See issue #8172.
+    /// </summary>
+    public bool IsUnboundGenericType { get; init; }
+
     public bool Equals(MockTypeModel? other)
     {
         if (other is null) return false;
@@ -119,6 +151,7 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
             && IsPartialMock == other.IsPartialMock
             && IsDelegateType == other.IsDelegateType
             && IsWrapMock == other.IsWrapMock
+            && IsUnboundGenericType == other.IsUnboundGenericType
             && IsPublic == other.IsPublic
             && UseFallbackNamespace == other.UseFallbackNamespace
             && TypeParameters.Equals(other.TypeParameters)
@@ -131,6 +164,8 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
             && HasStaticAbstractMembers == other.HasStaticAbstractMembers
             && ExistingStaticExtensionOverloads.Equals(other.ExistingStaticExtensionOverloads)
             && IsSecondaryMemberSurface == other.IsSecondaryMemberSurface
+            && MemberSurfaceDeclaredElsewhere == other.MemberSurfaceDeclaredElsewhere
+            && MemberSurfacePolyfillsMissing == other.MemberSurfacePolyfillsMissing
             && EmitsSharedMemberSurface == other.EmitsSharedMemberSurface
             && CollidesWith == other.CollidesWith
             && SecondaryMemberIdMaps.Equals(other.SecondaryMemberIdMaps);
@@ -162,6 +197,8 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
             hash = hash * 31 + AdditionalInterfaceNames.GetHashCode();
             hash = hash * 31 + HasStaticAbstractMembers.GetHashCode();
             hash = hash * 31 + IsSecondaryMemberSurface.GetHashCode();
+            hash = hash * 31 + MemberSurfaceDeclaredElsewhere.GetHashCode();
+            hash = hash * 31 + MemberSurfacePolyfillsMissing.GetHashCode();
             hash = hash * 31 + (CollidesWith?.GetHashCode() ?? 0);
             hash = hash * 31 + SecondaryMemberIdMaps.Length;
             return hash;
