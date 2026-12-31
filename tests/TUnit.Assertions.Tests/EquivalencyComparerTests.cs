@@ -579,6 +579,102 @@ public class EquivalencyComparerTests
         await TUnitAssert.That(exception!.Message).Contains("Breed");
     }
 
+    [Test]
+    public async Task A_Comparer_Is_Not_Consulted_For_The_Same_Instance_On_Both_Sides()
+    {
+        // An equality comparer must treat a value as equal to itself, so a shared instance is
+        // equivalent by identity and its comparer never runs.
+        var money = new Money { Amount = 10m, Currency = "EUR" };
+        var comparer = new RecordingComparer<Money>((_, _) => false);
+
+        await TUnitAssert.That(new Invoice { Reference = "INV-1", Total = money })
+            .IsEquivalentTo(new Invoice { Reference = "INV-1", Total = money })
+            .Using(comparer);
+
+        await TUnitAssert.That(comparer.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Shared_Instance_Is_Never_Read_When_A_Comparer_Is_Registered()
+    {
+        var value = new Unstable();
+        var actual = new { Items = Enumerable.Repeat(value, 100).ToList() };
+        var expected = new { Items = Enumerable.Repeat(value, 100).ToList() };
+
+        await TUnitAssert.That(actual).IsEquivalentTo(expected).Using<string>((a, b) => a == b);
+
+        await TUnitAssert.That(value.GetReads()).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Shared_Instance_Is_Never_Read_When_No_Comparer_Is_Registered()
+    {
+        var value = new Unstable();
+
+        await TUnitAssert.That(value).IsEquivalentTo(value);
+
+        await TUnitAssert.That(value.GetReads()).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Shared_Instance_With_A_Getter_That_Returns_A_New_Object_Completes()
+    {
+        // Walking this instance would never end: every read of Next is a new object to walk.
+        var endless = new Endless();
+
+        await TUnitAssert.That(new { Item = endless })
+            .IsEquivalentTo(new { Item = endless })
+            .Using<string>((a, b) => !string.IsNullOrWhiteSpace(a) && a == b);
+    }
+
+    [Test]
+    public async Task Walking_A_Shared_Member_Does_Not_Hide_A_Later_Mismatch_With_That_Instance()
+    {
+        var shared = new Measurement { Value = 1, Note = "a" };
+        var actual = new Pair { First = shared, Second = shared };
+        var expected = new Pair { First = shared, Second = new Measurement { Value = 1, Note = "b" } };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .Using<int>((a, b) => a == b);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Second.Note");
+    }
+
+    [Test]
+    public async Task Walking_A_Shared_Item_Does_Not_Hide_A_Later_Mismatch_With_That_Instance()
+    {
+        var shared = new Measurement { Value = 1 };
+        var actual = new { Items = new[] { shared, shared } };
+        var expected = new { Items = new[] { shared, new Measurement { Value = 2 } } };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .WithTolerance(TimeSpan.FromSeconds(1));
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Items.[1].Value");
+    }
+
+    [Test]
+    public async Task Ignoring_A_Path_Under_A_Shared_Instance_Still_Compares_Another_Path_To_It()
+    {
+        // Separate string instances, so the predicate has to judge Second.Note rather than the
+        // pair passing by identity.
+        var shared = new Measurement { Value = 1, Note = new string(' ', 1) };
+        var actual = new Pair { First = shared, Second = shared };
+        var expected = new Pair { First = shared, Second = new Measurement { Value = 1, Note = new string(' ', 1) } };
+
+        var action = async () => await TUnitAssert.That(actual)
+            .IsEquivalentTo(expected)
+            .IgnoringMember("First.Note")
+            .Using<string>((a, b) => !string.IsNullOrWhiteSpace(a) && a == b);
+
+        var exception = await TUnitAssert.That(action).Throws<AssertionException>();
+        await TUnitAssert.That(exception!.Message).Contains("Second.Note");
+    }
+
     private static Report BuildReport(DateTime at) => new()
     {
         Name = "quarterly",
@@ -753,6 +849,36 @@ public class EquivalencyComparerTests
     {
         public int Value { get; init; }
         public string Note { get; init; } = string.Empty;
+    }
+
+    private class Pair
+    {
+        public Measurement? First { get; init; }
+        public Measurement? Second { get; init; }
+    }
+
+    private sealed class Unstable
+    {
+        private int _reads;
+        private int _enumerations;
+
+        // A method, so that the walk does not compare it.
+        public int GetReads() => _reads;
+
+        public int Next => ++_reads;
+
+        public IEnumerable<int> Sequence
+        {
+            get
+            {
+                yield return ++_enumerations;
+            }
+        }
+    }
+
+    private sealed class Endless
+    {
+        public Endless Next => new();
     }
 
     private class Shelter

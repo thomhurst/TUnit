@@ -84,7 +84,9 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// underlying type name the same comparer, so <c>Using&lt;DateTime?&gt;</c> and
     /// <c>Using&lt;DateTime&gt;</c> are interchangeable. A leaf whose two sides are not both of
     /// <typeparamref name="T"/> — the expected value at the root, or a member typed differently on
-    /// each side — is compared as it would be with no comparer registered.
+    /// each side — is compared as it would be with no comparer registered. The same instance on
+    /// both sides is equivalent to itself without consulting the comparer, as an equality comparer
+    /// must treat every value as equal to itself.
     /// </remarks>
     public StructuralEquivalencyAssertion<TValue> Using<T>(IEqualityComparer<T> comparer)
     {
@@ -110,7 +112,9 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     /// underlying type name the same comparer, so <c>Using&lt;DateTime?&gt;</c> and
     /// <c>Using&lt;DateTime&gt;</c> are interchangeable. A leaf whose two sides are not both of
     /// <typeparamref name="T"/> — the expected value at the root, or a member typed differently on
-    /// each side — is compared as it would be with no comparer registered.
+    /// each side — is compared as it would be with no comparer registered. The same instance on
+    /// both sides is equivalent to itself without consulting the comparer, as an equality comparer
+    /// must treat every value as equal to itself.
     /// </remarks>
     public StructuralEquivalencyAssertion<TValue> Using<T>(Func<T?, T?, bool> equalityPredicate)
     {
