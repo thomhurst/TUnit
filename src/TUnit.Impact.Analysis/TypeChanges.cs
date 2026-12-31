@@ -430,17 +430,19 @@ internal sealed class TypeChanges
     internal static bool? WritesTypes(MethodDeclarationSyntax before, MethodDeclarationSyntax after)
     {
         var (old, current) = (Written(before), Written(after));
-        if (!old.Shapes.SequenceEqual(current.Shapes, StringComparer.Ordinal) || !old.Groups.SetEquals(current.Groups) || old.Captures || current.Captures ||
+        if (!old.Shapes.SequenceEqual(current.Shapes, StringComparer.Ordinal) || old.Captures || current.Captures ||
+            // Static method groups get a type with a field for each target and delegate type. Neither shows in a name, also not whether
+            // the method is static, so any change around one counts.
+            !old.Groups.SequenceEqual(current.Groups, StringComparer.Ordinal) ||
             // Every operation on a dynamic value gets a type, and only its declaration, which can be anywhere in the file, names dynamic.
             NamesDynamic.GetValue(before.SyntaxTree, FindDynamic).Value || NamesDynamic.GetValue(after.SyntaxTree, FindDynamic).Value)
         {
             return null;
         }
 
-        // The type for method groups has a field for each target and delegate type, which the code around the name decides.
-        return !old.Uses.SequenceEqual(current.Uses, StringComparer.Ordinal) || current.Shapes.Length > 0 || after.Modifiers.Any(SyntaxKind.AsyncKeyword);
+        return current.Shapes.Length > 0 || after.Modifiers.Any(SyntaxKind.AsyncKeyword);
 
-        static (string[] Shapes, HashSet<string> Groups, string[] Uses, bool Captures) Written(MethodDeclarationSyntax method)
+        static (string[] Shapes, string[] Groups, bool Captures) Written(MethodDeclarationSyntax method)
         {
             var nodes = method.DescendantNodes().ToArray();
             var functions = nodes.Where(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax).ToArray();
@@ -490,15 +492,12 @@ internal sealed class TypeChanges
                 PropertyDeclarationSyntax property => [property.Identifier.ValueText],
                 _ => []
             }).ToHashSet(StringComparer.Ordinal) ?? [];
-            var handedOn = nodes.OfType<SimpleNameSyntax>().Where(name => name.Parent is MemberAccessExpressionSyntax access && access.Name == name
+            var groups = nodes.OfType<SimpleNameSyntax>().Where(name => name.Parent is MemberAccessExpressionSyntax access && access.Name == name
                     ? IsHandedOn(access)
                     : IsHandedOn(name) && !fields.Contains(name.Identifier.ValueText) &&
                         !variables[name.Identifier.ValueText].Any(scope => scope.Span.Contains(name.Span)))
-                .Select(name => (Name: name.Identifier.ValueText, Use: Use(name))).ToArray();
-            var uses = handedOn.Select(group => group.Use).Order(StringComparer.Ordinal).ToArray();
-            // In a generic method, a method group that uses a type parameter gets a type of its own.
-            var groups = (method.TypeParameterList == null ? handedOn.Select(group => group.Name) : uses).ToHashSet(StringComparer.Ordinal);
-            return (shapes, groups, uses, captures);
+                .Select(Use).Order(StringComparer.Ordinal).ToArray();
+            return (shapes, groups, captures);
 
             // The code around an expression, up to its statement, which decides the type that it is converted to.
             string Use(SyntaxNode node)

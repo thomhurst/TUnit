@@ -845,6 +845,12 @@ public class ImpactReachabilityTests
     [Arguments("found types handed to a conditional extension method of a library", "using Matching; class Tests { [Test] public void Check() { foreach (var type in typeof(Tests).Assembly.GetTypes()) type?.CreateHandler(); } }")]
     [Arguments("parts of a folder", "class Tests { [Test] public void Check() => Library.Use(new System.ComponentModel.Composition.Hosting.DirectoryCatalog()); }")]
     [Arguments("parts of an assembly file", "class Tests { [Test] public void Check() => Library.Use(new System.ComponentModel.Composition.Hosting.AssemblyCatalog(\"App.dll\")); }")]
+    [Arguments("found types read as objects from an array", "class Tests { [Test] public void Check() => Library.Use(typeof(Tests).Assembly.GetTypes().GetValue(0)!); }")]
+    [Arguments("found types read as objects by a method group", "class Tests { [Test] public void Check() { Func<int, object?> get = typeof(Tests).Assembly.GetTypes().GetValue; Library.Use(get(0)!); } }")]
+    [Arguments("found types enumerated as objects", "class Tests { [Test] public void Check() { var found = typeof(Tests).Assembly.GetTypes().GetEnumerator(); while (found.MoveNext()) Library.Use(found.Current!); } }")]
+    [Arguments("found types behind an object property", "class Tests { [Test] public void Check() => Library.Use(typeof(Tests).Assembly.GetTypes().SyncRoot); }")]
+    [Arguments("found types cast by a query", "class Tests { [Test] public void Check() { foreach (var type in typeof(Tests).Assembly.GetTypes().Cast<object>()) Library.Use(type); } }")]
+    [Arguments("found types copied to objects", "class Tests { [Test] public void Check() { var copy = new object[1]; typeof(Tests).Assembly.GetTypes().CopyTo(copy, 0); Library.Use(copy[0]); } }")]
     [Arguments("found types hidden by an operator of the code", """
         class Mine { public static bool operator +(Mine mine, object value) { Library.Use(value); return true; } }
         class Tests { [Test] public void Check() => _ = typeof(Tests).Assembly.GetTypes().Any(type => new Mine() + type); }
@@ -991,6 +997,7 @@ public class ImpactReachabilityTests
     [Arguments("names", "Library.Use(typeof(Tests).Assembly.GetTypes().Select(type => type.Name).ToList());", "unaffected")]
     [Arguments("modules", "foreach (var module in typeof(Tests).Assembly.GetModules()) module.GetTypes();", "unaffected")]
     [Arguments("shape", "foreach (var type in typeof(Tests).Assembly.GetExportedTypes().Where(type => type.IsClass && typeof(Service).IsAssignableFrom(type))) Library.Use(type.FullName + $\"{type}\" + string.Join(\", \", type.GetInterfaces().Select(face => face.Name)));", "unaffected")]
+    [Arguments("sorted", "var all = typeof(Tests).Assembly.GetTypes().OrderBy(type => type.Name).ToArray(); Array.Reverse(all); Library.Use(all.Length + Array.IndexOf(all, typeof(Tests)) + all[0].Name);", "unaffected")]
     [Arguments("grouped", "foreach (var group in typeof(Tests).Assembly.GetTypes().GroupBy(type => type.Namespace)) Library.Use(group.Key + group.Count());", "unaffected")]
     [Arguments("members", "Library.Use(typeof(Tests).Assembly.GetTypes().SelectMany(type => type.GetMethods()).Count(method => method.IsPublic));", "unaffected")]
     [Arguments("compared", "Library.Use(typeof(Tests).Assembly.GetTypes().Count(type => type != typeof(Tests) && type.BaseType == null && type.Assembly == typeof(Tests).Assembly && type.Module != null));", "unaffected")]
@@ -1048,25 +1055,27 @@ public class ImpactReachabilityTests
 
     // The compiler keeps each static method group in a field of a type that other method groups share.
     [Test]
-    [Arguments("other class", "Action a = One.Run;", "Action a = One.Run; Action b = Two.Run;", "unaffected", "unknown")]
-    [Arguments("other type argument", "Action a = Generic<int>;", "Action a = Generic<int>; Action b = Generic<string>;", "unaffected", "unknown")]
-    [Arguments("other overload", "Action<int> a = Take;", "Action<int> a = Take; Action<string> b = Take;", "unaffected", "unknown")]
-    [Arguments("other delegate type", "Action<int> a = Take;", "Action<string> a = Take;", "unaffected", "unknown")]
-    [Arguments("other delegate type of the variable", "Action<int> a; a = Take;", "Action<string> a; a = Take;", "unaffected", "unknown")]
-    [Arguments("removed", "Action a = One.Run; Action b = Two.Run;", "Action a = One.Run;", "unaffected", "unknown")]
-    [Arguments("unchanged", "Action a = One.Run;", "Action a = One.Run; Other();", "unaffected", "unaffected")]
-    [Arguments("unchanged name of a value", "Library.Use(One.Value);", "Library.Use(One.Value); Other();", "unaffected", "unaffected")]
-    public async Task Listing_Members_Sees_The_Method_Groups_That_The_Compiler_Keeps(string scenario, string before, string body, string types, string members)
+    [Arguments("other class", "Action a = One.Run;", "Action a = One.Run; Action b = Two.Run;", "unknown")]
+    [Arguments("other type argument", "Action a = Generic<int>;", "Action a = Generic<int>; Action b = Generic<string>;", "unknown")]
+    [Arguments("other overload", "Action<int> a = Take;", "Action<int> a = Take; Action<string> b = Take;", "unknown")]
+    [Arguments("other delegate type", "Action<int> a = Take;", "Action<string> a = Take;", "unknown")]
+    [Arguments("other delegate type of the variable", "Action<int> a; a = Take;", "Action<string> a; a = Take;", "unknown")]
+    [Arguments("removed", "Action a = One.Run; Action b = Two.Run;", "Action a = One.Run;", "unknown")]
+    [Arguments("static instead of instance", "Action a = new One().Run;", "Action a = Two.Run;", "unknown")]
+    [Arguments("unchanged", "Action a = One.Run;", "Action a = One.Run; Other();", "unaffected")]
+    [Arguments("unchanged name of a value", "Library.Use(One.Value);", "Library.Use(One.Value); Other();", "unaffected")]
+    public async Task Listing_Members_Sees_The_Method_Groups_That_The_Compiler_Keeps(string scenario, string before, string body, string expected)
     {
         const string code = "class Marker { } class Tests { [Test] public void Check() => Library.Use(typeof(Marker).Assembly.GetTypes().Length); [Test] public void Members() => " +
             "Library.Use(typeof(Marker).Assembly.GetTypes().Sum(type => type.GetFields().Length)); }";
         var source = Edit(code, body: body, before: before);
-        await Assert.That(Outcome(source)).StartsWith(types).Because(scenario);
-        await Assert.That(Outcome(source, method: "Members")).StartsWith(members).Because(scenario);
+        // An instance method needs no such type, and the name does not tell which kind it is.
+        await Assert.That(Outcome(source)).StartsWith(expected).Because(scenario);
+        await Assert.That(Outcome(source, method: "Members")).StartsWith(expected).Because(scenario);
 
         // The type for a method group that uses a type parameter belongs to the method.
         source = Edit(code, body: body, before: before, app: App.Replace("Changed()", "Changed<T>()"));
-        await Assert.That(Outcome(source)).StartsWith(members).Because(scenario + " in a generic method");
+        await Assert.That(Outcome(source)).StartsWith(expected).Because(scenario + " in a generic method");
     }
 
     [Test]

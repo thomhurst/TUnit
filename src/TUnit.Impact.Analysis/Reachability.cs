@@ -3098,11 +3098,6 @@ internal sealed class Reachability
                 return;
             }
 
-            if (OnlyReads(symbol, owner))
-            {
-                return;
-            }
-
             var receiver = (expression as InvocationExpressionSyntax)?.Expression switch
             {
                 MemberAccessExpressionSyntax access => access.Expression,
@@ -3117,12 +3112,33 @@ internal sealed class Reachability
                 PostfixUnaryExpressionSyntax postfix => [postfix.Operand],
                 _ => ArgumentsOf(expression)
             };
+            if (OnlyReads(symbol, owner))
+            {
+                // What takes a value out of a collection as an object, such as Array.GetValue, hides what later code does with it.
+                member.UsesFound |= !IsReflection(owner) && owner.TypeKind != TypeKind.Delegate &&
+                    arguments.Append(receiver ?? (whole as MemberAccessExpressionSyntax)?.Expression).Any(Carries) &&
+                    (HidesType(symbol switch { IMethodSymbol method => method.ReturnType, IPropertySymbol property => property.Type, _ => null }) ||
+                        arguments.Any(argument => model.GetTypeInfo(argument, token).Type is IArrayTypeSymbol array && HidesType(array)));
+                return;
+            }
+
             // typeof names its type, and that follows every member already.
-            member.UsesFound |= IsReflection(owner) && !IsNamed(owner, "System.Attribute") || arguments.Append(receiver).Any(value =>
-                    value is not (null or TypeOfExpressionSyntax) && CarriesFound(model.GetTypeInfo(value, token).Type ?? model.GetTypeInfo(value, token).ConvertedType)) ||
+            member.UsesFound |= IsReflection(owner) && !IsNamed(owner, "System.Attribute") || arguments.Append(receiver).Any(Carries) ||
                 expression is SimpleNameSyntax && (symbol is IMethodSymbol { Parameters: var parameters }
                     ? parameters.Any(parameter => CarriesFound(parameter.Type))
                     : CarriesFound(symbol switch { IPropertySymbol property => property.Type, IFieldSymbol field => field.Type, _ => null }));
+
+            bool Carries(ExpressionSyntax? value) => value is not (null or TypeOfExpressionSyntax) &&
+                CarriesFound(model.GetTypeInfo(value, token).Type ?? model.GetTypeInfo(value, token).ConvertedType);
+
+            static bool HidesType(ITypeSymbol? type) => type switch
+            {
+                IArrayTypeSymbol array => HidesType(array.ElementType),
+                INamedTypeSymbol named => named.SpecialType == SpecialType.System_Object || named.ContainingNamespace?.ToDisplayString() == "System.Collections" ||
+                    named.TypeArguments.Any(HidesType),
+                IDynamicTypeSymbol => true,
+                _ => false
+            };
 
             static IEnumerable<ExpressionSyntax> ArgumentsOf(ExpressionSyntax call) => (call switch
             {
