@@ -220,6 +220,55 @@ public class ObjectInitializerTests
         }
     }
 
+    // A Playwright fixture runs its initializer itself, per attempt. As the test class, it is still owned by the test.
+    [Test]
+    public async Task Dispatched_Playwright_Fixture_Observes_Cancellation_Of_Its_Test()
+    {
+        using var run = new CancellationTokenSource();
+        var fixture = new CancellableContextFixture { BrowserFixture = null! };
+        var executor = Substitute.For<ITestExecutor, ITestInstanceExecutor>();
+        var context = CreateFixtureContext(fixture, executor);
+        context.InitializeTestCancellation(run.Token);
+        ((ITestInstanceExecutor)executor).InitializeTestInstance(context, Arg.Any<Func<ValueTask>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                using var scope = context.MakeCurrent();
+                return call.Arg<Func<ValueTask>>()();
+            });
+        var lifecycle = (ObjectLifecycleService)TestContext.Current!.ServiceProvider.GetService(typeof(ObjectLifecycleService))!;
+        var initialization = lifecycle.InitializeTestObjectsAsync(context, run.Token);
+        try
+        {
+            var token = await fixture.Token.Task.WaitAsync(HangTimeout);
+            context.Cancel();
+            await Assert.That(token.IsCancellationRequested).IsTrue();
+        }
+        finally
+        {
+            fixture.Release.TrySetResult();
+            await CaptureAsync(initialization);
+            context.RemoveFromRegistry();
+            context.Dispose();
+        }
+    }
+
+    private sealed class CancellableContextFixture : TUnit.Playwright.ContextFixture, ICancellableAsyncInitializer
+    {
+        public TaskCompletionSource<CancellationToken> Token { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override Task InitializeAsync() => throw new InvalidOperationException("The overload with a token should run.");
+
+        public Task InitializeAsync(CancellationToken cancellationToken)
+        {
+            Token.SetResult(cancellationToken);
+            return Release.Task;
+        }
+
+        public override ValueTask DisposeAsync() => default;
+    }
+
     private static TestContext CreateFixtureContext(object fixture, ITestExecutor executor, IServiceProvider? services = null)
     {
         var context = TestRunnerTests.CreateTest(fixture.GetType().Name, services: services).Context;

@@ -108,8 +108,8 @@ public class ContextFixture : IAsyncInitializer, IAsyncDisposable, ITestAttemptI
 
     Task? ITestAttemptInitializer.CurrentInitialization => _lifecycle.Initialization;
 
-    async ValueTask ITestAttemptInitializer.InitializeForTestAttemptAsync(TestContext context, AbstractExecutableTest? test, CancellationToken cancellationToken) =>
-        await _lifecycle.InitializeAsync(this, context, test).ConfigureAwait(false);
+    async ValueTask ITestAttemptInitializer.InitializeForTestAttemptAsync(TestContext context, AbstractExecutableTest? test, CancellationToken ownerToken) =>
+        await _lifecycle.InitializeAsync(this, context, test, ownerToken: ownerToken).ConfigureAwait(false);
 
     int IEventReceiver.Order => 0;
 

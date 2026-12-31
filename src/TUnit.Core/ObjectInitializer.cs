@@ -64,7 +64,8 @@ internal static class ObjectInitializer
     {
         if (obj is ITestAttemptInitializer attemptInitializer && TestContext.Current is { } context)
         {
-            var initialization = attemptInitializer.InitializeForTestAttemptAsync(context, test, cancellationToken);
+            // The token only stops this caller waiting, so it is not the owner's.
+            var initialization = attemptInitializer.InitializeForTestAttemptAsync(context, test, CancellationToken.None);
             return cancellationToken.CanBeCanceled && !initialization.IsCompletedSuccessfully
                 ? new ValueTask(initialization.AsTask().WaitAsync(cancellationToken))
                 : initialization;

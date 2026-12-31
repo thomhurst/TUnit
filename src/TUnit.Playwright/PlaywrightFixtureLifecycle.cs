@@ -34,7 +34,11 @@ internal sealed class PlaywrightFixtureLifecycle
     /// Whether a dependency was disposed after the last attempt, so the cached initialization
     /// refers to closed resources. Applies only once that initialization has completed.
     /// </param>
-    internal Task InitializeAsync(IAsyncInitializer fixture, TestContext context, AbstractExecutableTest? test = null, bool dependencyReset = false)
+    /// <param name="ownerToken">
+    /// The token of the test that owns the fixture, which stops an <see cref="ICancellableAsyncInitializer"/> along
+    /// with the run. None for a caller that only waits.
+    /// </param>
+    internal Task InitializeAsync(IAsyncInitializer fixture, TestContext context, AbstractExecutableTest? test = null, bool dependencyReset = false, CancellationToken ownerToken = default)
     {
         lock (_lock)
         {
@@ -84,14 +88,14 @@ internal sealed class PlaywrightFixtureLifecycle
             test?.HasRunInitializers = true;
 
             // Cache failures within an attempt, just like ordinary fixture initialization.
-            _initialization = InvokeAsync(fixture, context.ClassContext.AssemblyContext.TestSessionContext);
+            _initialization = InvokeAsync(fixture, context.ClassContext.AssemblyContext.TestSessionContext, ownerToken);
             return _initialization;
         }
     }
 
-    private static async Task InvokeAsync(IAsyncInitializer fixture, TestSessionContext session)
+    private static async Task InvokeAsync(IAsyncInitializer fixture, TestSessionContext session, CancellationToken ownerToken)
     {
-        if (await ObjectInitializer.InvokeAndRecordAsync(fixture, session).ConfigureAwait(false) is { } exception)
+        if (await ObjectInitializer.InvokeAndRecordAsync(fixture, session, ownerToken).ConfigureAwait(false) is { } exception)
         {
             ExceptionDispatchInfo.Capture(exception).Throw();
         }
