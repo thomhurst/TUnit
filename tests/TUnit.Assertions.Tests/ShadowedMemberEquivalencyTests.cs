@@ -335,4 +335,48 @@ public class ShadowedMemberEquivalencyTests
 
         await Assert.That(actual).IsNotEquivalentTo(expected);
     }
+
+    /// <summary>
+    /// Resolving members by name across different runtime types must not match a collection
+    /// against an object that merely shares its property names: the list's contents are never
+    /// compared, so the two are not equivalent.
+    /// </summary>
+    [Test]
+    public async Task CollectionAgainstAnObjectWithTheSameMemberNames_IsNotEquivalent()
+    {
+        var actual = new object[] { new { Count = 2, Capacity = 2 } };
+        var expected = new object[] { new List<int>(2) { 10, 20 } };
+
+        await Assert.That(actual).IsNotEquivalentTo(expected);
+        await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+    }
+
+    /// <summary>
+    /// A string is compared by value, so an object that only shares its Length is not equivalent
+    /// to it.
+    /// </summary>
+    [Test]
+    public async Task StringAgainstAnObjectWithTheSameLength_IsNotEquivalent()
+    {
+        var actual = new object[] { "abc" };
+        var expected = new object[] { new { Length = 3 } };
+
+        await Assert.That(actual).IsNotEquivalentTo(expected);
+        await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+    }
+
+    /// <summary>
+    /// A base-typed expected element still matches a derived actual element with extra members:
+    /// only the expected side's members are compared.
+    /// </summary>
+    [Test]
+    public async Task BaseExpected_AgainstDerivedActualWithExtraMembers_InACollection_IsEquivalent()
+    {
+        var actual = new List<PlainBase> { new PlainDerived { Name = "a", Extra = 1 } };
+        var expected = new List<PlainBase> { new() { Name = "a" } };
+
+        await Assert.That(actual).IsEquivalentTo(expected);
+    }
 }

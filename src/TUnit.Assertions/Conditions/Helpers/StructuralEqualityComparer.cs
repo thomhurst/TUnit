@@ -124,6 +124,19 @@ public sealed class StructuralEqualityComparer<T> : IEqualityComparer<T>
         // public members still matches, as it always has.
         var differingTypes = xType != yType;
 
+        // That by-name lookup must not turn into a match between unrelated shapes, such as a list
+        // and an object that happens to have Count and Capacity, or an object with a Length and a
+        // string. When y is a value-compared type, or only one side is a collection, and y could
+        // not have been read through x's own members, the two are not equivalent. The last
+        // condition keeps every pair that x's members can read from y (a derived y with extra
+        // members, say) on its previous path.
+        if (differingTypes
+            && (TypeHelper.IsPrimitiveOrWellKnownType(yType) || IsCollection(x) != IsCollection(y))
+            && !AllDeclaredOn(members, yType))
+        {
+            return false;
+        }
+
         foreach (var member in members)
         {
             var yMember = member;
@@ -142,6 +155,21 @@ public sealed class StructuralEqualityComparer<T> : IEqualityComparer<T>
             var yValue = ReflectionHelper.GetMemberValue(y, yMember);
 
             if (!CompareStructurally(xValue, yValue, visited))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsCollection(object value) => value is IEnumerable and not string;
+
+    private static bool AllDeclaredOn(MemberInfo[] members, Type type)
+    {
+        foreach (var member in members)
+        {
+            if (member.DeclaringType is not { } declaringType || !declaringType.IsAssignableFrom(type))
             {
                 return false;
             }
