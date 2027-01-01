@@ -894,6 +894,86 @@ public class DataSourceAttributeOwnershipReplayTests
         await Assert.That(SharedStruct.Facade.IsUsable()).IsTrue();
     }
 
+    public sealed class ClassFacade(DisposableClient client)
+    {
+        private readonly DisposableClient _client = client;
+
+        public bool HasClient(DisposableClient other) => ReferenceEquals(_client, other);
+    }
+
+    public sealed class ClassFacadeSourceAttribute : Attribute, IDataSourceAttribute
+    {
+        public bool SkipIfEmpty { get; set; }
+        public bool DeferEnumeration { get; set; }
+
+        [ClassDataSource<DisposableClient>]
+        public DisposableClient? Client { get; set; }
+
+        public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata dataGeneratorMetadata)
+        {
+            if (GatedSourceAttribute.Gate.Value is { } gate)
+            {
+                await gate.Task;
+            }
+
+            yield return () => Task.FromResult<object?[]?>([new ClassFacade(Client!)]);
+        }
+    }
+
+    // Session startup skips non-public static properties, so only the arguments inject these.
+    public sealed class StaticStructFixture
+    {
+        [StructSource]
+        internal static StructFacade Facade { get; set; }
+    }
+
+    public sealed class StaticClassFixture
+    {
+        [ClassFacadeSource]
+        internal static ClassFacade? Facade { get; set; }
+    }
+
+    // Every test must hold the source behind the surviving value, so the finishing order cannot matter.
+    [Test]
+    public async Task StaticStructProperty_IsInjectedOnceAcrossInstances()
+    {
+        var lifecycle = CreateLifecycle();
+        var first = new TestContextEvents();
+        var second = new TestContextEvents();
+
+        await lifecycle.RegisterArgumentsAsync([new StaticStructFixture()], new(), null, first);
+        await lifecycle.RegisterArgumentsAsync([new StaticStructFixture()], new(), null, second);
+
+        var source = (StructSourceAttribute)first.InjectedDataSources!.Single();
+        await Assert.That(StaticStructFixture.Facade.HasClient(source.Client!)).IsTrue();
+        await Assert.That(second.InjectedDataSources!.Single()).IsSameReferenceAs(source);
+    }
+
+    [Test]
+    public async Task StaticClassProperty_IsInjectedOnceAcrossParallelInstances()
+    {
+        var lifecycle = CreateLifecycle();
+        var events = new[] { new TestContextEvents(), new TestContextEvents(), new TestContextEvents() };
+        var gate = GatedSourceAttribute.Gate.Value = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var registrations = new[]
+        {
+            lifecycle.RegisterArgumentsAsync([new StaticClassFixture()], new(), null, events[0]),
+            lifecycle.RegisterArgumentsAsync([new StaticClassFixture()], new(), null, events[1])
+        };
+        gate.SetResult(true);
+        await Task.WhenAll(registrations);
+        // The property is already filled for this one.
+        await lifecycle.RegisterArgumentsAsync([new StaticClassFixture()], new(), null, events[2]);
+
+        foreach (var caller in events)
+        {
+            await Assert.That(caller.InjectedDataSources).IsNotNull();
+            var source = (ClassFacadeSourceAttribute)caller.InjectedDataSources!.Single();
+            await Assert.That(StaticClassFixture.Facade!.HasClient(source.Client!)).IsTrue();
+        }
+    }
+
     public sealed class FailingFixture(Exception error) : TUnit.Core.Interfaces.IAsyncDiscoveryInitializer
     {
         public int InitializeCount;

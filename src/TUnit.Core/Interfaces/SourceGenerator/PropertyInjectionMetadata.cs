@@ -120,6 +120,29 @@ public sealed class PropertyInjectionMetadata
         return ReferenceEquals(winner, s_notReadableSentinel) ? null : winner;
     }
 
+    private volatile object? _isStatic;
+
+    /// <summary>
+    /// Whether every instance shares the property's value.
+    /// </summary>
+    internal bool IsStatic => (bool)(_isStatic ??= FindIsStatic());
+
+    [UnconditionalSuppressMessage("Trimming", "IL2075",
+        Justification = "ContainingType is annotated to preserve properties; a base declaration is preserved with its annotated type.")]
+    private bool FindIsStatic()
+    {
+        for (var type = ContainingType; type != null; type = type.BaseType)
+        {
+            if (type.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+                BindingFlags.Static | BindingFlags.DeclaredOnly, null, null, Type.EmptyTypes, null) is { } property)
+            {
+                return (property.GetMethod ?? property.SetMethod)!.IsStatic;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Returns the declaration to read <paramref name="property"/> through, or null when it is not readable.
     /// A setter-only override inherits the getter from its virtual slot. A new write-only property has its
