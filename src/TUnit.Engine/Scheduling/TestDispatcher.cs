@@ -194,6 +194,14 @@ internal sealed class TestDispatcher
             await pump.ConfigureAwait(false);
             _runEnded.Cancel();
             UpdateGlobalBacklog(0);
+
+            // Tests a cancelled run leaves parked stop waiting: for the report, adaptive
+            // parallelism and their limiters' backlog.
+            WakeAll();
+            foreach (var node in _ready)
+            {
+                EndWaits(node);
+            }
         }
     }
 
@@ -479,6 +487,13 @@ internal sealed class TestDispatcher
 
     private Outcome Blocked(SchedulerNode node, SchedulerResource resource)
     {
+        // A test that wakes and waits for something else no longer waits for what it waited
+        // for before.
+        if (!ReferenceEquals(node.ParkedOn, resource))
+        {
+            EndWaits(node);
+        }
+
         if (!resource.ParksWaiters)
         {
             return Outcome.NoSlot;
@@ -486,13 +501,30 @@ internal sealed class TestDispatcher
 
         node.State = NodeState.Parked;
         _parked++;
-        if (node.ReportedWait is null && _global.Report is { } report && resource.ReportName is { } name)
+        if (node.ParkedOn is null)
         {
-            node.ReportedWait = report.Wait(name, node.Test.TestId);
+            node.ParkedOn = resource;
+            if (_global.Report is { } report && resource.ReportName is { } name)
+            {
+                node.ReportedWait = report.Wait(name, node.Test.TestId);
+            }
         }
 
         resource.AddWaiter(node);
         return Outcome.Parked;
+    }
+
+    private void EndWaits(SchedulerNode node)
+    {
+        if (node.WaitingForKey is { } key)
+        {
+            _global.Activity.EndKeyWait(node.KeyWaitStartedAt, key);
+            node.WaitingForKey = null;
+        }
+
+        node.ReportedWait?.Dispose();
+        node.ReportedWait = null;
+        node.ParkedOn = null;
     }
 
     private void Wake(SchedulerResource resource) => _parked -= resource.WakeInto(_ready);
@@ -517,15 +549,7 @@ internal sealed class TestDispatcher
             Wake(_mode);
         }
 
-        if (node.WaitingForKey is { } key)
-        {
-            _global.Activity.EndKeyWait(node.KeyWaitStartedAt, key);
-            node.WaitingForKey = null;
-        }
-
-        node.ReportedWait?.Dispose();
-        node.ReportedWait = null;
-
+        EndWaits(node);
         node.Test.ExecutionTask = Task.Run(() => RunNodeAsync(node));
     }
 

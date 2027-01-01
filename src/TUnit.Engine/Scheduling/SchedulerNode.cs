@@ -228,7 +228,10 @@ internal sealed class SchedulerNode
 
     public bool LimiterContention { get; set; }
 
-    // Observation only (adaptive parallelism and --parallel-constraint-report).
+    // Observation only (adaptive parallelism and --parallel-constraint-report): what the test
+    // is parked on, and the waits reported for it.
+    public SchedulerResource? ParkedOn { get; set; }
+
     public string? WaitingForKey { get; set; }
 
     public long KeyWaitStartedAt { get; set; }

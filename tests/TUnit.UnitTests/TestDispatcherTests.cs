@@ -1139,6 +1139,96 @@ public class TestDispatcherTests
         }
     }
 
+    // ---------------------------------------------------------------- what tests wait for
+
+    // Adaptive parallelism and the constraint report charge a wait to what the test waits for:
+    // a test that wakes from a key and then waits for a limiter no longer waits for the key.
+    [Test]
+    public async Task TestThatWakesFromAKeyAndWaitsForALimiter_NoLongerWaitsForTheKey()
+    {
+        var harness = new DispatcherHarness();
+        harness.Budget.Activity.IsObserved = true;
+        var limiter = harness.Locks.GetLock(new LimitOfOne());
+        var releaseKey = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePlace = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holdsKey = CreateTest("holds-key", constraints: KeyedInOrder(1, "K"));
+        var waiting = CreateTest("waiting", constraints: KeyedInOrder(2, "K"));
+        waiting.Context.ParallelLimiter = new LimitOfOne();
+        var holdsPlace = CreateTest("holds-place");
+        holdsPlace.Context.ParallelLimiter = new LimitOfOne();
+        harness.Coordinator.SetExecutionTask(holdsKey, releaseKey.Task);
+        harness.Coordinator.SetExecutionTask(holdsPlace, releasePlace.Task);
+
+        var run = harness.RunAsync([holdsKey, waiting, holdsPlace]);
+        try
+        {
+            await Task.WhenAll(harness.Coordinator.Started(holdsKey), harness.Coordinator.Started(holdsPlace)).WaitAsync(HangTimeout);
+            await Assert.That(harness.Budget.Activity.WaitingForKeys).IsEqualTo(1);
+
+            releaseKey.SetResult();
+            await WaitUntilAsync(() => limiter.Backlog == 1);
+            await Assert.That(harness.Budget.Activity.WaitingForKeys).IsEqualTo(0);
+        }
+        finally
+        {
+            releaseKey.TrySetResult();
+            releasePlace.TrySetResult();
+        }
+
+        await run;
+        await Assert.That(waiting.State).IsEqualTo(TestState.Passed);
+    }
+
+    // Tests that a cancelled run leaves parked never start: their waits end with the run.
+    [Test]
+    public async Task CancelledRun_EndsTheWaitsOfTheTestsItLeftParked()
+    {
+        var harness = new DispatcherHarness();
+        harness.Budget.Activity.IsObserved = true;
+        var limiter = harness.Locks.GetLock(new LimitOfOne());
+        using var cancellation = new CancellationTokenSource();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holdsKey = CreateTest("holds-key", constraints: KeyedInOrder(1, "K"));
+        var waitsForKey = CreateTest("waits-for-key", constraints: KeyedInOrder(2, "K"));
+        var limited = Enumerable.Range(0, 2).Select(i =>
+        {
+            var test = CreateTest($"limited-{i}");
+            test.Context.ParallelLimiter = new LimitOfOne();
+            harness.Coordinator.SetExecutionTask(test, release.Task);
+            return test;
+        }).ToArray();
+        harness.Coordinator.SetExecutionTask(holdsKey, release.Task);
+
+        var run = harness.RunAsync([holdsKey, waitsForKey, .. limited], cancellation.Token);
+        try
+        {
+            await Task.WhenAll(
+                harness.Coordinator.Started(holdsKey),
+                Task.WhenAny(harness.Coordinator.Started(limited[0]), harness.Coordinator.Started(limited[1]))).WaitAsync(HangTimeout);
+            await Assert.That(harness.Budget.Activity.WaitingForKeys).IsEqualTo(1);
+            await Assert.That(limiter.Backlog).IsEqualTo(1);
+            await cancellation.CancelAsync();
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await run;
+        await Assert.That(harness.Coordinator.GetCallCount(waitsForKey)).IsEqualTo(0);
+        await Assert.That(harness.Budget.Activity.WaitingForKeys).IsEqualTo(0);
+        await Assert.That(limiter.Backlog).IsEqualTo(0);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var hang = new CancellationTokenSource(HangTimeout);
+        while (!condition())
+        {
+            await Task.Delay(1, hang.Token);
+        }
+    }
+
     // ---------------------------------------------------------------- cancellation
 
     [Test]
