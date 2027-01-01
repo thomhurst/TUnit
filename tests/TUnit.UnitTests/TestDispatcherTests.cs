@@ -447,6 +447,27 @@ public class TestDispatcherTests
         }
     }
 
+    // A [ParallelLimiter] whose limit is not positive, or throws, fails its own tests (the
+    // coordinator reports the failure it finds); planning and the other tests go on.
+    [Test]
+    public async Task InvalidParallelLimiter_FailsOnlyItsOwnTests()
+    {
+        var harness = new DispatcherHarness();
+        var notPositive = CreateTest("not-positive");
+        notPositive.Context.ParallelLimiter = new LimitOfZero();
+        var throwing = CreateTest("throwing");
+        throwing.Context.ParallelLimiter = new ThrowingLimit();
+        var other = CreateTest("other");
+
+        await harness.RunAsync([notPositive, throwing, other]);
+
+        await Assert.That(other.State).IsEqualTo(TestState.Passed);
+        await Assert.That(notPositive.Context.Execution.Result!.State).IsEqualTo(TestState.Failed);
+        await Assert.That(notPositive.Context.Execution.Result!.Exception!.Message).IsEqualTo("Parallel Limit must be positive");
+        await Assert.That(throwing.Context.Execution.Result!.State).IsEqualTo(TestState.Failed);
+        await Assert.That(throwing.Context.Execution.Result!.Exception).IsTypeOf<InvalidOperationException>();
+    }
+
     [Test]
     public async Task RaisingTheBudget_StartsWaitingTests()
     {
@@ -1154,5 +1175,15 @@ public class TestDispatcherTests
     private sealed class OtherLimitOfTwo : IParallelLimit
     {
         public int Limit => 2;
+    }
+
+    private sealed class LimitOfZero : IParallelLimit
+    {
+        public int Limit => 0;
+    }
+
+    private sealed class ThrowingLimit : IParallelLimit
+    {
+        public int Limit => throw new InvalidOperationException("no limit");
     }
 }

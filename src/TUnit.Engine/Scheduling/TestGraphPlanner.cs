@@ -238,10 +238,26 @@ internal sealed class TestGraphPlanner(
         return value;
     }
 
-    private static string LimiterInfo(AbstractExecutableTest test) =>
-        test.Context.ParallelLimiter is { } limiter
-            ? $" [ParallelLimiter: {limiter.GetType().Name} (limit: {limiter.Limit})]"
-            : "";
+    private static string LimiterInfo(AbstractExecutableTest test)
+    {
+        if (test.Context.ParallelLimiter is not { } limiter)
+        {
+            return "";
+        }
+
+        string limit;
+        try
+        {
+            limit = limiter.Limit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex)
+        {
+            // Fails the test when its node is made (see CreateNode), not the trace.
+            limit = ex.GetType().Name;
+        }
+
+        return $" [ParallelLimiter: {limiter.GetType().Name} (limit: {limit})]";
+    }
 
     /// <summary>A test with what its constraints ask for, read once for sorting.</summary>
     private readonly struct Candidate
@@ -338,7 +354,17 @@ internal sealed class TestGraphPlanner(
 
         if (test.Context.ParallelLimiter is { } parallelLimiter)
         {
-            node.Limiter = _parallelLimitLockProvider.GetLock(parallelLimiter);
+            try
+            {
+                node.Limiter = _parallelLimitLockProvider.GetLock(parallelLimiter);
+            }
+            catch (Exception ex)
+            {
+                // An invalid [ParallelLimiter] (a limit that is not positive, or that throws)
+                // fails only its own tests: the coordinator reports a test that failed before
+                // it ran, as it does for a failed registration.
+                test.SetResult(TestState.Failed, ex);
+            }
         }
 
         return node;
