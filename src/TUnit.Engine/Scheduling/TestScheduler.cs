@@ -464,7 +464,16 @@ internal sealed class TestScheduler : ITestScheduler
             }
         }
 
-        return await _planner.PlanAsync(tests, isDynamic: true).ConfigureAwait(false);
+        // Planning appends dependencies the run did not select; a cancelled run reports and
+        // releases them too.
+        var selected = tests.Count;
+        var nodes = await _planner.PlanAsync(tests, isDynamic: true).ConfigureAwait(false);
+        if (tests.Count > selected)
+        {
+            TrackDynamicTests(tests.GetRange(selected, tests.Count - selected));
+        }
+
+        return nodes;
     }
 
     // Only the dispatcher loop writes this, and the cancelled-run report reads it after the
