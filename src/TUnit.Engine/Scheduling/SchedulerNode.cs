@@ -100,19 +100,62 @@ internal sealed class SchedulerNode
     public bool StartsBefore(SchedulerNode other) => ReadyOrder.Compare(this, other) < 0;
 
     /// <summary>
-    /// Whether <paramref name="adder"/> added this test, directly or through tests it added.
+    /// Whether this dynamic test may use what <paramref name="holder"/> holds: the running test
+    /// that added it, directly or through tests it added. That test can be waiting for it, and
+    /// keeping it out would then block both for good (#8223).
     /// </summary>
-    public bool WasAddedBy(SchedulerNode adder)
+    public bool MayBorrowFrom(SchedulerNode holder)
     {
+        if (holder.State != NodeState.Running)
+        {
+            return false;
+        }
+
         for (var test = Test.AddedBy; test is not null; test = test.AddedBy)
         {
-            if (ReferenceEquals(test, adder.Test))
+            if (ReferenceEquals(test, holder.Test))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Whether this dynamic test may use a mode that <paramref name="holders"/> hold: they all
+    /// wait for tests they added, one of them for this one. Holders that wait for each other's
+    /// dynamic tests would otherwise block for good.
+    /// </summary>
+    public bool MayBorrowFrom(HashSet<SchedulerNode> holders)
+    {
+        if (Test.AddedBy is null || !AllWaitForAddedTests(holders))
+        {
+            return false;
+        }
+
+        foreach (var holder in holders)
+        {
+            if (MayBorrowFrom(holder))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool AllWaitForAddedTests(HashSet<SchedulerNode> holders)
+    {
+        foreach (var holder in holders)
+        {
+            if (holder.PendingAddedTests == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

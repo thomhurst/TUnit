@@ -487,6 +487,45 @@ public class TestDispatcherTests
         }
     }
 
+    // What a waiting adder lends, it lends down the chain: a global [NotInParallel] test awaits
+    // a dynamic test, which awaits one it added in turn. The innermost must run beside both.
+    [Test]
+    public async Task DynamicTestOfADynamicTest_RunsBesideEveryAdderWaitingForIt()
+    {
+        var harness = new DispatcherHarness();
+        var adder = CreateTest("adder", constraints: new NotInParallelConstraint([]));
+        AbstractExecutableTest? child = null;
+        AbstractExecutableTest? grandchild = null;
+        var childRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, adder))
+            {
+                child = CreateTest("child", addedBy: adder, constraints: new NotInParallelConstraint([]));
+                harness.Queue.Enqueue(child);
+                harness.Coordinator.SetExecutionTask(adder, childRan.Task);
+            }
+            else if (ReferenceEquals(test, child))
+            {
+                grandchild = CreateTest("grandchild", addedBy: child, constraints: new NotInParallelConstraint([]));
+                harness.Queue.Enqueue(grandchild);
+                harness.Coordinator.SetExecutionTask(child, AwaitGrandchildAsync(grandchild));
+            }
+        };
+
+        async Task AwaitGrandchildAsync(AbstractExecutableTest added)
+        {
+            await harness.Coordinator.Started(added);
+            childRan.SetResult();
+        }
+
+        await harness.RunAsync([adder]);
+
+        await Assert.That(grandchild!.State).IsEqualTo(TestState.Passed);
+        await Assert.That(child!.State).IsEqualTo(TestState.Passed);
+        await Assert.That(adder.State).IsEqualTo(TestState.Passed);
+    }
+
     // Two running tests of one group each add a test of another group and wait for it. Groups
     // never overlap, but a group held only by tests waiting for tests they added must let those
     // run, or the adders wait for each other forever.

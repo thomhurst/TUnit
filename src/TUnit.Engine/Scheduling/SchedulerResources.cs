@@ -280,7 +280,7 @@ internal sealed class ScopeResource(object scope, IScopeOpenings openings, Actio
             return opening.IsCompleted;
         }
 
-        return _opener is null || ReferenceEquals(_opener, node) || node.WasAddedBy(_opener);
+        return _opener is null || ReferenceEquals(_opener, node) || node.MayBorrowFrom(_opener);
     }
 
     /// <summary>The first test to start opens the scope: tests that share it wait for that.</summary>
@@ -339,16 +339,12 @@ internal sealed class ScopeResource(object scope, IScopeOpenings openings, Actio
 /// of an earlier phase of its batch is ready or parked. Tests still waiting for their
 /// dependencies do not count, so a dependency across phases cannot deadlock.
 /// </summary>
-/// <remarks>
-/// The running test that added a dynamic test does not count against it: that test can be
-/// waiting for it, and keeping it out would then block both for good (#8223).
-/// </remarks>
 internal sealed class ModeResource(ParallelismActivity activity) : SchedulerResource
 {
     private const int PhaseCount = 3;
 
-    // The running tests of each mode (see SchedulerNode.ModeKey): one of them and how many.
-    private readonly Dictionary<string, Holding> _holders = new(StringComparer.Ordinal);
+    // The running tests of each mode (see SchedulerNode.ModeKey).
+    private readonly Dictionary<string, HashSet<SchedulerNode>> _holders = new(StringComparer.Ordinal);
 
     // Per planning batch: ready or parked nodes in each phase. A later batch does not wait for
     // an earlier one's phases, which can depend on the test that added it (#8095).
@@ -356,24 +352,26 @@ internal sealed class ModeResource(ParallelismActivity activity) : SchedulerReso
 
     public override bool IsFreeFor(SchedulerNode node)
     {
-        var modeKey = node.ModeKey;
-        var adderModeKey = node.Adder is { State: NodeState.Running } adder ? adder.ModeKey : null;
         var joinsHeldMode = false;
         foreach (var pair in _holders)
         {
-            // The adder's mode, held only by tests waiting for tests they added: the dynamic test
-            // runs beside them, or they could wait for each other's dynamic tests forever.
-            if (pair.Value.Adders == pair.Value.Count && string.Equals(pair.Key, adderModeKey, StringComparison.Ordinal))
+            if (node.MayBorrowFrom(pair.Value))
             {
                 continue;
             }
 
-            if (!node.CanRunBeside(pair.Value.Holder))
+            foreach (var holder in pair.Value)
             {
-                return false;
+                // They all share its mode, group and batch.
+                if (!node.CanRunBeside(holder))
+                {
+                    return false;
+                }
+
+                break;
             }
 
-            joinsHeldMode |= string.Equals(pair.Key, modeKey, StringComparison.Ordinal);
+            joinsHeldMode |= string.Equals(pair.Key, node.ModeKey, StringComparison.Ordinal);
         }
 
         return joinsHeldMode || !EarlierPhaseActive(node);
@@ -381,20 +379,12 @@ internal sealed class ModeResource(ParallelismActivity activity) : SchedulerReso
 
     public override bool TryTake(SchedulerNode node)
     {
-        if (_holders.TryGetValue(node.ModeKey, out var holding))
+        if (!_holders.TryGetValue(node.ModeKey, out var holders))
         {
-            holding.Count++;
-        }
-        else
-        {
-            _holders[node.ModeKey] = holding = new Holding(node);
+            _holders.Add(node.ModeKey, holders = []);
         }
 
-        if (node.PendingAddedTests > 0)
-        {
-            holding.Adders++;
-        }
-
+        holders.Add(node);
         if (node.Mode == SchedulingMode.Exclusive)
         {
             activity.EnterSequentialPhase();
@@ -405,14 +395,9 @@ internal sealed class ModeResource(ParallelismActivity activity) : SchedulerReso
 
     public override bool Release(SchedulerNode node)
     {
-        var holding = _holders[node.ModeKey];
-        var holders = --holding.Count;
-        if (node.PendingAddedTests > 0)
-        {
-            holding.Adders--;
-        }
-
-        if (holders == 0)
+        var holders = _holders[node.ModeKey];
+        holders.Remove(node);
+        if (holders.Count == 0)
         {
             _holders.Remove(node.ModeKey);
         }
@@ -422,25 +407,14 @@ internal sealed class ModeResource(ParallelismActivity activity) : SchedulerReso
             activity.ExitSequentialPhase();
         }
 
-        // Left with only adders of dynamic tests, they no longer hold those tests back.
-        return holders == 0 || holding.Adders == holders;
+        // Left with only tests waiting for tests they added, they lend the mode to those.
+        return holders.Count == 0 || SchedulerNode.AllWaitForAddedTests(holders);
     }
 
     public void Readied(SchedulerNode node) => ActivePhases(node.Batch)[node.Phase]++;
 
     /// <summary>Whether the node was the last of its phase: a later phase may then take a mode nobody holds.</summary>
     public bool Started(SchedulerNode node) => --ActivePhases(node.Batch)[node.Phase] == 0;
-
-    /// <summary>
-    /// A running holder started or stopped waiting for tests it added; true when the holders
-    /// of its mode are now all adders, whose dynamic tests may then run beside them.
-    /// </summary>
-    public bool AddedTestsChanged(SchedulerNode holder, bool hasSome)
-    {
-        var holding = _holders[holder.ModeKey];
-        holding.Adders += hasSome ? 1 : -1;
-        return holding.Adders == holding.Count;
-    }
 
     private int[] ActivePhases(int batch)
     {
@@ -465,16 +439,5 @@ internal sealed class ModeResource(ParallelismActivity activity) : SchedulerReso
         }
 
         return false;
-    }
-
-    private sealed class Holding(SchedulerNode holder)
-    {
-        // Any running node of the mode: they all share its mode, group and batch.
-        public SchedulerNode Holder { get; } = holder;
-
-        public int Count { get; set; } = 1;
-
-        // Holders that wait for dynamic tests they added which have not completed yet.
-        public int Adders { get; set; }
     }
 }

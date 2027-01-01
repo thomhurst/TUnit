@@ -667,8 +667,9 @@ internal sealed class TestDispatcher
     }
 
     /// <summary>
-    /// Counts the dynamic tests <paramref name="node"/>'s adder added that have not completed,
-    /// and which holders of a mode have some.
+    /// Counts the dynamic tests <paramref name="node"/>'s adder added that have not completed.
+    /// A running adder that starts waiting for them may lend its mode (see
+    /// <see cref="SchedulerNode.MayBorrowFrom(HashSet{SchedulerNode})"/>).
     /// </summary>
     private void ChangePendingAddedTests(SchedulerNode node, int change)
     {
@@ -677,10 +678,8 @@ internal sealed class TestDispatcher
             return;
         }
 
-        var hadSome = adder.PendingAddedTests > 0;
         adder.PendingAddedTests += change;
-        var hasSome = adder.PendingAddedTests > 0;
-        if (hadSome != hasSome && adder.State == NodeState.Running && _mode.AddedTestsChanged(adder, hasSome))
+        if (change > 0 && adder.PendingAddedTests == 1 && adder.State == NodeState.Running)
         {
             Wake(_mode);
         }
