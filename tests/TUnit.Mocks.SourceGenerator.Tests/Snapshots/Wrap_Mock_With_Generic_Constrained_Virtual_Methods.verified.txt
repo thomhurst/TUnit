@@ -165,7 +165,7 @@ file sealed class RepositoryWrapMockImpl : global::Repository, global::TUnit.Moc
     {
     }
 
-    public override T Get<T>(int id)
+    public override T Get<T>(int id) where T : class
     {
         if (_engine.TryHandleCallWithReturn<T>(0, "Get", new object?[] { id }, default!, out var __result, null, global::TUnit.Mocks.TypeArguments.Of<T>.Value))
         {
@@ -174,7 +174,7 @@ file sealed class RepositoryWrapMockImpl : global::Repository, global::TUnit.Moc
         return _wrappedInstance.Get<T>(id);
     }
 
-    public override void Store<T>(T item)
+    public override void Store<T>(T item) where T : class
     {
         if (_engine.TryHandleCall(1, "Store", new object?[] { item }, global::TUnit.Mocks.TypeArguments.Of<T>.Value))
         {

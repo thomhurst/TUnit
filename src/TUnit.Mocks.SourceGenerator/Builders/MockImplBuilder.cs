@@ -233,11 +233,11 @@ internal static class MockImplBuilder
         var signatureReturnType = (method.IsVoid && !method.IsAsync) ? "void" : method.ReturnType;
         var paramList = GetParameterList(method);
         var typeParams = GetTypeParameterDeclarationList(method);
+        var constraints = GetConstraintClauses(method, forExplicitImplementation: true);
 
         writer.AppendLineIfNotEmpty(method.ObsoleteAttribute);
 
-        // C# prohibits restating generic constraints on override methods (CS0460)
-        using (writer.Block($"{method.OverrideAccessModifier} override {signatureReturnType} {EscapeIdentifier(method.Name)}{typeParams}({paramList})"))
+        using (writer.Block($"{method.OverrideAccessModifier} override {signatureReturnType} {EscapeIdentifier(method.Name)}{typeParams}({paramList}){constraints}"))
         {
             if (method.IsAbstractMember)
             {
@@ -696,11 +696,11 @@ internal static class MockImplBuilder
         var signatureReturnType = (method.IsVoid && !method.IsAsync) ? "void" : method.ReturnType;
         var paramList = GetParameterList(method);
         var typeParams = GetTypeParameterDeclarationList(method);
+        var constraints = GetConstraintClauses(method, forExplicitImplementation: true);
 
         writer.AppendLineIfNotEmpty(method.ObsoleteAttribute);
 
-        // C# prohibits restating generic constraints on override methods (CS0460)
-        using (writer.Block($"{method.OverrideAccessModifier} override {signatureReturnType} {EscapeIdentifier(method.Name)}{typeParams}({paramList})"))
+        using (writer.Block($"{method.OverrideAccessModifier} override {signatureReturnType} {EscapeIdentifier(method.Name)}{typeParams}({paramList}){constraints}"))
         {
             if (method.IsAbstractMember)
             {
@@ -1494,8 +1494,9 @@ internal static class MockImplBuilder
             : $"{tp.DynamicallyAccessedMembersAttribute} {tp.Name}")) + ">";
     }
 
-    // Only for non-override declarations (interface impls, extension methods).
-    // C# prohibits restating constraints on override methods (CS0460).
+    // Overrides and explicit interface implementations inherit their constraints, so C# rejects
+    // the full clause there (CS0460). Without a 'class', 'struct' or 'default' clause, though,
+    // T? binds as Nullable<T> (CS0453, #8331).
     internal static string GetConstraintClauses(MockMemberModel method, bool forExplicitImplementation = false) =>
         FormatConstraintClauses(method.TypeParameters, forExplicitImplementation);
 
