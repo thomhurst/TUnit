@@ -44,4 +44,4 @@ More libraries
 * [BDTest](https://bdtest.tomlonghurst.dev/)
 * [All projects](https://tomlonghurst.dev/)
 
-Copyright © 2026 Tom Longhurst. Built with Docusaurus.
+Copyright © 2027 Tom Longhurst. Built with Docusaurus.
