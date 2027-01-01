@@ -294,20 +294,22 @@ internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
 
         internal enum InjectionEdge { Resolved, Assigned, Read }
 
-        internal SortedList<int, HashSet<object>> RecoverAssignments(object root, Dictionary<object, List<(object Value, InjectionEdge Kind)>> injections)
+        internal SortedList<int, HashSet<object>> RecoverAssignments(object root, Dictionary<object, List<(object Value, InjectionEdge Kind)>> injections,
+            IReadOnlyList<object>? dataSources = null)
         {
             if (!Children.ContainsKey(root)) Children.Add(root, []);
             Levels[0] = new(ReferenceComparer) { root };
-            if (!injections.ContainsKey(root)) return GetInitializationLevels(root);
+            // The fixture can hold only what a source returned, so a source is its own cleanup root.
+            if (dataSources != null) Levels[0].UnionWith(dataSources);
+            if (!injections.ContainsKey(root) && dataSources == null) return GetInitializationLevels(root);
 
             // A resolved parent can fail before its setter runs. Follow that edge to its
             // assignments without claiming ownership of it or unrelated data sources.
             var leased = new HashSet<object>(ReferenceComparer);
             foreach (var level in Levels.Values) leased.UnionWith(level);
             _assignmentEdges = new StaticPropertyGraph();
-            var reached = new HashSet<object>(ReferenceComparer) { root };
-            var pending = new Queue<object>();
-            pending.Enqueue(root);
+            var reached = new HashSet<object>(Levels[0], ReferenceComparer);
+            var pending = new Queue<object>(Levels[0]);
             while (pending.Count != 0)
             {
                 var target = pending.Dequeue();
@@ -490,7 +492,7 @@ internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
     {
         destination ??= new StaticPropertyGraph();
         var objects = destination.Levels;
-        objects[0] = new(ReferenceComparer) { root };
+        TryAddToHashSet(objects, 0, root);
         var path = new HashSet<object>(ReferenceComparer);
         var children = destination.Children;
         // An injected alias on a later branch excludes an earlier child from scope
@@ -585,10 +587,12 @@ internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
         var visitedObjects = testContext.TrackedObjects;
 
         var testDetails = testContext.Metadata.TestDetails;
+        var injectedDataSources = testContext.InternalEventsIfCreated?.InjectedDataSources;
         if (testDetails.TestClassArguments.Length == 0
             && testDetails.TestMethodArguments.Length == 0
             && testDetails.TestClassInjectedPropertyArguments.Count == 0
-            && testDetails.UnreceivedDataRowObjects.Length == 0)
+            && testDetails.UnreceivedDataRowObjects.Length == 0
+            && injectedDataSources is not { Count: > 0 })
         {
             // No root objects, so nothing to discover — skip the traversal closures.
             return visitedObjects;
@@ -601,6 +605,11 @@ internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
 
         // Collect root-level objects and discover nested objects for tracking
         CollectRootObjects(testDetails, tryAdd, onRootObjectAdded, cancellationToken);
+
+        if (injectedDataSources is { Count: > 0 })
+        {
+            ProcessRootCollection(injectedDataSources, tryAdd, onRootObjectAdded, cancellationToken);
+        }
 
         // Row objects that the test never receives (a failed test's row, or a class row that only a
         // temporary instance used) are tracked here only, never initialized: tracking them gives them

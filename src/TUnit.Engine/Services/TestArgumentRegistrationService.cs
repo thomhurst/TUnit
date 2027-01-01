@@ -29,6 +29,7 @@ internal sealed class TestArgumentRegistrationService
         if (testDetails.TestClassArguments.Length == 0 &&
             testDetails.TestMethodArguments.Length == 0 &&
             testDetails.UnreceivedDataRowObjects.Length == 0 &&
+            testContext.InternalEventsIfCreated?.InjectedDataSources is not { Count: > 0 } &&
             !PropertyInjectionCache.GetOrCreatePlan(testDetails.ClassType).HasProperties)
         {
             // Nothing to register, so no user code runs here — skip the AsyncLocal write.
@@ -52,7 +53,8 @@ internal sealed class TestArgumentRegistrationService
         if (testDetails.TestClassArguments.Length == 0 &&
             testDetails.TestMethodArguments.Length == 0 &&
             testDetails.TestClassInjectedPropertyArguments.Count == 0 &&
-            testDetails.UnreceivedDataRowObjects.Length == 0)
+            testDetails.UnreceivedDataRowObjects.Length == 0 &&
+            testContext.InternalEventsIfCreated?.InjectedDataSources is not { Count: > 0 })
         {
             // Nothing to track, so no user code runs here — skip the AsyncLocal write.
             return;

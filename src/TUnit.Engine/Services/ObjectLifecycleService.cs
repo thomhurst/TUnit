@@ -148,6 +148,11 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             throw new ArgumentNullException(nameof(instance));
         }
 
+        if (!PropertyInjectionCache.HasInjectableProperties(instance.GetType()))
+        {
+            return Task.CompletedTask;
+        }
+
         // Inject properties during registration
         return PropertyInjector.InjectPropertiesAsync(instance, objectBag, methodMetadata, events, cancellationToken);
     }
@@ -554,6 +559,11 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             return obj;
         }
 
+        if (obj is IDataSourceAttribute)
+        {
+            events?.AddInjectedDataSource(obj);
+        }
+
         objectBag ??= new ConcurrentDictionary<string, object?>();
         events ??= new TestContextEvents();
 
@@ -580,9 +590,17 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             throw new ArgumentNullException(nameof(obj));
         }
 
+        if (obj is IDataSourceAttribute && events != null && PropertyInjectionCache.HasInjectableProperties(obj.GetType()))
+        {
+            events.AddInjectedDataSource(obj);
+        }
+
         // Fast path: already processed by this service
         if (_initializationTasks.TryGetValue(obj, out var existingTcs) && existingTcs.Task.IsCompleted)
         {
+            // A failed object is still tracked by this test, so it needs the recorded sources too.
+            PropertyInjector.ReplayInjectedDataSources(obj, events);
+
             if (existingTcs.Task.IsFaulted || existingTcs.Task.IsCanceled)
             {
                 await existingTcs.Task.ConfigureAwait(false);
@@ -632,7 +650,16 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         }
         else
         {
-            await existingTcs.Task.ConfigureAwait(false);
+            try
+            {
+                await existingTcs.Task.ConfigureAwait(false);
+            }
+            finally
+            {
+                // Only now has the initializing caller recorded every source, even if it failed.
+                PropertyInjector.ReplayInjectedDataSources(obj, events);
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
         }
 
