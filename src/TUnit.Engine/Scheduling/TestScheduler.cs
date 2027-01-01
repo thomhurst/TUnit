@@ -483,11 +483,11 @@ internal sealed class TestScheduler : ITestScheduler
         (_dynamicTests ??= []).AddRange(dynamicTests);
     }
 
-    private async ValueTask ReportUnschedulableAsync(List<AbstractExecutableTest> tests)
+    private async ValueTask ReportUnschedulableAsync(List<AbstractExecutableTest> tests, Exception? reason)
     {
         foreach (var test in tests)
         {
-            var exception = new InvalidOperationException(
+            var exception = reason ?? new InvalidOperationException(
                 $"Test {test.TestId} could not be scheduled: a test it depends on can never complete.");
             _testStateManager.MarkFailed(test, exception);
             TestSessionContext.Current?.MarkFailure();

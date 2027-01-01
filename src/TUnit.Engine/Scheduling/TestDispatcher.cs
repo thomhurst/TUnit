@@ -59,7 +59,9 @@ internal sealed class TestDispatcher
     private readonly MaxParallelismLimiter _global;
     private readonly IDynamicTestQueue _dynamicQueue;
     private readonly Func<List<AbstractExecutableTest>, ValueTask<List<SchedulerNode>>> _planDynamicTests;
-    private readonly Func<List<AbstractExecutableTest>, ValueTask> _reportUnschedulable;
+    // Fails tests that cannot run: with the error that stopped them, or null when a test they
+    // depend on can never complete.
+    private readonly Func<List<AbstractExecutableTest>, Exception?, ValueTask> _reportUnschedulable;
     private readonly TUnitFrameworkLogger _logger;
 
     private readonly Channel<Signal> _mailbox = Channel.CreateUnbounded<Signal>(new UnboundedChannelOptions
@@ -112,7 +114,7 @@ internal sealed class TestDispatcher
         MaxParallelismLimiter global,
         IDynamicTestQueue dynamicQueue,
         Func<List<AbstractExecutableTest>, ValueTask<List<SchedulerNode>>> planDynamicTests,
-        Func<List<AbstractExecutableTest>, ValueTask> reportUnschedulable,
+        Func<List<AbstractExecutableTest>, Exception?, ValueTask> reportUnschedulable,
         TUnitFrameworkLogger logger,
         IScopeOpenings? scopes = null)
     {
@@ -200,6 +202,13 @@ internal sealed class TestDispatcher
                 }
             }
         }
+        catch
+        {
+            // Returning lets the session run its After hooks and dispose shared fixtures: not
+            // while tests still run. Start nothing more and wait for those first.
+            await WaitForRunningTestsAsync().ConfigureAwait(false);
+            throw;
+        }
         finally
         {
 #if NET
@@ -220,6 +229,27 @@ internal sealed class TestDispatcher
     }
 
     private void Post(Signal signal) => _mailbox.Writer.TryWrite(signal);
+
+    private async ValueTask WaitForRunningTestsAsync()
+    {
+        _cancelled = true;
+        while (_running > 0)
+        {
+            await _mailbox.Reader.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false);
+            while (_mailbox.Reader.TryRead(out var signal))
+            {
+                switch (signal.Kind)
+                {
+                    case SignalKind.Completed:
+                        Complete(signal.Node!);
+                        break;
+                    case SignalKind.Wake:
+                        _wakeHandled.Release();
+                        break;
+                }
+            }
+        }
+    }
 
     private async Task PumpDynamicQueueAsync(CancellationToken cancellationToken)
     {
@@ -248,12 +278,18 @@ internal sealed class TestDispatcher
                 Complete(signal.Node!);
                 break;
             case SignalKind.Wake:
-                if (!_cancelled)
+                try
                 {
-                    await DrainDynamicQueueAsync().ConfigureAwait(false);
+                    if (!_cancelled)
+                    {
+                        await DrainDynamicQueueAsync().ConfigureAwait(false);
+                    }
+                }
+                finally
+                {
+                    _wakeHandled.Release();
                 }
 
-                _wakeHandled.Release();
                 break;
             case SignalKind.Kick:
                 _awaitingCapacityChange = false;
@@ -289,7 +325,19 @@ internal sealed class TestDispatcher
             await _logger.LogTraceAsync($"Scheduling {tests.Count} dynamic test(s)").ConfigureAwait(false);
         }
 
-        AddNodes(await _planDynamicTests(tests).ConfigureAwait(false));
+        List<SchedulerNode> planned;
+        try
+        {
+            planned = await _planDynamicTests(tests).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !_cancellationToken.IsCancellationRequested)
+        {
+            // These tests cannot be scheduled: each fails with the error. The others run on.
+            await _reportUnschedulable(tests, ex).ConfigureAwait(false);
+            return;
+        }
+
+        AddNodes(planned);
     }
 
     private void AddNodes(IReadOnlyList<SchedulerNode> nodes)
@@ -1022,7 +1070,7 @@ internal sealed class TestDispatcher
         }
 
         _waiting = 0;
-        await _reportUnschedulable(stuck).ConfigureAwait(false);
+        await _reportUnschedulable(stuck, null).ConfigureAwait(false);
     }
 
     /// <summary>

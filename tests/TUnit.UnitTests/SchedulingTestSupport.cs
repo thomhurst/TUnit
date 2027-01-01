@@ -349,6 +349,15 @@ internal static class SchedulingTestSupport
         /// <summary>Where the dispatcher learns whether a scope is being opened; fixtures only by default.</summary>
         public IScopeOpenings? Scopes { get; set; }
 
+        /// <summary>Thrown when a batch of dynamic tests is planned, to fail that planning.</summary>
+        public Exception? DynamicPlanningFailure { get; set; }
+
+        /// <summary>Thrown when the dispatcher reports tests it cannot schedule.</summary>
+        public Exception? ReportFailure { get; set; }
+
+        /// <summary>Whether <see cref="RunAsync"/> has returned.</summary>
+        public bool Returned { get; private set; }
+
         public async Task RunAsync(IEnumerable<AbstractExecutableTest> tests, CancellationToken cancellationToken = default)
         {
             var nodes = await Planner.PlanAsync(tests.ToList(), isDynamic: false);
@@ -356,16 +365,25 @@ internal static class SchedulingTestSupport
                 Runner,
                 Budget,
                 Queue,
-                dynamicTests => Planner.PlanAsync(dynamicTests, isDynamic: true),
-                stuck =>
+                dynamicTests => DynamicPlanningFailure is { } failure
+                    ? throw failure
+                    : Planner.PlanAsync(dynamicTests, isDynamic: true),
+                (stuck, _) =>
                 {
                     Unschedulable.AddRange(stuck);
-                    return default;
+                    return ReportFailure is { } failure ? throw failure : default;
                 },
                 CreateQuietLogger(),
                 Scopes);
 
-            await dispatcher.RunAsync(nodes, cancellationToken).WaitAsync(TimeSpan.FromMinutes(2));
+            try
+            {
+                await dispatcher.RunAsync(nodes, cancellationToken).WaitAsync(TimeSpan.FromMinutes(2));
+            }
+            finally
+            {
+                Returned = true;
+            }
         }
     }
 

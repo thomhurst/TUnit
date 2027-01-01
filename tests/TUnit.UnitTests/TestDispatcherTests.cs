@@ -539,6 +539,68 @@ public class TestDispatcherTests
         }
     }
 
+    // Planning a batch of dynamic tests can fail (a logger, the message bus). Those tests fail
+    // with that error; the run goes on, and never returns while tests still run, since the
+    // session then runs its After hooks and disposes shared fixtures.
+    [Test]
+    public async Task DynamicBatchThatFailsToPlan_FailsItsTests_AndTheRunWaitsForRunningTests()
+    {
+        var harness = new DispatcherHarness();
+        harness.DynamicPlanningFailure = new InvalidOperationException("planning failed");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var adder = CreateTest("adder");
+        var running = CreateTest("still-running");
+        harness.Coordinator.SetExecutionTask(running, release.Task);
+        var added = CreateTest("added", addedBy: adder);
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, adder))
+            {
+                harness.Queue.Enqueue(added);
+            }
+        };
+
+        var run = harness.RunAsync([adder, running]);
+        await harness.Coordinator.Started(running).WaitAsync(HangTimeout);
+        await Task.Delay(300);
+        await Assert.That(harness.Returned).IsFalse();
+
+        release.SetResult();
+        await run;
+        await Assert.That(harness.Unschedulable).Contains(added);
+        await Assert.That(running.State).IsEqualTo(TestState.Passed);
+    }
+
+    // Any other failure of the dispatcher itself ends the run with that error, but only once
+    // the tests it started have completed.
+    [Test]
+    public async Task DispatcherFailure_IsRethrownOnlyAfterRunningTestsComplete()
+    {
+        var harness = new DispatcherHarness();
+        harness.DynamicPlanningFailure = new InvalidOperationException("planning failed");
+        harness.ReportFailure = new InvalidOperationException("reporting failed");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var adder = CreateTest("adder");
+        var running = CreateTest("still-running");
+        harness.Coordinator.SetExecutionTask(running, release.Task);
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, adder))
+            {
+                harness.Queue.Enqueue(CreateTest("added", addedBy: adder));
+            }
+        };
+
+        var run = harness.RunAsync([adder, running]);
+        await harness.Coordinator.Started(running).WaitAsync(HangTimeout);
+        await Task.Delay(300);
+        await Assert.That(harness.Returned).IsFalse();
+
+        release.SetResult();
+        await Assert.That(async () => await run).Throws<InvalidOperationException>().WithMessage("reporting failed");
+        await Assert.That(running.State).IsEqualTo(TestState.Passed);
+    }
+
     // #8095: a group added in a later batch runs while an earlier dynamic test still waits
     // for the adder's key: phases only order the tests of one batch.
     [Test]
