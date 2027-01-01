@@ -185,8 +185,16 @@ internal sealed class TestBuilder : ITestBuilder
             // Use pre-extracted repeat count from metadata (avoids instantiating attributes)
             var repeatCount = metadata.RepeatCount ?? 0;
 
+            // Create a single context accessor that we'll reuse, updating its Current property for each test
+            // StateBag and Events are lazy-initialized, so we don't need to pre-allocate them
+            var testBuilderContext = new TestBuilderContext
+            {
+                TestMetadata = metadata.MethodMetadata
+            };
+
             // Create and initialize attributes ONCE
-            var attributes = await InitializeAttributesAsync(metadata.GetOrCreateAttributes(), cancellationToken);
+            var attributes = await InitializeAttributesAsync(metadata.GetOrCreateAttributes(), testBuilderContext, cancellationToken);
+            testBuilderContext.InitializedAttributes = attributes;
 
             if (HasInstanceDataAccessor(metadata.ClassDataSources))
             {
@@ -194,14 +202,6 @@ internal sealed class TestBuilder : ITestBuilder
                 tests.Add(failedTest);
                 return tests;
             }
-
-            // Create a single context accessor that we'll reuse, updating its Current property for each test
-            // StateBag and Events are lazy-initialized, so we don't need to pre-allocate them
-            var testBuilderContext = new TestBuilderContext
-            {
-                TestMetadata = metadata.MethodMetadata,
-                InitializedAttributes = attributes  // Store the initialized attributes
-            };
 
             // Violation entries only enumerate failing rows; initializing user constructors can
             // hide those errors and collapse multiple violations into one failure.
@@ -242,7 +242,7 @@ internal sealed class TestBuilder : ITestBuilder
             }
 
             var classDataAttributeIndex = 0;
-            foreach (var classDataSource in await GetDataSourcesAsync(metadata.ClassDataSources, cancellationToken))
+            foreach (var classDataSource in await GetDataSourcesAsync(metadata.ClassDataSources, testBuilderContext, cancellationToken))
             {
                 activeClassRow = null;
                 contextAccessor.Current = testBuilderContext.CreateChild(classDataSource, null);
@@ -327,7 +327,7 @@ internal sealed class TestBuilder : ITestBuilder
                         }
 
                         var methodDataAttributeIndex = 0;
-                        foreach (var methodDataSource in await GetDataSourcesAsync(metadata.DataSources, cancellationToken))
+                        foreach (var methodDataSource in await GetDataSourcesAsync(metadata.DataSources, contextAccessor.Current, cancellationToken))
                         {
                             methodDataAttributeIndex++;
 
@@ -950,7 +950,7 @@ internal sealed class TestBuilder : ITestBuilder
         _ => dataSource,
     };
 
-    private ValueTask<IDataSourceAttribute[]> GetDataSourcesAsync(IDataSourceAttribute[] dataSources, CancellationToken cancellationToken = default)
+    private ValueTask<IDataSourceAttribute[]> GetDataSourcesAsync(IDataSourceAttribute[] dataSources, TestBuilderContext? builderContext = null, CancellationToken cancellationToken = default)
     {
         if (dataSources.Length == 0)
         {
@@ -961,7 +961,7 @@ internal sealed class TestBuilder : ITestBuilder
         {
             if (PropertyInjectionCache.HasInjectableProperties(SourceToInject(dataSource).GetType()))
             {
-                return InjectDataSourcePropertiesAsync(dataSources, cancellationToken);
+                return InjectDataSourcePropertiesAsync(dataSources, builderContext, cancellationToken);
             }
         }
 
@@ -969,12 +969,13 @@ internal sealed class TestBuilder : ITestBuilder
         return new ValueTask<IDataSourceAttribute[]>(dataSources);
     }
 
-    private async ValueTask<IDataSourceAttribute[]> InjectDataSourcePropertiesAsync(IDataSourceAttribute[] dataSources, CancellationToken cancellationToken)
+    private async ValueTask<IDataSourceAttribute[]> InjectDataSourcePropertiesAsync(IDataSourceAttribute[] dataSources, TestBuilderContext? builderContext, CancellationToken cancellationToken)
     {
+        var events = builderContext?.Events;
         // Inject properties into data sources during discovery (IAsyncInitializer deferred to execution)
         foreach (var dataSource in dataSources)
         {
-            await _objectLifecycleService.InjectPropertiesAsync(SourceToInject(dataSource), cancellationToken: cancellationToken);
+            await _objectLifecycleService.InjectPropertiesAsync(SourceToInject(dataSource), events: events, cancellationToken: cancellationToken);
         }
 
         return dataSources;
@@ -1225,8 +1226,18 @@ internal sealed class TestBuilder : ITestBuilder
                 _pending = true;
                 // Class cleanup stays with its owner until a test claims the row. Method
                 // factories see the lifecycle subscriptions, but own separate cleanup.
-                if (target.EventsIfCreated is not null)
-                    target.Events = _lifecycleEvents!.Clone();
+                if (target.EventsIfCreated is { } existingEvents)
+                {
+                    var cloned = _lifecycleEvents!.Clone();
+                    if (existingEvents.InjectedDataSources is { Count: > 0 } existingSources)
+                    {
+                        for (var i = 0; i < existingSources.Count; i++)
+                        {
+                            cloned.AddInjectedDataSource(existingSources[i]);
+                        }
+                    }
+                    target.Events = cloned;
+                }
                 return row;
             }
         }
@@ -1236,7 +1247,16 @@ internal sealed class TestBuilder : ITestBuilder
             _constructorState.ApplyTo(context);
             if (_lifecycleEvents is { } savedEvents)
             {
-                context.Events = savedEvents.Clone();
+                var existingSources = context.EventsIfCreated?.InjectedDataSources;
+                var cloned = savedEvents.Clone();
+                if (existingSources is { Count: > 0 })
+                {
+                    for (var i = 0; i < existingSources.Count; i++)
+                    {
+                        cloned.AddInjectedDataSource(existingSources[i]);
+                    }
+                }
+                context.Events = cloned;
             }
         }
 
@@ -1618,7 +1638,7 @@ internal sealed class TestBuilder : ITestBuilder
     private async ValueTask<TestContext> CreateTestContextAsync(string testId, TestMetadata metadata, TestData testData, TestBuilderContext testBuilderContext, CancellationToken cancellationToken = default)
     {
         // Use attributes from context if available, or create new ones
-        var attributes = testBuilderContext.InitializedAttributes ?? await InitializeAttributesAsync(metadata.GetOrCreateAttributes(), cancellationToken);
+        var attributes = testBuilderContext.InitializedAttributes ?? await InitializeAttributesAsync(metadata.GetOrCreateAttributes(), testBuilderContext, cancellationToken);
 
         attributes = ScopeRowAttributesToTest(attributes, testBuilderContext.ClassDataSourceAttribute, testBuilderContext.DataSourceAttribute);
 
@@ -2018,13 +2038,13 @@ internal sealed class TestBuilder : ITestBuilder
     private static bool IsRowScopedDataSource(object? attribute) =>
         attribute is IDataSourceAttribute and ITestRegisteredEventReceiver and Attribute;
 
-    private ValueTask<Attribute[]> InitializeAttributesAsync(Attribute[] attributes, CancellationToken cancellationToken = default)
+    private ValueTask<Attribute[]> InitializeAttributesAsync(Attribute[] attributes, TestBuilderContext? builderContext = null, CancellationToken cancellationToken = default)
     {
         foreach (var attribute in attributes)
         {
             if (attribute is IDataSourceAttribute && PropertyInjectionCache.HasInjectableProperties(attribute.GetType()))
             {
-                return InitializeAttributesCoreAsync(attributes, cancellationToken);
+                return InitializeAttributesCoreAsync(attributes, builderContext, cancellationToken);
             }
         }
 
@@ -2032,15 +2052,16 @@ internal sealed class TestBuilder : ITestBuilder
         return new ValueTask<Attribute[]>(attributes);
     }
 
-    private async ValueTask<Attribute[]> InitializeAttributesCoreAsync(Attribute[] attributes, CancellationToken cancellationToken)
+    private async ValueTask<Attribute[]> InitializeAttributesCoreAsync(Attribute[] attributes, TestBuilderContext? builderContext, CancellationToken cancellationToken)
     {
+        var events = builderContext?.Events;
         // Inject properties into data source attributes during discovery
         // IAsyncInitializer.InitializeAsync is deferred to execution time
         foreach (var attribute in attributes)
         {
             if (attribute is IDataSourceAttribute dataSource)
             {
-                await _objectLifecycleService.InjectPropertiesAsync(dataSource, cancellationToken: cancellationToken);
+                await _objectLifecycleService.InjectPropertiesAsync(dataSource, events: events, cancellationToken: cancellationToken);
             }
         }
 

@@ -161,6 +161,14 @@ public record TestBuilderContext
         else
         {
             CopyStateBagTo(child);
+            if (EventsIfCreated?.InjectedDataSources is { Count: > 0 } injectedDataSources)
+            {
+                var childEvents = child.Events;
+                for (var i = 0; i < injectedDataSources.Count; i++)
+                {
+                    childEvents.AddInjectedDataSource(injectedDataSources[i]);
+                }
+            }
         }
         return child;
     }

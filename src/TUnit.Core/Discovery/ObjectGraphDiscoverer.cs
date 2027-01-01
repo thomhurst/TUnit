@@ -490,7 +490,7 @@ internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
     {
         destination ??= new StaticPropertyGraph();
         var objects = destination.Levels;
-        objects[0] = new(ReferenceComparer) { root };
+        TryAddToHashSet(objects, 0, root);
         var path = new HashSet<object>(ReferenceComparer);
         var children = destination.Children;
         // An injected alias on a later branch excludes an earlier child from scope

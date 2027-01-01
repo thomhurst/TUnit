@@ -38,6 +38,11 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     // for the rest of the session once their test has finished (#7260).
     private readonly ConditionalWeakTable<object, TaskCompletionSource<bool>> _initializationTasks = new();
 
+    // Remembers nested data source attributes injected while populating an outer data source attribute,
+    // so subsequent passes (e.g. discovery -> execution in reflection mode, or reused attributes) replay
+    // them onto the owning test's events even when the outer attribute's properties are already filled.
+    private readonly ConditionalWeakTable<object, List<object>> _nestedInjectedDataSources = new();
+
 #if NET
     // Gates span creation so only the first caller for a given object creates a trace span.
     // Subsequent callers (concurrent tests sharing the same object) skip span creation
@@ -556,16 +561,89 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
         if (obj is IDataSourceAttribute)
         {
-            events?.AddInjectedDataSource(obj);
+            if (events != null)
+            {
+                events.AddInjectedDataSource(obj);
+                ReplayNestedInjectedDataSources(obj, events);
+            }
         }
 
         objectBag ??= new ConcurrentDictionary<string, object?>();
         events ??= new TestContextEvents();
 
+        var startCount = obj is IDataSourceAttribute ? events.InjectedDataSources?.Count ?? 0 : 0;
+
         // Only inject properties, do not call IAsyncInitializer
         await PropertyInjector.InjectPropertiesAsync(obj, objectBag, methodMetadata, events, cancellationToken);
 
+        if (obj is IDataSourceAttribute)
+        {
+            RecordNestedInjectedDataSources(obj, events, startCount);
+        }
+
         return obj;
+    }
+
+    private void ReplayNestedInjectedDataSources(object dataSource, TestContextEvents events)
+    {
+        if (!_nestedInjectedDataSources.TryGetValue(dataSource, out var nested))
+        {
+            return;
+        }
+
+        lock (nested)
+        {
+            for (var i = 0; i < nested.Count; i++)
+            {
+                events.AddInjectedDataSource(nested[i]);
+            }
+        }
+    }
+
+    private void RecordNestedInjectedDataSources(object dataSource, TestContextEvents events, int startCount)
+    {
+        var injected = events.InjectedDataSources;
+        if (injected is null || injected.Count <= startCount)
+        {
+            return;
+        }
+
+        List<object> nested;
+        lock (_nestedInjectedDataSources)
+        {
+            if (!_nestedInjectedDataSources.TryGetValue(dataSource, out nested!))
+            {
+                nested = new List<object>(injected.Count - startCount);
+                _nestedInjectedDataSources.Add(dataSource, nested);
+            }
+        }
+
+        lock (nested)
+        {
+            for (var i = startCount; i < injected.Count; i++)
+            {
+                var item = injected[i];
+                if (ReferenceEquals(item, dataSource))
+                {
+                    continue;
+                }
+
+                var exists = false;
+                for (var j = 0; j < nested.Count; j++)
+                {
+                    if (ReferenceEquals(nested[j], item))
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+
+                if (!exists)
+                {
+                    nested.Add(item);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -588,6 +666,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         if (obj is IDataSourceAttribute && events != null && PropertyInjectionCache.HasInjectableProperties(obj.GetType()))
         {
             events.AddInjectedDataSource(obj);
+            ReplayNestedInjectedDataSources(obj, events);
         }
 
         // Fast path: already processed by this service
@@ -666,8 +745,15 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         // Let exceptions propagate naturally - don't wrap in InvalidOperationException
         // This aligns with ObjectInitializer behavior and provides cleaner stack traces
 
+        var startCount = obj is IDataSourceAttribute ? events.InjectedDataSources?.Count ?? 0 : 0;
+
         // Step 1: Inject properties
         await PropertyInjector.InjectPropertiesAsync(obj, objectBag, methodMetadata, events, cancellationToken);
+
+        if (obj is IDataSourceAttribute)
+        {
+            RecordNestedInjectedDataSources(obj, events, startCount);
+        }
 
         // Static fixtures need the exact discovery identities for ownership and cleanup.
         if (events.StaticDiscovery is { } discover && obj is not IDataSourceAttribute)
