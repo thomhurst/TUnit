@@ -74,8 +74,11 @@ internal sealed class TestDispatcher
     // --- Owned by the dispatcher loop ---
     private readonly Dictionary<AbstractExecutableTest, SchedulerNode> _nodes = new(TUnit.Core.Helpers.ReferenceEqualityComparer<AbstractExecutableTest>.Instance);
     private readonly SortedSet<SchedulerNode> _ready = new(ReadyOrder);
-    private readonly Queue<SchedulerNode> _immediate = new();
     private readonly Dictionary<string, List<SchedulerNode>> _keyWaiters = new(StringComparer.Ordinal);
+
+    // A test with several keys that waits for one of them claims the others: a test ranked after
+    // it cannot take them meanwhile, or it could be overtaken again and again (#7088 order).
+    private readonly Dictionary<string, SchedulerNode> _keyClaims = new(StringComparer.Ordinal);
     private readonly Dictionary<ParallelLimitLock, List<SchedulerNode>> _limiterWaiters = [];
     private readonly List<SchedulerNode> _modeWaiters = [];
 
@@ -150,7 +153,7 @@ internal sealed class TestDispatcher
                 {
                     if (_cancelled)
                     {
-                        StoppedWithTestsLeft = _ready.Count + _immediate.Count + _parked + _waiting + _dynamicQueue.PendingCount > 0;
+                        StoppedWithTestsLeft = _ready.Count + _parked + _waiting + _dynamicQueue.PendingCount > 0;
                         break;
                     }
 
@@ -162,7 +165,7 @@ internal sealed class TestDispatcher
                         continue;
                     }
 
-                    if (_ready.Count == 0 && _immediate.Count == 0 && _parked == 0)
+                    if (_ready.Count == 0 && _parked == 0)
                     {
                         if (_waiting == 0)
                         {
@@ -343,16 +346,16 @@ internal sealed class TestDispatcher
         {
             if (dependency.Test.State != TestState.Passed && !dependency.ProceedOnFailure)
             {
-                // The coordinator reports the skip; it takes no resource to do so.
+                // The coordinator reports the skip without a slot. It still takes the test's keys
+                // and mode: as the last test of its class it runs After(Class) hooks and
+                // disposes fixtures, which must not overlap what the constraints keep apart.
                 if (string.IsNullOrEmpty(node.Test.Context.SkipReason))
                 {
                     node.Test.Context.SkipReason = "Skipped due to failed dependencies";
                 }
 
-                node.WithoutResources = true;
-                node.State = NodeState.Ready;
-                _immediate.Enqueue(node);
-                return;
+                node.OnlyReportsSkip = true;
+                break;
             }
         }
 
@@ -366,11 +369,6 @@ internal sealed class TestDispatcher
         if (_cancelled)
         {
             return;
-        }
-
-        while (_immediate.Count > 0)
-        {
-            Start(_immediate.Dequeue());
         }
 
         if (_ready.Count == 0)
@@ -419,7 +417,7 @@ internal sealed class TestDispatcher
 
     private Outcome TryAcquire(SchedulerNode node)
     {
-        if (FixtureBeingOpened(node) is { } fixture)
+        if (!node.OnlyReportsSkip && FixtureBeingOpened(node) is { } fixture)
         {
             ParkOnFixture(node, fixture);
             return Outcome.Parked;
@@ -427,7 +425,8 @@ internal sealed class TestDispatcher
 
         foreach (var key in node.Keys)
         {
-            if (_heldKeys.Contains(key))
+            if (_heldKeys.Contains(key)
+                || (_keyClaims.TryGetValue(key, out var claimant) && ReadyOrder.Compare(claimant, node) < 0))
             {
                 ParkOnKey(node, key);
                 return Outcome.Parked;
@@ -440,59 +439,63 @@ internal sealed class TestDispatcher
             return Outcome.Parked;
         }
 
-        var holdsDetachedPlace = false;
-        if (node.Limiter is { } limiter)
+        // A test that only reports a skip takes no slot and no limiter place.
+        if (!node.OnlyReportsSkip)
         {
-            if (!limiter.TryEnter())
+            var holdsDetachedPlace = false;
+            if (node.Limiter is { } limiter)
             {
-                ParkOnLimiter(node, limiter);
-                return Outcome.Parked;
-            }
-
-            switch (DispatchedFixtureCleanup.TryEnterLimiter(limiter))
-            {
-                case DispatchedFixtureCleanup.LimiterAdmission.Entered:
-                    holdsDetachedPlace = true;
-                    break;
-                case DispatchedFixtureCleanup.LimiterAdmission.Never:
-                    node.Test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
-                    break;
-                default:
-                    limiter.ReleaseUnused();
-                    ParkOnLimiter(node, limiter);
-                    if (!_awaitingCapacityChange)
-                    {
-                        _awaitingCapacityChange = true;
-                        _ = DispatchedFixtureCleanup.CapacityChanged.ContinueWith(
-                            static (_, state) => ((Action) state!)(),
-                            _kick,
-                            CancellationToken.None,
-                            TaskContinuationOptions.ExecuteSynchronously,
-                            TaskScheduler.Default);
-                    }
-
-                    return Outcome.Parked;
-            }
-        }
-
-        if (!_global.TryTake())
-        {
-            if (node.Limiter is { } taken)
-            {
-                if (holdsDetachedPlace)
+                if (!limiter.TryEnter())
                 {
-                    DispatchedFixtureCleanup.ExitLimiter(taken);
+                    ParkOnLimiter(node, limiter);
+                    return Outcome.Parked;
                 }
 
-                taken.ReleaseUnused();
+                switch (DispatchedFixtureCleanup.TryEnterLimiter(limiter))
+                {
+                    case DispatchedFixtureCleanup.LimiterAdmission.Entered:
+                        holdsDetachedPlace = true;
+                        break;
+                    case DispatchedFixtureCleanup.LimiterAdmission.Never:
+                        node.Test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
+                        break;
+                    default:
+                        limiter.ReleaseUnused();
+                        ParkOnLimiter(node, limiter);
+                        if (!_awaitingCapacityChange)
+                        {
+                            _awaitingCapacityChange = true;
+                            _ = DispatchedFixtureCleanup.CapacityChanged.ContinueWith(
+                                static (_, state) => ((Action) state!)(),
+                                _kick,
+                                CancellationToken.None,
+                                TaskContinuationOptions.ExecuteSynchronously,
+                                TaskScheduler.Default);
+                        }
+
+                        return Outcome.Parked;
+                }
             }
 
-            return Outcome.NoSlot;
-        }
+            if (!_global.TryTake())
+            {
+                if (node.Limiter is { } taken)
+                {
+                    if (holdsDetachedPlace)
+                    {
+                        DispatchedFixtureCleanup.ExitLimiter(taken);
+                    }
 
-        node.HoldsGlobalSlot = true;
-        node.HoldsLimiter = node.Limiter is not null;
-        node.HoldsDetachedLimiterPlace = holdsDetachedPlace;
+                    taken.ReleaseUnused();
+                }
+
+                return Outcome.NoSlot;
+            }
+
+            node.HoldsGlobalSlot = true;
+            node.HoldsLimiter = node.Limiter is not null;
+            node.HoldsDetachedLimiterPlace = holdsDetachedPlace;
+        }
 
         if (node.Keys.Count > 0)
         {
@@ -515,7 +518,10 @@ internal sealed class TestDispatcher
         }
 
         node.HoldsMode = true;
-        ClaimFixtures(node);
+        if (!node.OnlyReportsSkip)
+        {
+            ClaimFixtures(node);
+        }
         if (node.Mode == SchedulingMode.Exclusive)
         {
             _global.Activity.EnterSequentialPhase();
@@ -607,6 +613,36 @@ internal sealed class TestDispatcher
         }
 
         Park(node, waiters);
+
+        if (node.Keys.Count > 1)
+        {
+            foreach (var claimed in node.Keys)
+            {
+                if (!_keyClaims.TryGetValue(claimed, out var claimant) || ReadyOrder.Compare(node, claimant) < 0)
+                {
+                    _keyClaims[claimed] = node;
+                }
+            }
+        }
+    }
+
+    private void DropKeyClaims(List<SchedulerNode> waiters)
+    {
+        foreach (var waiter in waiters)
+        {
+            if (waiter.Keys.Count <= 1)
+            {
+                continue;
+            }
+
+            foreach (var key in waiter.Keys)
+            {
+                if (_keyClaims.TryGetValue(key, out var claimant) && ReferenceEquals(claimant, waiter))
+                {
+                    _keyClaims.Remove(key);
+                }
+            }
+        }
     }
 
     private void ParkOnLimiter(SchedulerNode node, ParallelLimitLock limiter)
@@ -764,6 +800,7 @@ internal sealed class TestDispatcher
     private void UnparkAll()
     {
         UnparkLimiterWaiters();
+        _keyClaims.Clear();
         foreach (var waiters in _keyWaiters.Values)
         {
             Unpark(waiters);
@@ -782,7 +819,7 @@ internal sealed class TestDispatcher
         node.State = NodeState.Running;
         _running++;
 
-        if (!node.WithoutResources && --ActivePhases(node.Batch)[node.Phase] == 0)
+        if (--ActivePhases(node.Batch)[node.Phase] == 0)
         {
             // A later phase may now take a mode nobody holds.
             Unpark(_modeWaiters);
@@ -862,6 +899,8 @@ internal sealed class TestDispatcher
                 _heldKeys.Remove(key);
                 if (_keyWaiters.TryGetValue(key, out var keyWaiters))
                 {
+                    // They look again in rank order, and claim again if they park again.
+                    DropKeyClaims(keyWaiters);
                     Unpark(keyWaiters);
                 }
             }

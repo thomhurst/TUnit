@@ -113,8 +113,11 @@ internal sealed class SchedulerNode
 
     public List<SchedulerNode>? Successors { get; set; }
 
-    /// <summary>Started without taking any resource: it only reports a skip.</summary>
-    public bool WithoutResources { get; set; }
+    /// <summary>
+    /// Only reports a skip (a dependency failed): takes its keys and mode, because its teardown
+    /// can run After(Class/Assembly) hooks and dispose fixtures, but no slot or limiter place.
+    /// </summary>
+    public bool OnlyReportsSkip { get; set; }
 
     public bool HoldsGlobalSlot { get; set; }
 

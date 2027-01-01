@@ -71,6 +71,40 @@ public class TestDispatcherTests
         await Assert.That(third.State).IsEqualTo(TestState.Skipped);
     }
 
+    // A test skipped because its dependency failed can be the last of its class: reporting the
+    // skip then runs After(Class) hooks and disposes fixtures (#3044, #7338). It takes its key
+    // and mode for that, so it does not overlap what they keep apart, but it takes no slot.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SkippedDependent_KeepsItsConstraintsButTakesNoSlot(bool grouped)
+    {
+        var harness = new DispatcherHarness(maxParallelTests: 1);
+        var teardown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        IParallelConstraint Constraint(int order) => grouped
+            ? new ParallelGroupConstraint("A", order)
+            : KeyedInOrder(order, "K");
+        var dependency = CreateTest("dependency", constraints: Constraint(1));
+        var dependent = CreateTest("dependent", [dependency], constraints: Constraint(2));
+        var other = CreateTest("other", constraints: grouped ? new ParallelGroupConstraint("B", 0) : KeyedInOrder(3, "K"));
+        // Ready together with the dependent; it only ends once the dependent has started. In the
+        // grouped case it is in the dependent's group, as a test outside it could not run beside.
+        var unrelated = grouped ? CreateTest("unrelated", constraints: new ParallelGroupConstraint("A", 3)) : CreateTest("unrelated");
+        unrelated.Dependencies = [CreateResolvedDependency(dependency, proceedOnFailure: true)];
+        harness.Coordinator.Fail(dependency);
+        harness.Coordinator.SetExecutionTask(dependent, teardown.Task);
+        harness.Coordinator.SetExecutionTask(unrelated, harness.Coordinator.Started(dependent));
+
+        var run = harness.RunAsync([dependency, dependent, other, unrelated]);
+        await Task.WhenAll(harness.Coordinator.Started(dependent), harness.Coordinator.Started(unrelated)).WaitAsync(HangTimeout);
+        await Assert.That(harness.Coordinator.GetCallCount(other)).IsEqualTo(0);
+
+        teardown.SetResult();
+        await run;
+        await Assert.That(dependent.State).IsEqualTo(TestState.Skipped);
+        await Assert.That(harness.Coordinator.Overlapped(dependent, other)).IsFalse();
+    }
+
     // The old scheduler ran a dependency inline on its dependent's slot and gave the slot back
     // while waiting. Now a dependent is not ready until its dependency has finished, so with one
     // slot an unrelated test runs while the dependency runs, and the dependent only after.
@@ -186,6 +220,31 @@ public class TestDispatcherTests
         release.SetResult();
         await run;
         await Assert.That(harness.Coordinator.Overlapped(holdsB, both)).IsFalse();
+    }
+
+    // A test with two keys waiting for one of them must not be overtaken on its other key by
+    // tests with a later Order, again and again (#7088 family).
+    [Test]
+    public async Task TestWaitingForOneOfItsKeys_IsNotOvertakenOnItsOtherKey()
+    {
+        var harness = new DispatcherHarness();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holdsB = CreateTest("holds-b", constraints: KeyedInOrder(0, "B"));
+        var both = CreateTest("both", constraints: KeyedInOrder(1, "A", "B"));
+        var a2 = CreateTest("a-2", constraints: KeyedInOrder(2, "A"));
+        var b3 = CreateTest("b-3", constraints: KeyedInOrder(3, "B"));
+        var a4 = CreateTest("a-4", constraints: KeyedInOrder(4, "A"));
+        harness.Coordinator.SetExecutionTask(holdsB, release.Task);
+
+        var run = harness.RunAsync([a4, b3, a2, both, holdsB]);
+        await harness.Coordinator.Started(holdsB).WaitAsync(HangTimeout);
+        await Assert.That(harness.Coordinator.GetCallCount(a2)).IsEqualTo(0);
+
+        release.SetResult();
+        await run;
+        await Assert.That(harness.Coordinator.StartOrder.Take(2)).IsEquivalentTo(["holds-b", "both"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(harness.Coordinator.Overlapped(both, a2)).IsFalse();
+        await Assert.That(harness.Coordinator.Overlapped(both, b3)).IsFalse();
     }
 
     // #7088: tests sharing a key start by [ExecutionPriority], then ascending Order.
@@ -419,7 +478,13 @@ public class TestDispatcherTests
 
         await Assert.That(added!.State).IsEqualTo(TestState.Passed);
         await Assert.That(adder.State).IsEqualTo(TestState.Passed);
-        await Assert.That(harness.Coordinator.Overlapped(added, busy)).IsFalse();
+
+        // An ungrouped test of a later batch may run beside a group (ungrouped and grouped
+        // tests only exclude each other within one batch), so only the others are checked.
+        if (kind != "plain")
+        {
+            await Assert.That(harness.Coordinator.Overlapped(added, busy)).IsFalse();
+        }
     }
 
     // #8095: a group added in a later batch runs while an earlier dynamic test still waits
