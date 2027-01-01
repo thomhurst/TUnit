@@ -150,6 +150,13 @@ internal sealed class SchedulerNode
     /// wait for tests they added, one of them for this one. Holders that wait for each other's
     /// dynamic tests would otherwise block for good.
     /// </summary>
+    /// <remarks>
+    /// "Wait" is an approximation: nothing tells whether a test awaits the tests it added, so a
+    /// holder counts as waiting while tests it added have not completed. A dynamic test can
+    /// therefore run beside a still-running adder that does not await it, even a global
+    /// [NotInParallel] one or one of another ParallelGroup. Keeping it out instead would block
+    /// an adder that does await it for good (#8223).
+    /// </remarks>
     public bool MayBorrowFrom(HashSet<SchedulerNode> holders)
     {
         if (Test.AddedBy is null || !AllWaitForAddedTests(holders))
