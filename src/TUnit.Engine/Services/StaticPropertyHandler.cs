@@ -222,7 +222,8 @@ internal sealed class StaticPropertyHandler
                             await handler._propertyInjector.Value.InjectPropertiesAsync(value, handler._sessionObjectBag,
                                 methodMetadata: null, _context.Events).ConfigureAwait(false);
                         }
-                        catch (Exception ex) when (injections.ContainsKey(value) || discoveryGraph != null || _context.EventsIfCreated?.DataRowScopes != null)
+                        catch (Exception ex) when (injections.ContainsKey(value) || discoveryGraph != null || _context.EventsIfCreated?.DataRowScopes != null
+                            || _context.EventsIfCreated?.InjectedDataSources != null)
                         {
                             // A later failure must not bypass cleanup of successful assignments.
                             graph.RecordFailure(ex);
@@ -292,7 +293,7 @@ internal sealed class StaticPropertyHandler
                         // identities still participate in ownership, without extra leases.
                         var initializationLevels = graph.Failure == null
                             ? graph.GetInitializationLevels(value)
-                            : graph.RecoverAssignments(value, injections);
+                            : graph.RecoverAssignments(value, injections, _context.EventsIfCreated?.InjectedDataSources);
                         if (scopeSnapshot != null) graph.IncludeScopeOwnership(scopeSnapshot);
                         if (discoveryGraph != null) graph.IncludeScopeOwnership(discoveryGraph);
                         // Publish all roots together before refreshing individual objects. An

@@ -294,20 +294,22 @@ internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
 
         internal enum InjectionEdge { Resolved, Assigned, Read }
 
-        internal SortedList<int, HashSet<object>> RecoverAssignments(object root, Dictionary<object, List<(object Value, InjectionEdge Kind)>> injections)
+        internal SortedList<int, HashSet<object>> RecoverAssignments(object root, Dictionary<object, List<(object Value, InjectionEdge Kind)>> injections,
+            IReadOnlyList<object>? dataSources = null)
         {
             if (!Children.ContainsKey(root)) Children.Add(root, []);
             Levels[0] = new(ReferenceComparer) { root };
-            if (!injections.ContainsKey(root)) return GetInitializationLevels(root);
+            // The fixture can hold only what a source returned, so a source is its own cleanup root.
+            if (dataSources != null) Levels[0].UnionWith(dataSources);
+            if (!injections.ContainsKey(root) && dataSources == null) return GetInitializationLevels(root);
 
             // A resolved parent can fail before its setter runs. Follow that edge to its
             // assignments without claiming ownership of it or unrelated data sources.
             var leased = new HashSet<object>(ReferenceComparer);
             foreach (var level in Levels.Values) leased.UnionWith(level);
             _assignmentEdges = new StaticPropertyGraph();
-            var reached = new HashSet<object>(ReferenceComparer) { root };
-            var pending = new Queue<object>();
-            pending.Enqueue(root);
+            var reached = new HashSet<object>(Levels[0], ReferenceComparer);
+            var pending = new Queue<object>(Levels[0]);
             while (pending.Count != 0)
             {
                 var target = pending.Dequeue();

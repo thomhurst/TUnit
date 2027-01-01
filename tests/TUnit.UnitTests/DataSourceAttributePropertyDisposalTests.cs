@@ -390,14 +390,8 @@ public class DataSourceAttributeStaticFixtureMultipleSourcesDisposalTests
         public string? Second { get; set; }
     }
 
-    [Test]
-    public async Task StaticFixture_WithTwoDisposableDataSourceAttributes_DisposesBothSourcesAndClients()
+    private static TUnit.Engine.Services.StaticPropertyHandler CreateHandler()
     {
-        Interlocked.Exchange(ref _sourceOneDisposed, 0);
-        Interlocked.Exchange(ref _sourceTwoDisposed, 0);
-        Interlocked.Exchange(ref _clientOneDisposed, 0);
-        Interlocked.Exchange(ref _clientTwoDisposed, 0);
-
         var session = new TestSessionContext(new TestDiscoveryContext(new BeforeTestDiscoveryContext { TestFilter = null }) { TestFilter = null })
         {
             Id = Guid.NewGuid().ToString("N"),
@@ -414,13 +408,23 @@ public class DataSourceAttributeStaticFixtureMultipleSourcesDisposalTests
             new Lazy<TUnit.Engine.Services.PropertyInjector>(() => injector),
             discoveryService,
             objectTracker);
-        var handler = new TUnit.Engine.Services.StaticPropertyHandler(
+        return new TUnit.Engine.Services.StaticPropertyHandler(
             null!,
             objectTracker,
             graphProvider,
             new Lazy<TUnit.Engine.Services.PropertyInjector>(() => injector),
             session);
+    }
 
+    [Test]
+    public async Task StaticFixture_WithTwoDisposableDataSourceAttributes_DisposesBothSourcesAndClients()
+    {
+        Interlocked.Exchange(ref _sourceOneDisposed, 0);
+        Interlocked.Exchange(ref _sourceTwoDisposed, 0);
+        Interlocked.Exchange(ref _clientOneDisposed, 0);
+        Interlocked.Exchange(ref _clientTwoDisposed, 0);
+
+        var handler = CreateHandler();
         var host = new StaticFixtureHost();
         var metadata = new TUnit.Core.StaticProperties.StaticPropertyMetadata
         {
@@ -446,6 +450,115 @@ public class DataSourceAttributeStaticFixtureMultipleSourcesDisposalTests
         await Assert.That(Volatile.Read(ref _sourceTwoDisposed)).IsEqualTo(1);
         await Assert.That(Volatile.Read(ref _clientOneDisposed)).IsEqualTo(1);
         await Assert.That(Volatile.Read(ref _clientTwoDisposed)).IsEqualTo(1);
+    }
+
+    public sealed class FailureClient : IDisposable
+    {
+        public int DisposeCount { get; private set; }
+        public void Dispose() => DisposeCount++;
+    }
+
+    public sealed class FailureSourceAttribute : Attribute, IDataSourceAttribute, IDisposable
+    {
+        public static readonly AsyncLocal<List<FailureSourceAttribute>?> Created = new();
+
+        public FailureSourceAttribute() => Created.Value?.Add(this);
+
+        public bool SkipIfEmpty { get; set; }
+        public bool DeferEnumeration { get; set; }
+        public bool Throws { get; set; }
+        public int DisposeCount { get; private set; }
+        public bool ClientDisposedFirst { get; private set; }
+
+        [ClassDataSource<FailureClient>(Shared = SharedType.Keyed, Key = nameof(FailureClient))]
+        public FailureClient? Client { get; set; }
+
+        public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata dataGeneratorMetadata)
+        {
+            await Task.CompletedTask;
+            if (Throws)
+            {
+                throw new InvalidOperationException("source failed");
+            }
+
+            yield return () => Task.FromResult<object?[]?>(["value"]);
+        }
+
+        public void Dispose()
+        {
+            DisposeCount++;
+            ClientDisposedFirst |= Client!.DisposeCount > 0;
+        }
+    }
+
+    public sealed class ThrowingSetterHost
+    {
+        [FailureSource]
+        public string? Value { get; set; }
+
+        [Arguments("other")]
+        public string? Throwing
+        {
+            get => null;
+            set => throw new InvalidOperationException("setter failed");
+        }
+    }
+
+    public sealed class ThrowingSourceHost
+    {
+        [FailureSource(Throws = true)]
+        public string? Value { get; set; }
+    }
+
+    public sealed class ThrowingInitializerHost : TUnit.Core.Interfaces.IAsyncInitializer
+    {
+        [FailureSource]
+        public string? Value { get; set; }
+
+        public TUnit.Core.Interfaces.IAsyncInitializer Broken => throw new InvalidOperationException("getter failed");
+
+        public Task InitializeAsync() => throw new InvalidOperationException("must not be initialized");
+    }
+
+    [Test]
+    [Arguments(typeof(ThrowingSetterHost), "setter failed")]
+    [Arguments(typeof(ThrowingSourceHost), "source failed")]
+    [Arguments(typeof(ThrowingInitializerHost), "getter failed")]
+    [NotInParallel(nameof(FailureClient))]
+    public async Task FailedStaticFixture_DisposesItsDataSourcesAndClients(Type hostType, string message)
+    {
+        var created = FailureSourceAttribute.Created.Value = [];
+        var host = hostType == typeof(ThrowingSetterHost) ? new ThrowingSetterHost()
+            : hostType == typeof(ThrowingSourceHost) ? new ThrowingSourceHost()
+            : (object)new ThrowingInitializerHost();
+        var handler = CreateHandler();
+        var metadata = new TUnit.Core.StaticProperties.StaticPropertyMetadata
+        {
+            DeclaringType = typeof(DataSourceAttributeStaticFixtureMultipleSourcesDisposalTests),
+            PropertyName = "Failed_" + Guid.NewGuid().ToString("N"),
+            PropertyType = hostType,
+            InitializerAsync = () => Task.FromResult<object?>(host)
+        };
+
+        Exception? error = null;
+        try
+        {
+            await handler.InitializeStaticPropertiesAsync([metadata], CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            error = ex;
+        }
+
+        await Assert.That(error?.ToString()).Contains(message);
+        var source = created.Single(static x => x.Client is not null);
+        await Assert.That(source.DisposeCount).IsEqualTo(0);
+
+        await handler.DisposeStaticPropertiesAsync([], []);
+
+        await Assert.That(source.DisposeCount).IsEqualTo(1);
+        await Assert.That(source.ClientDisposedFirst).IsFalse();
+        await Assert.That(source.Client!.DisposeCount).IsEqualTo(1);
     }
 }
 
@@ -648,5 +761,159 @@ public class DataSourceAttributeOwnershipReplayTests
         }
 
         await Assert.That(replayed[0]).IsNotSameReferenceAs(replayed[1]);
+    }
+
+    public sealed class Wrapper
+    {
+        [ClassDataSource<Fixture>]
+        public Fixture? Child { get; set; }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task DistinctWrappers_InjectTheirSharedChildOnce(bool sameTest)
+    {
+        var lifecycle = CreateLifecycle();
+        var child = new Fixture();
+        var first = new TestContextEvents();
+        var second = sameTest ? first : new TestContextEvents();
+        var gate = GatedSourceAttribute.Gate.Value = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Without coordination, both calls find the child's property empty before the gate opens.
+        var registrations = new[]
+        {
+            lifecycle.RegisterArgumentsAsync([new Wrapper { Child = child }], new(), null, first),
+            lifecycle.RegisterArgumentsAsync([new Wrapper { Child = child }], new(), null, second)
+        };
+        gate.SetResult(true);
+        await Task.WhenAll(registrations);
+
+        await Assert.That(first.InjectedDataSources!.Count).IsEqualTo(1);
+        await Assert.That(second.InjectedDataSources!.Count).IsEqualTo(1);
+        await Assert.That(second.InjectedDataSources[0]).IsSameReferenceAs(first.InjectedDataSources[0]);
+    }
+
+    public sealed class CyclicFixture
+    {
+        [GatedSource]
+        public string? Value { get; set; }
+
+        [ClassDataSource<Client>]
+        public object? Other { get; set; }
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task ObjectsReferencingEachOther_RegisterInParallel(CancellationToken cancellationToken)
+    {
+        var lifecycle = CreateLifecycle();
+        var left = new CyclicFixture();
+        var right = new CyclicFixture { Other = left };
+        left.Other = right;
+        var first = new TestContextEvents();
+        var second = new TestContextEvents();
+        var gate = GatedSourceAttribute.Gate.Value = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var registrations = new[]
+        {
+            lifecycle.RegisterArgumentsAsync([left], new(), null, first, cancellationToken),
+            lifecycle.RegisterArgumentsAsync([right], new(), null, second, cancellationToken)
+        };
+        gate.SetResult(true);
+        await Task.WhenAll(registrations);
+
+        await Assert.That(first.InjectedDataSources!.Count).IsEqualTo(2);
+        await Assert.That(second.InjectedDataSources!.Count).IsEqualTo(2);
+    }
+
+    public sealed class FailingFixture(Exception error) : TUnit.Core.Interfaces.IAsyncDiscoveryInitializer
+    {
+        public int InitializeCount;
+
+        [GatedSource]
+        public string? Value { get; set; }
+
+        public Task InitializeAsync()
+        {
+            Interlocked.Increment(ref InitializeCount);
+            return Task.FromException(error);
+        }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task FailedInitialization_StillReplaysSourcesToEveryCaller(bool cancelled)
+    {
+        var lifecycle = CreateLifecycle();
+        var fixture = new FailingFixture(cancelled ? new OperationCanceledException() : new InvalidOperationException("failed"));
+        var events = new[] { new TestContextEvents(), new TestContextEvents(), new TestContextEvents() };
+        var gate = GatedSourceAttribute.Gate.Value = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var initializing = lifecycle.EnsureInitializedAsync(fixture, events: events[0]).AsTask();
+        var waiting = lifecycle.EnsureInitializedAsync(fixture, events: events[1]).AsTask();
+        await Assert.That(waiting.IsCompleted).IsFalse();
+        gate.SetResult(true);
+        await AssertFails(initializing);
+        await AssertFails(waiting);
+        await AssertFails(lifecycle.EnsureInitializedAsync(fixture, events: events[2]).AsTask());
+
+        await Assert.That(fixture.InitializeCount).IsEqualTo(1);
+        var source = events[0].InjectedDataSources!.Single();
+        foreach (var caller in events)
+        {
+            await Assert.That(caller.InjectedDataSources).IsNotNull();
+            await Assert.That(caller.InjectedDataSources!.Single()).IsSameReferenceAs(source);
+        }
+
+        async Task AssertFails(Task task)
+        {
+            Exception? error = null;
+            try
+            {
+                await task;
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+
+            await Assert.That(error is OperationCanceledException).IsEqualTo(cancelled);
+            await Assert.That(error).IsNotNull();
+        }
+    }
+
+    public sealed class FailingSourceAttribute : Attribute, IDataSourceAttribute
+    {
+        public bool SkipIfEmpty { get; set; }
+        public bool DeferEnumeration { get; set; }
+
+        public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata dataGeneratorMetadata)
+        {
+            await Task.CompletedTask;
+            yield return () => Task.FromResult<object?[]?>([new FailingFixture(new InvalidOperationException("failed"))]);
+        }
+    }
+
+    public sealed class FailingOwner
+    {
+        [FailingSource]
+        public FailingFixture? Child { get; set; }
+    }
+
+    [Test]
+    public async Task OwnerOfFailedValue_ReplaysTheValuesSources()
+    {
+        var lifecycle = CreateLifecycle();
+        var owner = new FailingOwner();
+        var first = new TestContextEvents();
+        var second = new TestContextEvents();
+
+        await Assert.That(async () => await lifecycle.EnsureInitializedAsync(owner, events: first)).ThrowsException();
+        await Assert.That(async () => await lifecycle.EnsureInitializedAsync(owner, events: second)).ThrowsException();
+
+        await Assert.That(second.InjectedDataSources).IsNotNull();
+        await Assert.That(second.InjectedDataSources!.Single()).IsSameReferenceAs(first.InjectedDataSources!.Single());
     }
 }

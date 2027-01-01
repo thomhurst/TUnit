@@ -32,6 +32,11 @@ internal sealed class PropertyInjector
     // A filled property is not injected again, so tests that reuse the object get its sources from here.
     private readonly ConditionalWeakTable<object, List<object>> _injectedDataSources = new();
 
+    // Tests register in parallel and can reach the same object through different arguments. Without a
+    // gate, each could find a property empty and inject its own value, so the losing tests would not
+    // hold the sources behind the surviving one.
+    private readonly ConditionalWeakTable<object, SemaphoreSlim> _injectionGates = new();
+
     public PropertyInjector(Lazy<IInitializationCallback> initializationCallback, string testSessionId)
     {
         _initializationCallback = initializationCallback;
@@ -267,7 +272,18 @@ internal sealed class PropertyInjector
 
             if (plan.HasProperties)
             {
-                await InjectPropertiesFromPlanAsync(instance, plan, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
+                // Held only while filling this object's own properties, never while walking into the
+                // objects they already hold: those can reference each other, and would deadlock.
+                var gate = _injectionGates.GetValue(instance, static _ => new SemaphoreSlim(1, 1));
+                await gate.WaitAsync(cancellationToken);
+                try
+                {
+                    await InjectPropertiesFromPlanAsync(instance, plan, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
+                }
+                finally
+                {
+                    gate.Release();
+                }
             }
 
             // Recurse into nested properties
@@ -533,8 +549,14 @@ internal sealed class PropertyInjector
             return;
         }
 
-        await InjectPropertiesRecursiveAsync(propertyValue, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
-        RecordNestedDataSources(owner, propertyValue);
+        try
+        {
+            await InjectPropertiesRecursiveAsync(propertyValue, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
+        }
+        finally
+        {
+            RecordNestedDataSources(owner, propertyValue);
+        }
     }
 
     private Task ResolveAndCacheSourceGeneratedPropertiesAsync(
@@ -639,12 +661,6 @@ internal sealed class PropertyInjector
             return null;
         }
 
-        if (PropertyInjectionCache.HasInjectableProperties(dataSource.GetType()))
-        {
-            RecordInjectedDataSource(context.Instance, dataSource);
-            RecordNestedDataSources(context.Instance, dataSource);
-        }
-
         var dataGeneratorMetadata = CreateDataGeneratorMetadata(context, dataSource);
 
         var dataRows = dataSource.GetDataRowsAsync(dataGeneratorMetadata);
@@ -668,13 +684,19 @@ internal sealed class PropertyInjector
                 // EnsureInitializedAsync handles property injection and initialization.
                 // ObjectInitializer is phase-aware: during Discovery phase, only IAsyncDiscoveryInitializer
                 // objects are initialized; regular IAsyncInitializer objects are deferred to Execution phase.
-                await _initializationCallback.Value.EnsureInitializedAsync(
-                    value,
-                    context.ObjectBag,
-                    context.MethodMetadata,
-                    context.Events,
-                    cancellationToken);
-                RecordNestedDataSources(context.Instance, value);
+                try
+                {
+                    await _initializationCallback.Value.EnsureInitializedAsync(
+                        value,
+                        context.ObjectBag,
+                        context.MethodMetadata,
+                        context.Events,
+                        cancellationToken);
+                }
+                finally
+                {
+                    RecordNestedDataSources(context.Instance, value);
+                }
 
                 return value;
             }
@@ -693,12 +715,23 @@ internal sealed class PropertyInjector
         }
 
         // Ensure the data source is initialized
-        return await _initializationCallback.Value.EnsureInitializedAsync(
-            dataSource,
-            context.ObjectBag,
-            context.MethodMetadata,
-            context.Events,
-            cancellationToken);
+        try
+        {
+            return await _initializationCallback.Value.EnsureInitializedAsync(
+                dataSource,
+                context.ObjectBag,
+                context.MethodMetadata,
+                context.Events,
+                cancellationToken);
+        }
+        finally
+        {
+            if (PropertyInjectionCache.HasInjectableProperties(dataSource.GetType()))
+            {
+                RecordInjectedDataSource(context.Instance, dataSource);
+                RecordNestedDataSources(context.Instance, dataSource);
+            }
+        }
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Metadata creation handles both modes")]

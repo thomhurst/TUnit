@@ -38,10 +38,6 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     // for the rest of the session once their test has finished (#7260).
     private readonly ConditionalWeakTable<object, TaskCompletionSource<bool>> _initializationTasks = new();
 
-    // Tests register in parallel. Without a gate, each test sharing an argument could find the same
-    // property empty and inject its own value, so the losing tests would not hold the surviving one.
-    private readonly ConditionalWeakTable<object, SemaphoreSlim> _registrationGates = new();
-
 #if NET
     // Gates span creation so only the first caller for a given object creates a trace span.
     // Subsequent callers (concurrent tests sharing the same object) skip span creation
@@ -157,27 +153,8 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             return Task.CompletedTask;
         }
 
-        return RegisterInjectableObjectAsync(instance, objectBag, methodMetadata, events, cancellationToken);
-    }
-
-    private async Task RegisterInjectableObjectAsync(
-        object instance,
-        ConcurrentDictionary<string, object?> objectBag,
-        MethodMetadata? methodMetadata,
-        TestContextEvents events,
-        CancellationToken cancellationToken)
-    {
-        var gate = _registrationGates.GetValue(instance, static _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            // Inject properties during registration
-            await PropertyInjector.InjectPropertiesAsync(instance, objectBag, methodMetadata, events, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            gate.Release();
-        }
+        // Inject properties during registration
+        return PropertyInjector.InjectPropertiesAsync(instance, objectBag, methodMetadata, events, cancellationToken);
     }
 
     /// <summary>
@@ -621,6 +598,9 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         // Fast path: already processed by this service
         if (_initializationTasks.TryGetValue(obj, out var existingTcs) && existingTcs.Task.IsCompleted)
         {
+            // A failed object is still tracked by this test, so it needs the recorded sources too.
+            PropertyInjector.ReplayInjectedDataSources(obj, events);
+
             if (existingTcs.Task.IsFaulted || existingTcs.Task.IsCanceled)
             {
                 await existingTcs.Task.ConfigureAwait(false);
@@ -629,7 +609,6 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             // EnsureInitializedAsync is only called during discovery (from PropertyInjector).
             // If the object is shared and has already been processed, just return it.
             // Regular IAsyncInitializer objects will be initialized during execution via InitializeTrackedObjectsAsync.
-            PropertyInjector.ReplayInjectedDataSources(obj, events);
             return obj;
         }
 
@@ -671,10 +650,17 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         }
         else
         {
-            await existingTcs.Task.ConfigureAwait(false);
+            try
+            {
+                await existingTcs.Task.ConfigureAwait(false);
+            }
+            finally
+            {
+                // Only now has the initializing caller recorded every source, even if it failed.
+                PropertyInjector.ReplayInjectedDataSources(obj, events);
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
-            // Only now has the initializing caller recorded every source.
-            PropertyInjector.ReplayInjectedDataSources(obj, events);
         }
 
         return obj;
