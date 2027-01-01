@@ -16,7 +16,6 @@ namespace TUnit.Engine.Scheduling;
 internal sealed class TestScheduler : ITestScheduler
 {
     private readonly TUnitFrameworkLogger _logger;
-    private readonly ITestGroupingService _groupingService;
     private readonly ITUnitMessageBus _messageBus;
     private readonly TestStateManager _testStateManager;
     private readonly TestRunner _testRunner;
@@ -42,7 +41,6 @@ internal sealed class TestScheduler : ITestScheduler
 
     public TestScheduler(
         TUnitFrameworkLogger logger,
-        ITestGroupingService groupingService,
         ITUnitMessageBus messageBus,
         MaxParallelismLimiter maxParallelismLimiter,
         TestStateManager testStateManager,
@@ -58,7 +56,6 @@ internal sealed class TestScheduler : ITestScheduler
         _scopeOpenings = scopeOpenings;
         _logger = logger;
         _parallelLimitLockProvider = parallelLimitLockProvider;
-        _groupingService = groupingService;
         _messageBus = messageBus;
         _testStateManager = testStateManager;
         _testRunner = testRunner;
@@ -69,7 +66,7 @@ internal sealed class TestScheduler : ITestScheduler
         _dynamicTestQueue = dynamicTestQueue;
 
         _maxParallelismLimiter = maxParallelismLimiter;
-        _planner = new TestGraphPlanner(groupingService, parallelLimitLockProvider, maxParallelismLimiter, logger);
+        _planner = new TestGraphPlanner(parallelLimitLockProvider, maxParallelismLimiter, logger);
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]

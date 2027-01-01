@@ -262,7 +262,6 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
                 maxParallelismLimiter));
 
         // Create scheduler configuration from command line options
-        var testGroupingService = Register<ITestGroupingService>(new TestGroupingService(Logger));
         var circularDependencyDetector = Register(new CircularDependencyDetector());
 
         var staticPropertyHandler = Register(new StaticPropertyHandler(Logger, objectTracker, trackableObjectGraphProvider, lazyPropertyInjector, ContextProvider.TestSessionContext, afterHookPairTracker.FixtureCleanup));
@@ -273,7 +272,6 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
 
         var testScheduler = Register<ITestScheduler>(new TestScheduler(
             Logger,
-            testGroupingService,
             MessageBus,
             maxParallelismLimiter,
             testStateManager,

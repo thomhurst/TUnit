@@ -329,7 +329,7 @@ internal static class SchedulingTestSupport
             Runner = CreateRunner(out var coordinator, Budget, failFast: failFast);
             Coordinator = coordinator;
             Queue = new DynamicTestQueue(new FakeMessageBus());
-            Planner = new TestGraphPlanner(new TestGroupingService(CreateQuietLogger()), Locks, Budget, CreateQuietLogger());
+            Planner = new TestGraphPlanner(Locks, Budget, CreateQuietLogger());
         }
 
         public MaxParallelismLimiter Budget { get; }
