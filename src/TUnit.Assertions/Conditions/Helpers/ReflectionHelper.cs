@@ -23,7 +23,7 @@ internal static class ReflectionHelper
     /// <summary>
     /// Gets all public instance properties and fields to compare for structural equivalency.
     /// Filters out indexed properties (like indexers) that require parameters, and keeps only
-    /// the most derived declaration of a name when a derived type hides a base one.
+    /// the most derived comparable declaration of a name when a derived type hides a base one.
     /// Result is cached per <see cref="Type"/>. Returned as an array so <c>foreach</c>
     /// uses the language's array iteration pattern with no enumerator allocation.
     /// </summary>
@@ -37,51 +37,36 @@ internal static class ReflectionHelper
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Caller annotates the type with PublicProperties | PublicFields; the cache delegate forwards the same access requirements")]
     private static MemberInfo[] BuildMembersToCompare(Type type)
     {
-        // Indexed properties (like this[int index]) are not name-addressable members, so they
-        // are dropped before name resolution: every indexer is called "Item" and they would
-        // otherwise all collide with one another.
-        var candidates = new List<MemberInfo>();
+        var members = new List<MemberInfo>();
 
-        foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        // Filter out indexed properties (properties with parameters like this[int index])
+        // and members whose type is a ref struct (IsByRefLike). Ref structs cannot be boxed,
+        // so PropertyInfo.GetValue / FieldInfo.GetValue throws NotSupportedException on them.
+        // Common offender: ReadOnlyMemory<T>.Span returns ReadOnlySpan<T>.
+        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        foreach (var prop in properties)
         {
-            if (prop.GetIndexParameters().Length == 0)
+            if (prop.GetIndexParameters().Length == 0
+                && prop.CanRead
+                && prop.GetMethod?.IsPublic == true
+                && !IsByRefLike(prop.PropertyType))
             {
-                candidates.Add(prop);
+                members.Add(prop);
             }
         }
 
         foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
         {
-            candidates.Add(field);
-        }
-
-        // Resolve name collisions before filtering, so that what we keep is the declaration C#
-        // itself would bind for a reference of this type.
-        ResolveHiddenMembers(candidates);
-
-        var members = new List<MemberInfo>(candidates.Count);
-        foreach (var member in candidates)
-        {
-            // Skip members whose type is a ref struct (IsByRefLike). Ref structs cannot be
-            // boxed, so PropertyInfo.GetValue / FieldInfo.GetValue throws NotSupportedException
-            // on them. Common offender: ReadOnlyMemory<T>.Span returns ReadOnlySpan<T>.
-            if (member is PropertyInfo prop)
+            if (!IsByRefLike(field.FieldType))
             {
-                if (prop.CanRead
-                    && prop.GetMethod?.IsPublic == true
-                    && !IsByRefLike(prop.PropertyType))
-                {
-                    members.Add(prop);
-                }
-            }
-            else if (member is FieldInfo field)
-            {
-                if (!IsByRefLike(field.FieldType))
-                {
-                    members.Add(field);
-                }
+                members.Add(field);
             }
         }
+
+        // Resolve name collisions among the comparable members only. When the most derived
+        // declaration of a name cannot be compared (set-only, a non-public getter, a ref struct),
+        // the most derived one that can still is compared, so the name is not silently dropped.
+        ResolveHiddenMembers(members);
 
         return members.ToArray();
     }
@@ -96,7 +81,7 @@ internal static class ReflectionHelper
     /// name: comparing both would visit the same name twice and report it twice, with different
     /// values, in one failure message. C# binds the most derived declaration for a reference of
     /// the type being walked, and the walk starts from <c>GetType()</c>, so the most derived
-    /// declaration is the one kept and the hidden base declaration is dropped.
+    /// declaration passed in is the one kept and the hidden base declarations are dropped.
     /// </remarks>
     private static void ResolveHiddenMembers(List<MemberInfo> members)
     {
@@ -208,7 +193,9 @@ internal static class ReflectionHelper
     /// <summary>
     /// Gets the member (property or field) a structural comparison uses for a name on a type.
     /// A name <see cref="GetMembersToCompare"/> keeps resolves to the same declaration, so a name hidden
-    /// by a more derived declaration resolves to the derived one rather than being ambiguous.
+    /// by a more derived declaration resolves to the declaration that is compared rather than being
+    /// ambiguous. Otherwise a public property with a non-public getter is still read by name;
+    /// indexers, ref struct properties and set-only properties have no member.
     /// </summary>
     /// <param name="type">The type to search.</param>
     /// <param name="name">The member name to find.</param>
@@ -218,36 +205,13 @@ internal static class ReflectionHelper
         Type type,
         string name)
     {
-        if (_memberLookupCache.GetOrAdd(type, BuildMemberLookup).TryGetValue(name, out var member))
-        {
-            return member;
-        }
-
-        // Not a member GetMembersToCompare would compare, but still one the type exposes by
-        // name, such as a public property with a non-public getter. Resolve it the way a plain
-        // by-name lookup does, so such a member is read rather than treated as missing.
-        try
-        {
-            var property = type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
-            if (property != null)
-            {
-                // A set-only property has nothing to read, and must not fall through to a
-                // field it hides.
-                return property.CanRead ? property : null;
-            }
-
-            return type.GetField(name, BindingFlags.Public | BindingFlags.Instance);
-        }
-        catch (AmbiguousMatchException)
-        {
-            // Only reachable when the most derived declaration of the name is not comparable
-            // (it is not in the lookup) and hides a base one. Returning a hidden base declaration
-            // would compare a value C# cannot bind through this type, so the name has no member.
-            return null;
-        }
+        return _memberLookupCache.GetOrAdd(type, BuildMemberLookup).TryGetValue(name, out var member)
+            ? member
+            : null;
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Caller annotates the type with PublicProperties | PublicFields; the cache delegate forwards the same access requirements")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Caller annotates the type with PublicProperties | PublicFields; the cache delegate forwards the same access requirements")]
     private static Dictionary<string, MemberInfo> BuildMemberLookup(Type type)
     {
         var members = GetMembersToCompare(type);
@@ -258,6 +222,32 @@ internal static class ReflectionHelper
             // Hidden declarations are already resolved, so each name appears once; the indexer
             // keeps this total even if a future filter change reintroduces a collision.
             lookup[member.Name] = member;
+        }
+
+        // A public property with a non-public getter is not one the type contributes to the
+        // comparison, but the other side can still name it, and it is read through its getter
+        // rather than treated as missing. Only names with no comparable declaration are added,
+        // and only readable, non-indexed properties whose value can be boxed: an indexer needs
+        // arguments and a ref struct cannot be boxed, so those names stay unresolved.
+        List<MemberInfo>? readable = null;
+        foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!lookup.ContainsKey(prop.Name)
+                && prop.GetIndexParameters().Length == 0
+                && prop.CanRead
+                && !IsByRefLike(prop.PropertyType))
+            {
+                (readable ??= []).Add(prop);
+            }
+        }
+
+        if (readable is not null)
+        {
+            ResolveHiddenMembers(readable);
+            foreach (var member in readable)
+            {
+                lookup[member.Name] = member;
+            }
         }
 
         return lookup;
