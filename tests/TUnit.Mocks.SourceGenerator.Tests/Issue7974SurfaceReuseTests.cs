@@ -443,14 +443,17 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
         """;
 
     [Test]
-    public async Task Net8_Referenced_Surface_Is_Reused_And_Supplemented_With_Ref_Struct_Overloads()
+    [Arguments("v8.0")]
+    [Arguments("v9.0")]
+    public async Task Referenced_Surface_Without_Ref_Struct_Overloads_Is_Reused_And_Supplemented(string framework)
     {
         // Setup overloads for ref-struct parameters are #if NET9_0_OR_GREATER gated, so a net8
         // producer's surface has none and configures no matcher for those arguments. Refusing
         // reuse would make every other setup it contains ambiguous (CS0121). Instead only the
         // missing overloads are emitted, and the implementation adopts the producer's matcher
-        // layout. A net9+ producer needs neither. TUnit.Mocks.Tests runs both kinds of setup
-        // against a real net8.0 producer.
+        // layout. A net9.0 producer may have resolved a TUnit.Mocks without RefStructArg<T> and
+        // needs the same (#8173); a newer one needs neither. TUnit.Mocks.Tests runs both kinds of
+        // setup against real net8.0 and net9.0 producers.
         var fingerprint = ExtractEmittedSpanProcessorFingerprint();
         var consumer = """
             using TUnit.Mocks;
@@ -462,16 +465,16 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
             }
             """;
 
-        var net8Reference = CreateSpanProcessorProducerReference(fingerprint, declareNet8Framework: true);
-        var net8Sources = RunGenerator(consumer, [net8Reference]);
-        await Assert.That(FindMemberSurfaceClass(net8Sources)).IsNull();
-        var supplement = net8Sources.Single(source => source.Contains("internal static class ExternalLib_ISpanProcessor_MockMemberPolyfills"));
+        var olderReference = CreateSpanProcessorProducerReference(fingerprint, framework);
+        var olderSources = RunGenerator(consumer, [olderReference]);
+        await Assert.That(FindMemberSurfaceClass(olderSources)).IsNull();
+        var supplement = olderSources.Single(source => source.Contains("internal static class ExternalLib_ISpanProcessor_MockMemberPolyfills"));
         await Assert.That(supplement).Contains("Process(this global::TUnit.Mocks.Mock<global::ExternalLib.ISpanProcessor> mock, global::TUnit.Mocks.Arguments.RefStructArg<global::ExternalLib.PayloadBuffer> data)");
         await Assert.That(supplement).DoesNotContain("data.Matcher");
-        await Assert.That(net8Sources.Single(source => source.Contains("class ISpanProcessorMockImpl"))).DoesNotContain("new object?[] { null }");
+        await Assert.That(olderSources.Single(source => source.Contains("class ISpanProcessorMockImpl"))).DoesNotContain("new object?[] { null }");
 
-        var net9Reference = CreateSpanProcessorProducerReference(fingerprint, declareNet8Framework: false);
-        var reusedSources = RunGenerator(consumer, [net9Reference]);
+        var newerReference = CreateSpanProcessorProducerReference(fingerprint, framework: null);
+        var reusedSources = RunGenerator(consumer, [newerReference]);
         await Assert.That(FindMemberSurfaceClass(reusedSources)).IsNull();
         await Assert.That(reusedSources.Any(source => source.Contains("_MockMemberPolyfills"))).IsFalse();
         await Assert.That(reusedSources.Single(source => source.Contains("class ISpanProcessorMockImpl"))).Contains("new object?[] { null }");
@@ -479,13 +482,13 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
 
     /// <summary>
     /// Compiles the span processor plus a hand-written referenced surface carrying the harvested
-    /// fingerprint, shaped as a net8 producer's member surface: the extension accepts only the
+    /// fingerprint, shaped as a net8.0 or net9.0 producer's member surface: the extension accepts only the
     /// value-shaped call, with no RefStructArg matcher overload.
     /// </summary>
-    private MetadataReference CreateSpanProcessorProducerReference(string fingerprint, bool declareNet8Framework)
+    private MetadataReference CreateSpanProcessorProducerReference(string fingerprint, string? framework)
     {
-        var attribute = declareNet8Framework
-            ? "[assembly: System.Runtime.Versioning.TargetFramework(\".NETCoreApp,Version=v8.0\")]\n\n"
+        var attribute = framework is not null
+            ? $"[assembly: System.Runtime.Versioning.TargetFramework(\".NETCoreApp,Version={framework}\")]\n\n"
             : string.Empty;
 
         var producer = $$"""

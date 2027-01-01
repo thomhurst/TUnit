@@ -195,18 +195,26 @@ internal static class MockMembersBuilder
                     GenerateUnifiedSealedClass(writer, method, safeName, instanceEventArray, model.Visibility, model);
                 }
             }
-            else if (model.MemberSurfacePolyfillsMissing)
+            else if (model.MemberSurfacePolyfillsMissing || model.MemberSurfaceRefStructOverloadsMissing)
             {
                 // A referenced surface built against a framework older than net9.0 carries neither
                 // the control polyfills nor the RefStructArg<T> setup overloads in its compiled
-                // class (their source is #if NET9_0_OR_GREATER gated). Emit just those here;
+                // class (their source is #if NET9_0_OR_GREATER gated). One built for net9.0 itself
+                // lacks only the overloads (#8173). Emit just what is missing here;
                 // everything the referenced class does contain must stay out, or each call to it
                 // becomes ambiguous (CS0121). The class is internal because every consumer of that
                 // surface emits its own copy, and public copies would clash between them.
                 using (writer.Block($"internal static class {safeName}_MockMemberPolyfills"))
                 {
-                    GenerateMockControlPolyfills(writer, model, isFirstMember: true);
-                    GenerateRefStructOverloadPolyfills(writer, model, safeName);
+                    if (model.MemberSurfacePolyfillsMissing)
+                    {
+                        GenerateMockControlPolyfills(writer, model, isFirstMember: true);
+                    }
+
+                    if (model.MemberSurfaceRefStructOverloadsMissing)
+                    {
+                        GenerateRefStructOverloadPolyfills(writer, model, safeName);
+                    }
                 }
             }
         }
@@ -554,7 +562,7 @@ internal static class MockMembersBuilder
         var wrapperTypeName = GetWrapperTypeName(safeName, method, model);
         var typeConstraints = GetCombinedConstraintClauses(model, method);
         var matchableParams = method.Parameters.Where(p => p.Direction != ParameterDirection.Out && !p.IsRefStruct).ToList();
-        var hasRefStructParams = method.HasRefStructParams;
+        var hasRefStructParams = method.HasRefStructArgOverloads;
         var allNonOutParams = method.Parameters.Where(p => p.Direction != ParameterDirection.Out).ToList();
 
         // Ref struct returns use the void wrapper (can't use ref structs as generic type args)
@@ -972,7 +980,7 @@ internal static class MockMembersBuilder
             return;
         }
 
-        if (method.HasRefStructParams)
+        if (method.HasRefStructArgOverloads)
         {
             writer.AppendLine("#if NET9_0_OR_GREATER");
             EmitMemberMethodBody(writer, method, model, safeName, includeRefStructArgs: true, captureModelTypeParameters: false, receiverIsThis: false);
@@ -995,7 +1003,7 @@ internal static class MockMembersBuilder
     }
 
     /// <summary>
-    /// The <c>RefStructArg&lt;T&gt;</c> setup overloads a reused pre-net9.0 surface was compiled
+    /// The <c>RefStructArg&lt;T&gt;</c> setup overloads a reused surface was compiled
     /// without. They return that surface's call wrappers and use its matcher layout, which has no
     /// slot for ref-struct arguments (<see cref="MockMemberModel.OmitsRefStructArguments"/>);
     /// <c>RefStructArg&lt;T&gt;.Any</c> is the only matcher, so leaving it out loses nothing.
@@ -1004,7 +1012,7 @@ internal static class MockMembersBuilder
     {
         var methods = ApplyOutDisambiguation(new EquatableArray<MockMemberModel>(
                 model.Methods.Where(IsConfigurableMethod).ToImmutableArray()))
-            .Where(m => m.HasRefStructParams)
+            .Where(m => m.HasRefStructArgOverloads)
             .ToList();
         if (methods.Count == 0)
         {
@@ -1063,7 +1071,7 @@ internal static class MockMembersBuilder
     // emission coverage regression verifies that no conditional signature is hidden.
     internal static void GenerateGenericMethodMembersInCurrentBlock(CodeWriter writer, MockMemberModel method, MockTypeModel model, string safeName, bool includeAllFrameworkOverloads = false)
     {
-        if (method.HasRefStructParams)
+        if (method.HasRefStructArgOverloads)
         {
             if (!includeAllFrameworkOverloads) writer.AppendLine("#if NET9_0_OR_GREATER");
             EmitMemberMethodBody(writer, method, model, safeName, includeRefStructArgs: true, captureModelTypeParameters: true, receiverIsThis: false);
@@ -1290,7 +1298,7 @@ internal static class MockMembersBuilder
 
     internal static void GenerateGenericMethodMembersForWrapper(CodeWriter writer, MockMemberModel method, MockTypeModel model, string safeName)
     {
-        if (method.HasRefStructParams)
+        if (method.HasRefStructArgOverloads)
         {
             writer.AppendLine("#if NET9_0_OR_GREATER");
             EmitMemberMethodBody(writer, method, model, safeName, includeRefStructArgs: true, captureModelTypeParameters: true, receiverIsThis: true);

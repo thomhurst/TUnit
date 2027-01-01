@@ -250,7 +250,8 @@ internal static class MockSurfaceFingerprint
 /// <para>
 /// A surface built for a framework older than net9.0 is still reused: refusing it would make every
 /// setup its class does contain ambiguous. The consumer adopts its matcher layout and emits only the
-/// members it lacks (<see cref="MockTypeModel.MemberSurfacePolyfillsMissing"/>).
+/// members it lacks (<see cref="MockTypeModel.MemberSurfacePolyfillsMissing"/>,
+/// <see cref="MockTypeModel.MemberSurfaceRefStructOverloadsMissing"/>).
 /// </para>
 /// <para>
 /// If any check fails the model keeps its own ids and emits its own surface, preserving the
@@ -302,7 +303,9 @@ internal static class MockSurfaceReuse
         }
 
         var polyfillsMissing = ReferencedSurfaceLacksNet9Polyfills(surfaceClass);
-        if (polyfillsMissing)
+        var refStructOverloadsMissing = PrimarySurfaceMethods(effective).Any(static method => method.HasRefStructArgOverloads)
+            && (polyfillsMissing || IsNet9SurfaceWithoutRefStructArg(surfaceClass));
+        if (refStructOverloadsMissing)
         {
             effective = OmitRefStructArguments(effective);
         }
@@ -324,6 +327,7 @@ internal static class MockSurfaceReuse
         {
             MemberSurfaceDeclaredElsewhere = true,
             MemberSurfacePolyfillsMissing = polyfillsMissing,
+            MemberSurfaceRefStructOverloadsMissing = refStructOverloadsMissing,
         };
     }
 
@@ -453,11 +457,11 @@ internal static class MockSurfaceReuse
             return multiModel;
         }
 
-        return primaryModel.MemberSurfacePolyfillsMissing ? OmitRefStructArguments(remapped) : remapped;
+        return primaryModel.MemberSurfaceRefStructOverloadsMissing ? OmitRefStructArguments(remapped) : remapped;
     }
 
     /// <summary>
-    /// Switches the primary type's methods to the matcher layout of a reused pre-net9.0 surface, with
+    /// Switches the primary type's methods to the matcher layout of a reused surface without ref-struct slots, with
     /// every slot that shares their ids. The additional interfaces of a multi-type mock are configured
     /// through locally emitted pair surfaces and keep this compilation's layout.
     /// </summary>
@@ -467,7 +471,7 @@ internal static class MockSurfaceReuse
         return model with
         {
             Methods = new EquatableArray<MockMemberModel>(model.Methods
-                .Select(method => method.HasRefStructParams && surfaceIds.Contains(method.MemberId)
+                .Select(method => method.HasRefStructArgOverloads && surfaceIds.Contains(method.MemberId)
                     ? method with { OmitsRefStructArguments = true }
                     : method)
                 .ToImmutableArray()),
@@ -643,7 +647,7 @@ internal static class MockSurfaceReuse
     /// <summary>
     /// The generic-method members of the generated <c>{safeName}Mock</c> wrapper are emitted even
     /// under reuse, and they construct the typed call wrapper by name; so do the ref-struct
-    /// overloads supplementing a pre-net9.0 surface. That class now comes from the referenced
+    /// overloads supplementing a surface compiled without them. That class now comes from the referenced
     /// assembly, so it must exist with an accessible constructor.
     /// </summary>
     private static bool CallWrappersAccessible(MockTypeModel model, Compilation compilation)
@@ -686,15 +690,31 @@ internal static class MockSurfaceReuse
         => !TargetsNet9OrGreater(surfaceClass.ContainingAssembly);
 
     /// <summary>
+    /// A net9.0 assembly compiles the <c>NET9_0_OR_GREATER</c> branches, but may have resolved the
+    /// net8.0 TUnit.Mocks asset, which has no <c>RefStructArg&lt;T&gt;</c> (#8173). Packages that still
+    /// had a net9.0 asset did have it, so the surface's own signatures decide.
+    /// </summary>
+    private static bool IsNet9SurfaceWithoutRefStructArg(INamedTypeSymbol surfaceClass)
+        => GetTargetFrameworkMajorVersion(surfaceClass.ContainingAssembly) == 9
+            && !surfaceClass.GetMembers()
+                .OfType<IMethodSymbol>()
+                .Any(static method => method.Parameters.Any(static parameter =>
+                    parameter.Type is INamedTypeSymbol { MetadataName: "RefStructArg`1" } type
+                    && type.ContainingNamespace.ToDisplayString() == "TUnit.Mocks.Arguments"));
+
+    /// <summary>
     /// Whether <paramref name="assembly"/> targets .NET 9 or later — internal so tests can pin the
     /// framework-name parsing against source-declared attributes (a real build's SDK emits the
     /// attribute into the PE, but Roslyn drops source-declared copies when emitting in memory).
     /// </summary>
     internal static bool TargetsNet9OrGreater(IAssemblySymbol? assembly)
+        => GetTargetFrameworkMajorVersion(assembly) is not < 9;
+
+    private static int? GetTargetFrameworkMajorVersion(IAssemblySymbol? assembly)
     {
         if (assembly is null)
         {
-            return true;
+            return null;
         }
 
         foreach (var attribute in assembly.GetAttributes())
@@ -722,10 +742,10 @@ internal static class MockSurfaceReuse
 
             if (int.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out var major))
             {
-                return major >= 9;
+                return major;
             }
         }
 
-        return true;
+        return null;
     }
 }

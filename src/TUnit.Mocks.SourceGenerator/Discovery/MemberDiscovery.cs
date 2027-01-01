@@ -946,7 +946,9 @@ internal static class MemberDiscovery
             IsSignatureAccessibleFromAssembly = IsMethodSignatureAccessibleFromAssembly(method, compilation),
             IsReturnTypeStaticAbstractInterface = returnTypeHasStaticAbstract,
             SpanReturnElementType = returnType.IsRefLikeType ? GetSpanElementType(returnType) : null,
-            ObsoleteAttribute = GetObsoleteAttributeSyntax(method)
+            ObsoleteAttribute = GetObsoleteAttributeSyntax(method),
+            RefStructArgUnavailable = method.Parameters.Any(static p => p.RefKind != RefKind.Out && p.Type.MayBeRefStruct())
+                && !MockDiscoveryCache.For(compilation).HasRefStructArg(compilation)
         };
     }
 

@@ -39,7 +39,7 @@ TUnit.Mocks automatically imports the `Arg` class via `global using static`, so 
 | `IsIn<T>(values)` | Value in a set |
 | `IsNotIn<T>(values)` | Value not in a set |
 | `Not<T>(inner)` | Negation of another matcher |
-| `RefStructArg<T>.Any` | Any value of a ref struct type (.NET 9+) |
+| `RefStructArg<T>.Any` | Any value of a ref struct type (.NET 10+) |
 
 ## Basic Matchers
 
@@ -345,10 +345,10 @@ Per-element matching is available only for `params T[]` **array** parameters. C#
 
 ## Ref Struct Parameters
 
-Regular `Arg<T>` matchers cannot be used with ref struct types like `ReadOnlySpan<T>` or `Span<T>` because ref structs cannot be generic type arguments. On **.NET 9+**, TUnit.Mocks provides `RefStructArg<T>` which uses the `allows ref struct` anti-constraint to make these parameters visible in the setup and verification API.
+Regular `Arg<T>` matchers cannot be used with ref struct types like `ReadOnlySpan<T>` or `Span<T>` because ref structs cannot be generic type arguments. On **.NET 10+**, TUnit.Mocks provides `RefStructArg<T>` which uses the `allows ref struct` anti-constraint to make these parameters visible in the setup and verification API.
 
-:::note .NET 9+ Only
-`RefStructArg<T>` requires .NET 9 or later. On older target frameworks, ref struct parameters are excluded from the setup/verify API and all calls match regardless of the ref struct argument value.
+:::note .NET 10+ Only
+`RefStructArg<T>` requires .NET 10 or later. On older target frameworks, ref struct parameters are excluded from the setup/verify API and all calls match regardless of the ref struct argument value.
 :::
 
 ### Matching Any Value
