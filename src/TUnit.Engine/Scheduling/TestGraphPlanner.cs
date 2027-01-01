@@ -43,8 +43,9 @@ internal sealed class TestGraphPlanner(
     /// unconstrained tests optionally longest-first (adaptive profile); then a stable sort by
     /// priority, so [ExecutionPriority] wins over both.</item>
     /// <item>Phase 1: each ParallelGroup in the order its first test appears, its tests by the
-    /// group's Order; then groups with [NotInParallel] tests inside, those keyed like phase 0
-    /// (a keyless [NotInParallel] in a group is a key of the group's own).</item>
+    /// group's Order; then the [NotInParallel] tests of each group, keyed like phase 0 (a
+    /// keyless [NotInParallel] in a group is a key of the group's own), apart from the group's
+    /// other tests.</item>
     /// <item>Phase 2: global [NotInParallel] tests alone, by class, priority, then Order
     /// (#3001, #3002, #3015).</item>
     /// </list>
@@ -156,12 +157,15 @@ internal sealed class TestGraphPlanner(
             }
         }
 
+        // A group's [NotInParallel] tests run after its other tests, never beside them: a group
+        // of their own, whose keys keep them apart from each other.
         foreach (var group in keyedInGroups)
         {
             group.Value.Sort(CompareKeyed);
+            var constrained = ConstraintReport.ParallelGroupKey(group.Key);
             foreach (var candidate in group.Value)
             {
-                AddRanked(nodes, CreateNode(candidate.Test, phase: 1, SchedulingMode.Group, group.Key, KeysInGroup(group.Key, candidate.NotInParallel)));
+                AddRanked(nodes, CreateNode(candidate.Test, phase: 1, SchedulingMode.Group, constrained, KeysInGroup(group.Key, candidate.NotInParallel)));
             }
         }
 

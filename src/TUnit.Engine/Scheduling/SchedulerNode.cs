@@ -64,7 +64,10 @@ internal sealed class SchedulerNode
 
     public SchedulingMode Mode { get; set; }
 
-    /// <summary>The ParallelGroup, for <see cref="SchedulingMode.Group"/>.</summary>
+    /// <summary>
+    /// The ParallelGroup, for <see cref="SchedulingMode.Group"/>. The group's [NotInParallel]
+    /// tests have a group of their own, so they never run beside its other tests.
+    /// </summary>
     public string? Group { get; set; }
 
     /// <summary>

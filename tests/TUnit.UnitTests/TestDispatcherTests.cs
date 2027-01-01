@@ -336,6 +336,32 @@ public class TestDispatcherTests
         }
     }
 
+    // The [NotInParallel] tests of a group run after the group's other tests, never beside them
+    // (they were a phase of their own); among themselves only their keys keep them apart.
+    [Test]
+    public async Task NotInParallelTestsOfAGroup_RunAfterItsOtherTests_NotBesideThem()
+    {
+        var harness = new DispatcherHarness();
+        var a1 = CreateTest("a1", constraints: Group("A"));
+        var a2 = CreateTest("a2", constraints: Group("A"));
+        var sequential = CreateTest("sequential", constraints: [Group("A"), new NotInParallelConstraint([])]);
+        var keyed = CreateTest("keyed", constraints: [Group("A"), Keyed("K")]);
+        harness.Coordinator.SetExecutionTask(a1, harness.Coordinator.Started(a2));
+        harness.Coordinator.SetExecutionTask(a2, harness.Coordinator.Started(a1));
+        harness.Coordinator.SetExecutionTask(sequential, harness.Coordinator.Started(keyed));
+        harness.Coordinator.SetExecutionTask(keyed, harness.Coordinator.Started(sequential));
+
+        await harness.RunAsync([sequential, keyed, a1, a2]);
+
+        await Assert.That(harness.Coordinator.StartOrder.Take(2)).IsEquivalentTo(["a1", "a2"]);
+        await Assert.That(harness.Coordinator.Overlapped(sequential, keyed)).IsTrue();
+        foreach (var ordinary in new[] { a1, a2 })
+        {
+            await Assert.That(harness.Coordinator.Overlapped(ordinary, sequential)).IsFalse();
+            await Assert.That(harness.Coordinator.Overlapped(ordinary, keyed)).IsFalse();
+        }
+    }
+
     // ---------------------------------------------------------------- counted resources
 
     [Test]
