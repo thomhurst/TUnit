@@ -20,7 +20,7 @@ namespace TUnit.ImpactAnalysis;
 /// </summary>
 internal static class WorkspaceCache
 {
-    internal const int IndexSchemaVersion = 16;
+    internal const int IndexSchemaVersion = 17;
     internal const int SnapshotSchemaVersion = 2;
 
     private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
