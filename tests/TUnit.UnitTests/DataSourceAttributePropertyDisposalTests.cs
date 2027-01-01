@@ -827,6 +827,73 @@ public class DataSourceAttributeOwnershipReplayTests
         await Assert.That(second.InjectedDataSources!.Count).IsEqualTo(2);
     }
 
+    public sealed class DisposableClient : IDisposable
+    {
+        public bool IsDisposed { get; private set; }
+        public void Dispose() => IsDisposed = true;
+    }
+
+    public readonly struct StructFacade(DisposableClient client)
+    {
+        private readonly DisposableClient _client = client;
+
+        public bool IsUsable() => _client is { IsDisposed: false };
+        public bool HasClient(DisposableClient other) => ReferenceEquals(_client, other);
+    }
+
+    public sealed class StructSourceAttribute : DataSourceGeneratorAttribute<StructFacade>
+    {
+        [ClassDataSource<DisposableClient>]
+        public DisposableClient? Client { get; set; }
+
+        protected override IEnumerable<Func<StructFacade>> GenerateDataSources(DataGeneratorMetadata metadata)
+        {
+            yield return () => new StructFacade(Client!);
+        }
+    }
+
+    public sealed class StructFixture
+    {
+        [StructSource]
+        public StructFacade Facade { get; set; }
+    }
+
+    [Test]
+    public async Task StructProperty_IsInjectedOncePerSharedArgument()
+    {
+        var lifecycle = CreateLifecycle();
+        var argument = new StructFixture();
+        var first = new TestContextEvents();
+        var second = new TestContextEvents();
+
+        await lifecycle.RegisterArgumentsAsync([argument], new(), null, first);
+        await lifecycle.RegisterArgumentsAsync([argument], new(), null, second);
+
+        // Whichever test finishes first, the other one holds the client behind the current value.
+        var source = (StructSourceAttribute)first.InjectedDataSources!.Single();
+        await Assert.That(argument.Facade.HasClient(source.Client!)).IsTrue();
+        await Assert.That(second.InjectedDataSources!.Single()).IsSameReferenceAs(source);
+    }
+
+    // The later-registered test finishes first.
+    [ClassDataSource<StructFixture>(Shared = SharedType.Keyed, Key = nameof(StructFixture))]
+    public required StructFixture SharedStruct { get; init; }
+
+    [Test]
+    [DependsOn(nameof(StructArgument_FinishesFirst))]
+    [ClassDataSource<StructFixture>(Shared = SharedType.PerClass)]
+    public async Task StructArgument_FinishesLast(StructFixture argument) => await AssertStructsUsable(argument);
+
+    [Test]
+    [ClassDataSource<StructFixture>(Shared = SharedType.PerClass)]
+    public async Task StructArgument_FinishesFirst(StructFixture argument) => await AssertStructsUsable(argument);
+
+    private async Task AssertStructsUsable(StructFixture argument)
+    {
+        await Assert.That(argument.Facade.IsUsable()).IsTrue();
+        await Assert.That(SharedStruct.Facade.IsUsable()).IsTrue();
+    }
+
     public sealed class FailingFixture(Exception error) : TUnit.Core.Interfaces.IAsyncDiscoveryInitializer
     {
         public int InitializeCount;

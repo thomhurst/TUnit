@@ -37,6 +37,10 @@ internal sealed class PropertyInjector
     // hold the sources behind the surviving one.
     private readonly ConditionalWeakTable<object, SemaphoreSlim> _injectionGates = new();
 
+    // The value-type properties already injected into each object. Their value cannot show this: a default
+    // struct looks the same as one that was never injected.
+    private readonly ConditionalWeakTable<object, ConcurrentDictionary<string, byte>> _injectedValueProperties = new();
+
     public PropertyInjector(Lazy<IInitializationCallback> initializationCallback, string testSessionId)
     {
         _initializationCallback = initializationCallback;
@@ -351,7 +355,9 @@ internal sealed class PropertyInjector
         // Preserve that contract without acquiring unreadable attribute-owned dependencies.
         if (getter == null && !IsScalar(metadata.PropertyType) && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName)
             .IsDefined(typeof(IDataSourceAttribute), inherit: false)) throw MissingGetter(instance, metadata.PropertyName);
-        if (!metadata.PropertyType.IsValueType && ReadProperty(instance, getter, events) != null)
+        // Use a composite key to avoid conflicts when nested classes have properties with the same name
+        var cacheKey = PropertyCacheKeyGenerator.GetCacheKey(metadata);
+        if (metadata.PropertyType.IsValueType ? IsValuePropertyInjected(instance, cacheKey) : ReadProperty(instance, getter, events) != null)
         {
             return;
         }
@@ -359,8 +365,6 @@ internal sealed class PropertyInjector
         var testContext = TestContext.Current;
         object? resolvedValue = null;
 
-        // Use a composite key to avoid conflicts when nested classes have properties with the same name
-        var cacheKey = PropertyCacheKeyGenerator.GetCacheKey(metadata);
         var useTestClassPropertyCache = testContext?.Metadata.TestDetails.ClassType.IsInstanceOfType(instance) == true;
 
         // Check if property was pre-resolved during registration
@@ -387,6 +391,7 @@ internal sealed class PropertyInjector
         // Set the property value
         events.StaticPropertyAssigning?.Invoke(instance, resolvedValue, metadata.PropertyName, metadata.PropertyType, getter);
         metadata.SetProperty(instance, resolvedValue);
+        if (metadata.PropertyType.IsValueType) MarkValuePropertyInjected(instance, cacheKey);
         events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
 
         // Store the converted value for potential reuse (e.g., retries).
@@ -425,7 +430,8 @@ internal sealed class PropertyInjector
     {
         var property = injection.Property;
         if (injection.Getter == null && !IsScalar(property.PropertyType)) throw MissingGetter(instance, property.Name);
-        if (!property.PropertyType.IsValueType && ReadProperty(instance, injection.Getter, events) != null)
+        var cacheKey = PropertyCacheKeyGenerator.GetCacheKey(property);
+        if (property.PropertyType.IsValueType ? IsValuePropertyInjected(instance, cacheKey) : ReadProperty(instance, injection.Getter, events) != null)
         {
             return;
         }
@@ -450,8 +456,15 @@ internal sealed class PropertyInjector
 
         events.StaticPropertyAssigning?.Invoke(instance, resolvedValue, property.Name, property.PropertyType, injection.Getter);
         propertySetter(instance, resolvedValue);
+        if (property.PropertyType.IsValueType) MarkValuePropertyInjected(instance, cacheKey);
         events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
     }
+
+    private bool IsValuePropertyInjected(object instance, string key)
+        => _injectedValueProperties.TryGetValue(instance, out var injected) && injected.ContainsKey(key);
+
+    private void MarkValuePropertyInjected(object instance, string key)
+        => _injectedValueProperties.GetValue(instance, static _ => new()).TryAdd(key, 0);
 
     private static object? ReadProperty(object instance, Func<object, object?>? getter, TestContextEvents events)
     {
