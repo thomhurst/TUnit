@@ -24,9 +24,6 @@ internal sealed class ResizableSemaphore
 
     private long _countedReleases;
 
-    // Callers that are waiting for a slot right now. Counted only when resizable.
-    private int _waiting;
-
     /// <param name="initial">The number of slots to start with.</param>
     /// <param name="maximum">The most slots <see cref="SetLimit"/> can ever grow to.</param>
     /// <param name="resizable">Whether <see cref="SetLimit"/> may be called.</param>
@@ -62,53 +59,6 @@ internal sealed class ResizableSemaphore
     /// samples, which a reading that is off for one of them does not change.
     /// </remarks>
     public int HeldSlots => Math.Max(0, Volatile.Read(ref _currentLimit) + Volatile.Read(ref _slotsToRetire) - _semaphore.CurrentCount);
-
-    /// <summary>
-    /// The number of callers waiting for a slot right now. Always 0 unless resizable.
-    /// </summary>
-    public int Waiting => Volatile.Read(ref _waiting);
-
-    /// <summary>
-    /// Waits for a slot. An uncontended wait completes synchronously without allocating.
-    /// </summary>
-    public Task WaitAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(cancellationToken);
-
-    /// <summary>
-    /// Counts the caller as waiting for a slot, when <paramref name="wait"/> has to queue
-    /// and the semaphore is resizable. Returns whether it was counted, which the caller
-    /// hands to <see cref="EndWait"/> once the wait is over, however it ended.
-    /// </summary>
-    /// <remarks>
-    /// The caller awaits the task itself, inside the async method it already is. Wrapping
-    /// the task here to keep the count would allocate a second state machine for every
-    /// test that has to queue.
-    /// </remarks>
-    public bool BeginWait(Task wait)
-    {
-        if (!_resizable || wait.IsCompleted)
-        {
-            return false;
-        }
-
-        Interlocked.Increment(ref _waiting);
-        return true;
-    }
-
-    /// <param name="counted">What <see cref="BeginWait"/> returned for the wait.</param>
-    public void EndWait(bool counted)
-    {
-        if (counted)
-        {
-            Interlocked.Decrement(ref _waiting);
-        }
-    }
-
-    /// <summary>
-    /// Waits for a slot for at most <paramref name="millisecondsTimeout"/>. With 0 it never
-    /// waits: the task is already complete, with <c>false</c> when no slot is free.
-    /// </summary>
-    public Task<bool> WaitAsync(int millisecondsTimeout, CancellationToken cancellationToken)
-        => _semaphore.WaitAsync(millisecondsTimeout, cancellationToken);
 
     /// <summary>
     /// Takes a slot if one is free, without waiting.

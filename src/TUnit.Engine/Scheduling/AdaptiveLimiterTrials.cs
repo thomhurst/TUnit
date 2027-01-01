@@ -257,7 +257,7 @@ internal sealed class AdaptiveLimiterTrials
                     continue;
                 }
 
-                var heldBack = limiter.Lock.Backlog + limiter.Lock.Waiting;
+                var heldBack = limiter.Lock.Backlog;
 
                 if (heldBack > most)
                 {

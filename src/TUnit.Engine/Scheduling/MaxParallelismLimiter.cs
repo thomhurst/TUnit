@@ -142,20 +142,6 @@ internal sealed class MaxParallelismLimiter
     public int HeldSlots => _semaphore.Value.HeldSlots;
 
     /// <summary>
-    /// The number of tests waiting for a slot right now. A fixed budget does not count.
-    /// </summary>
-    public int Waiting => _semaphore.Value.Waiting;
-
-    /// <summary>
-    /// Counts the caller as waiting for a slot when <paramref name="wait"/> has to queue.
-    /// The caller awaits the task itself and hands the result to <see cref="EndWait"/>.
-    /// </summary>
-    public bool BeginWait(Task wait) => _semaphore.Value.BeginWait(wait);
-
-    /// <param name="counted">What <see cref="BeginWait"/> returned for the wait.</param>
-    public void EndWait(bool counted) => _semaphore.Value.EndWait(counted);
-
-    /// <summary>
     /// The number of tests with no [ParallelLimiter] of their own that are queued behind this
     /// budget's workers and have not started. Counted only under a budget that can be resized.
     /// Tests queued behind a limiter are counted by its lock.
@@ -173,7 +159,7 @@ internal sealed class MaxParallelismLimiter
     /// for a slot of this budget: their lane has no more workers than the budget has slots.
     /// </param>
     public bool HasUnmetDemand(bool limiterTestsQueued = false)
-        => AvailableSlots == 0 && (Backlog > 0 || Waiting > 0 || limiterTestsQueued);
+        => AvailableSlots == 0 && (Backlog > 0 || limiterTestsQueued);
 
     /// <summary>
     /// What the scheduler is doing that no parallel limit can change, for the adaptive
@@ -279,7 +265,7 @@ internal sealed class MaxParallelismLimiter
             return 1;
         }
 
-        var demanded = HeldSlots + Backlog + Waiting + Math.Max(0, additionalLimiterDemand);
+        var demanded = HeldSlots + Backlog + Math.Max(0, additionalLimiterDemand);
         return Math.Clamp(demanded, 0, Limits.Maximum);
     }
 

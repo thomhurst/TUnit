@@ -718,7 +718,7 @@ public class AdaptiveParallelismV2Tests
         var trials = new AdaptiveLimiterTrials(provider, new TUnit.Core.Logging.NullLogger(), processorCount: 4);
 
         // Simulate a test entering and timing out inside LimiterA only.
-        await lockA.EnterAsync(CancellationToken.None);
+        await Assert.That(lockA.TryEnter()).IsTrue();
         lockA.Exit(testFailed: true, isContentionFailure: true);
 
         // Pass a machine sample with ContentionFailedTests: 0 (as AdaptiveParallelismController does).
@@ -790,13 +790,13 @@ public class AdaptiveParallelismV2Tests
         // 2 tests running inside the limiter also hold 2 session slots; 50 more wait in limiter backlog.
         await Assert.That(session.TryTake()).IsTrue();
         await Assert.That(session.TryTake()).IsTrue();
-        await limiter.EnterAsync(CancellationToken.None);
-        await limiter.EnterAsync(CancellationToken.None);
+        await Assert.That(limiter.TryEnter()).IsTrue();
+        await Assert.That(limiter.TryEnter()).IsTrue();
         limiter.AddBacklog(50);
 
         // Full limiter of 2 has 0 free places -> additional limiter demand is 0 -> total demand is 2 (not 4!).
         var freePlaces = Math.Max(0, limiter.CurrentLimit - limiter.HeldPlaces);
-        var additional = Math.Min(freePlaces, limiter.Backlog + limiter.Waiting);
+        var additional = Math.Min(freePlaces, limiter.Backlog);
         await Assert.That(additional).IsEqualTo(0);
         await Assert.That(session.EstimateDemandedSlots(additional)).IsEqualTo(2);
 
@@ -1006,7 +1006,7 @@ public class AdaptiveParallelismV2Tests
         // Hold all places in healthyLock with queued demand so it wants to grow.
         for (var i = 0; i < healthyLock.Initial; i++)
         {
-            await healthyLock.EnterAsync(CancellationToken.None);
+            await Assert.That(healthyLock.TryEnter()).IsTrue();
         }
 
         healthyLock.AddBacklog(20);
@@ -1112,7 +1112,7 @@ public class AdaptiveParallelismV2Tests
         trials.Update(machine, sessionLimitBusy: false, sessionLimitChanged: false);
 
         // Limiter suffers a timeout failure in the same tick that the shared budget resizes.
-        await limiter.EnterAsync(CancellationToken.None);
+        await Assert.That(limiter.TryEnter()).IsTrue();
         limiter.Exit(testFailed: true, isContentionFailure: true);
 
         trials.Update(machine, sessionLimitBusy: false, sessionLimitChanged: true);

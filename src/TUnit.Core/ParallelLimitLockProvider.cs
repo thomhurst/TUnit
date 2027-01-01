@@ -179,17 +179,6 @@ internal sealed class ParallelLimitLock
     public int HeldPlaces => _semaphore.HeldSlots;
 
     /// <summary>
-    /// The number of tests waiting to enter the lock right now. Counted only when <see cref="IsObserved"/>.
-    /// </summary>
-    public int Waiting => _semaphore.Waiting;
-
-    /// <inheritdoc cref="ResizableSemaphore.BeginWait"/>
-    public bool BeginWait(Task wait) => _semaphore.BeginWait(wait);
-
-    /// <inheritdoc cref="ResizableSemaphore.EndWait"/>
-    public void EndWait(bool counted) => _semaphore.EndWait(counted);
-
-    /// <summary>
     /// The number of this limiter's tests that are queued behind its workers and have not
     /// started. Counted only for a lock whose tests are started by workers that follow a limit.
     /// </summary>
@@ -201,7 +190,7 @@ internal sealed class ParallelLimitLock
     /// Whether the lock is full while more of its tests could start at once: this limit, and
     /// nothing else, is what holds them back.
     /// </summary>
-    public bool HasUnmetDemand => IsFull && (Backlog > 0 || Waiting > 0);
+    public bool HasUnmetDemand => IsFull && Backlog > 0;
 
     /// <summary>
     /// The number of tests that have left the lock, and how many of them failed, read
@@ -226,14 +215,6 @@ internal sealed class ParallelLimitLock
             return (_finished, _failed, _contentionFailures);
         }
     }
-
-    /// <summary>
-    /// Takes a place without waiting. The task is already complete, with <c>false</c> when
-    /// the lock is full.
-    /// </summary>
-    public Task<bool> TryEnterAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(0, cancellationToken);
-
-    public Task EnterAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(cancellationToken);
 
     /// <summary>
     /// Takes a place if one is free, without waiting.

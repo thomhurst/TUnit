@@ -26,7 +26,7 @@ public class AdaptiveLimiterTrialsTests
         var provider = new ParallelLimitLockProvider();
         var fixedLock = provider.GetLock(new FixedLimit());
 
-        await fixedLock.EnterAsync(CancellationToken.None);
+        await Assert.That(fixedLock.TryEnter()).IsTrue();
         fixedLock.Exit(testFailed: true);
 
         await Assert.That(fixedLock.IsAdaptive).IsFalse();
@@ -58,7 +58,7 @@ public class AdaptiveLimiterTrialsTests
 
         for (var i = 0; i < 3; i++)
         {
-            await adaptiveLock.EnterAsync(CancellationToken.None);
+            await Assert.That(adaptiveLock.TryEnter()).IsTrue();
             adaptiveLock.Exit(testFailed: i == 1);
         }
 
@@ -695,7 +695,7 @@ public class AdaptiveLimiterTrialsTests
 
         for (var i = 0; i < 8; i++)
         {
-            await Assert.That(await limiterLock.TryEnterAsync(CancellationToken.None)).IsTrue();
+            await Assert.That(limiterLock.TryEnter()).IsTrue();
         }
 
         await Assert.That(limiterLock.HeldPlaces).IsEqualTo(8);
@@ -759,7 +759,7 @@ public class AdaptiveLimiterTrialsTests
             {
                 if (_held == 0)
                 {
-                    await EnterAsync();
+                    Enter();
                 }
 
                 _held--;
@@ -768,14 +768,14 @@ public class AdaptiveLimiterTrialsTests
             }
 
             // Fill it again, so the limit is what holds the next tests back.
-            while (await EnterAsync())
+            while (Enter())
             {
             }
         }
 
-        private async Task<bool> EnterAsync()
+        private bool Enter()
         {
-            if (!await Lock.TryEnterAsync(CancellationToken.None))
+            if (!Lock.TryEnter())
             {
                 return false;
             }
