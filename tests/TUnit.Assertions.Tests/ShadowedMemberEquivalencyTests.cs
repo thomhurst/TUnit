@@ -7,551 +7,104 @@ namespace TUnit.Assertions.Tests;
 /// uses the most derived declaration — the one C# binds for a reference of the runtime type —
 /// and ignores the hidden base declaration. When that declaration cannot be compared, the most
 /// derived one that can is used, so the name is still compared, once.
+/// <para>
+/// The expected side is the template: a member of it is read from an actual whose type derives
+/// from the type that declares the member through that same declaration, and matched by name
+/// only on an unrelated actual type. Each behaviour is checked at the top level and for an item
+/// in a collection, which take different code paths and must agree.
+/// </para>
 /// </summary>
 public class ShadowedMemberEquivalencyTests
 {
-    public class BaseWithStringName
+    public enum Placement
+    {
+        TopLevel,
+        InACollection,
+    }
+
+    public class Base
     {
         public string Name { get; set; } = "";
         public int Id { get; set; }
     }
 
-    public class DerivedWithIntName : BaseWithStringName
+    public class PropertyOverProperty : Base
     {
         public new int Name { get; set; }
     }
 
-    public class BaseWithStringField
-    {
-        public string Name = "";
-    }
-
-    public class DerivedWithIntField : BaseWithStringField
+    public class FieldOverProperty : Base
     {
         public new int Name;
     }
 
-    public class DerivedWithPropertyOverField : BaseWithStringField
-    {
-        public new int Name { get; set; }
-    }
-
-    public class BaseWithVirtualObject
-    {
-        public virtual object Value => "base";
-    }
-
-    public class DerivedWithCovariantOverride : BaseWithVirtualObject
-    {
-        public override string Value => "derived";
-    }
-
-    private static DerivedWithIntName Derived(int name, string baseName, int id = 1)
-    {
-        var instance = new DerivedWithIntName { Name = name, Id = id };
-        ((BaseWithStringName)instance).Name = baseName;
-        return instance;
-    }
-
-    [Test]
-    public async Task ShadowedProperty_WithEqualValues_Passes()
-    {
-        var actual = new DerivedWithIntName { Name = 1 };
-        var expected = new DerivedWithIntName { Name = 1 };
-
-        await Assert.That(actual).IsEquivalentTo(expected);
-    }
-
-    [Test]
-    public async Task ShadowedProperty_WithDifferentValues_FailsWithTheDerivedValues()
-    {
-        var actual = new DerivedWithIntName { Name = 1 };
-        var expected = new DerivedWithIntName { Name = 2 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Expected: 2");
-        await Assert.That(exception.Message).Contains("Received: 1");
-    }
-
-    /// <summary>
-    /// The hidden base declaration is not compared at all: it is unreachable from a reference of
-    /// the derived type, and reporting the same name twice with different values in one failure
-    /// message would be unreadable.
-    /// </summary>
-    [Test]
-    public async Task ShadowedProperty_HiddenBaseValues_AreNotCompared()
-    {
-        var actual = Derived(name: 1, baseName: "left");
-        var expected = Derived(name: 1, baseName: "right");
-
-        await Assert.That(actual).IsEquivalentTo(expected);
-    }
-
-    [Test]
-    public async Task ShadowedProperty_ReportsTheMemberOnlyOnce_WhenAnotherMemberDiffers()
-    {
-        var actual = Derived(name: 1, baseName: "left", id: 10);
-        var expected = Derived(name: 1, baseName: "right", id: 20);
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Id did not match");
-        await Assert.That(exception.Message).DoesNotContain("left");
-        await Assert.That(exception.Message).DoesNotContain("right");
-    }
-
-    /// <summary>
-    /// The expected side is the template. A derived actual is read through the expected side's
-    /// own declaration, so when the actual's type hides that member - even with another type, as
-    /// here from string to int - the hidden base value is what is compared, as it is for an item
-    /// in a collection. The hiding declaration is not reported as an extra member either: the
-    /// name was compared.
-    /// </summary>
-    [Test]
-    public async Task ShadowingChangesMemberType_ComparedAgainstBaseTypedExpected_ComparesTheBaseDeclaration()
-    {
-        var actual = Derived(name: 1, baseName: "expected");
-        var expected = new BaseWithStringName { Name = "expected", Id = 1 };
-
-        await Assert.That(actual).IsEquivalentTo(expected);
-        await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency();
-    }
-
-    [Test]
-    public async Task ShadowingChangesMemberType_ComparedAgainstBaseTypedExpected_FailsWithTheBaseValues()
-    {
-        var actual = Derived(name: 1, baseName: "shadowed");
-        var expected = new BaseWithStringName { Name = "expected", Id = 1 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-        var partialException = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency());
-
-        await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Expected: \"expected\"");
-        await Assert.That(exception.Message).Contains("Received: \"shadowed\"");
-        await Assert.That(partialException!.Message).Contains("Received: \"shadowed\"");
-    }
-
-    /// <summary>
-    /// The other way around the base actual does not derive from the type that declares the
-    /// expected side's hiding member, so that member is still matched by name and the values of
-    /// the two declarations are compared, in a collection as at the top level.
-    /// </summary>
-    [Test]
-    public async Task DerivedTypedExpected_AgainstBaseActual_StillMatchesTheMemberByName()
-    {
-        var actual = new BaseWithStringName { Name = "a", Id = 1 };
-        var expected = Derived(name: 1, baseName: "a");
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Expected: 1");
-        await Assert.That(exception.Message).Contains("Received: \"a\"");
-        await Assert.That(new List<BaseWithStringName> { actual })
-            .IsNotEquivalentTo(new List<BaseWithStringName> { expected });
-    }
-
-    [Test]
-    public async Task ShadowedField_WithEqualValues_Passes()
-    {
-        var actual = new DerivedWithIntField { Name = 1 };
-        var expected = new DerivedWithIntField { Name = 1 };
-
-        await Assert.That(actual).IsEquivalentTo(expected);
-    }
-
-    [Test]
-    public async Task ShadowedField_WithDifferentValues_FailsWithTheDerivedValues()
-    {
-        var actual = new DerivedWithIntField { Name = 1 };
-        var expected = new DerivedWithIntField { Name = 2 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Expected: 2");
-        await Assert.That(exception.Message).Contains("Received: 1");
-    }
-
-    [Test]
-    public async Task PropertyShadowingAField_WithDifferentValues_FailsWithTheDerivedValues()
-    {
-        var actual = new DerivedWithPropertyOverField { Name = 1 };
-        var expected = new DerivedWithPropertyOverField { Name = 2 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Expected: 2");
-        await Assert.That(exception.Message).Contains("Received: 1");
-    }
-
-    [Test]
-    public async Task CovariantOverride_WithEqualValues_Passes()
-    {
-        await Assert.That(new DerivedWithCovariantOverride())
-            .IsEquivalentTo(new DerivedWithCovariantOverride());
-    }
-
-    [Test]
-    public async Task ShadowedProperty_InACollection_ComparesOnlyTheDerivedDeclaration()
-    {
-        var actual = new List<DerivedWithIntName> { Derived(name: 1, baseName: "left") };
-        var expected = new List<DerivedWithIntName> { Derived(name: 1, baseName: "right") };
-
-        await Assert.That(actual).IsEquivalentTo(expected);
-    }
-
-    [Test]
-    public async Task ShadowedProperty_InACollection_WithDifferentDerivedValues_Fails()
-    {
-        var actual = new List<DerivedWithIntName> { Derived(name: 1, baseName: "same") };
-        var expected = new List<DerivedWithIntName> { Derived(name: 2, baseName: "same") };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("differs at member Name");
-        await Assert.That(exception.Message).Contains("expected 2 but found 1");
-    }
-
-    /// <summary>
-    /// Nothing changes for a type that hides no member: the same members are compared, in the
-    /// same order, with the same message.
-    /// </summary>
-    [Test]
-    public async Task NonShadowingDerivedType_IsUnaffected()
-    {
-        var actual = new PlainDerived { Name = "a", Extra = 1 };
-        var expected = new PlainDerived { Name = "b", Extra = 1 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Expected: \"b\"");
-        await Assert.That(exception.Message).Contains("Received: \"a\"");
-    }
-
-    public class PlainBase
-    {
-        public string Name { get; set; } = "";
-    }
-
-    public class PlainDerived : PlainBase
-    {
-        public int Extra { get; set; }
-    }
-
-    public class BaseWithStringProperty
-    {
-        public string Name { get; set; } = "";
-    }
-
-    public class DerivedWithFieldOverProperty : BaseWithStringProperty
-    {
-        public new int Name;
-    }
-
-    public class BaseWithReadableSpanName
-    {
-        public string Name { get; set; } = "";
-        public int Id { get; set; }
-    }
-
-    public class DerivedWithSpanOverProperty : BaseWithReadableSpanName
-    {
-        public new ReadOnlySpan<char> Name => "derived".AsSpan();
-    }
-
-    /// <summary>
-    /// A field hiding a base property: the candidate list collects properties before fields, so
-    /// here the later field candidate has to replace the earlier property candidate, the reverse
-    /// of the property-over-field case above.
-    /// </summary>
-    [Test]
-    public async Task FieldHidingAProperty_ComparesTheField_AndIgnoresTheHiddenProperty()
-    {
-        var actual = new DerivedWithFieldOverProperty { Name = 1 };
-        var expected = new DerivedWithFieldOverProperty { Name = 1 };
-        ((BaseWithStringProperty)actual).Name = "only actual";
-        ((BaseWithStringProperty)expected).Name = "only expected";
-
-        await Assert.That(actual).IsEquivalentTo(expected);
-    }
-
-    [Test]
-    public async Task FieldHidingAProperty_WithDifferentFieldValues_FailsWithTheFieldValues()
-    {
-        var actual = new DerivedWithFieldOverProperty { Name = 1 };
-        var expected = new DerivedWithFieldOverProperty { Name = 2 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Expected: 2");
-        await Assert.That(exception.Message).Contains("Received: 1");
-    }
-
-    /// <summary>
-    /// A derived ReadOnlySpan property cannot be compared, because a ref struct cannot be boxed.
-    /// The name is then compared through the most derived declaration that can be read - here
-    /// the hidden base property - as it was before hidden members were resolved, rather than
-    /// dropping the name and letting a difference pass silently.
-    /// </summary>
-    [Test]
-    public async Task SpanPropertyHidingAReadableProperty_ComparesTheReadableBaseDeclaration()
-    {
-        var actual = new DerivedWithSpanOverProperty { Id = 1 };
-        var expected = new DerivedWithSpanOverProperty { Id = 1 };
-        ((BaseWithReadableSpanName)actual).Name = "only actual";
-        ((BaseWithReadableSpanName)expected).Name = "only expected";
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Expected: \"only expected\"");
-        await Assert.That(exception.Message).Contains("Received: \"only actual\"");
-    }
-
-    [Test]
-    public async Task SpanPropertyHidingAReadableProperty_WithEqualBaseValues_Passes()
-    {
-        var actual = new DerivedWithSpanOverProperty { Id = 1 };
-        var expected = new DerivedWithSpanOverProperty { Id = 1 };
-        ((BaseWithReadableSpanName)actual).Name = "same";
-        ((BaseWithReadableSpanName)expected).Name = "same";
-
-        await Assert.That(actual).IsEquivalentTo(expected);
-    }
-
-    [Test]
-    public async Task SpanPropertyHidingAReadableProperty_StillComparesTheOtherMembers()
-    {
-        var actual = new DerivedWithSpanOverProperty { Id = 1 };
-        var expected = new DerivedWithSpanOverProperty { Id = 2 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Id did not match");
-    }
-    /// <summary>
-    /// When the two sides have different runtime types, a member resolved on the actual side may
-    /// not exist on the expected side's type at all: here the actual element's field hides a base
-    /// property that is all the expected element has. Reading the actual side's FieldInfo from the
-    /// base instance would throw, so the comparison resolves the member by name on each side's own
-    /// runtime type and reports a mismatch instead of crashing.
-    /// </summary>
-    [Test]
-    public async Task MixedRuntimeTypes_InACollection_ReportAMismatch_InsteadOfThrowing()
-    {
-        var actual = new List<BaseWithStringProperty> { new DerivedWithFieldOverProperty { Name = 1 } };
-        var expected = new List<BaseWithStringProperty> { new() { Name = "expected" } };
-        ((BaseWithStringProperty)actual[0]).Name = "different base value";
-
-        await Assert.That(actual).IsNotEquivalentTo(expected);
-    }
-
-    [Test]
-    public async Task MixedRuntimeTypes_TheOtherWayAround_AlsoReportAMismatch()
-    {
-        var actual = new List<BaseWithStringProperty> { new() { Name = "expected" } };
-        var expected = new List<BaseWithStringProperty> { new DerivedWithFieldOverProperty { Name = 1 } };
-
-        await Assert.That(actual).IsNotEquivalentTo(expected);
-    }
-
-    /// <summary>
-    /// Resolving members by name across different runtime types must not match a collection
-    /// against an object that merely shares its property names: the list's contents are never
-    /// compared, so the two are not equivalent.
-    /// </summary>
-    [Test]
-    public async Task CollectionAgainstAnObjectWithTheSameMemberNames_IsNotEquivalent()
-    {
-        var actual = new object[] { new { Count = 2, Capacity = 2 } };
-        var expected = new object[] { new List<int>(2) { 10, 20 } };
-
-        await Assert.That(actual).IsNotEquivalentTo(expected);
-        await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-    }
-
-    /// <summary>
-    /// A string is compared by value, so an object that only shares its Length is not equivalent
-    /// to it.
-    /// </summary>
-    [Test]
-    public async Task StringAgainstAnObjectWithTheSameLength_IsNotEquivalent()
-    {
-        var actual = new object[] { "abc" };
-        var expected = new object[] { new { Length = 3 } };
-
-        await Assert.That(actual).IsNotEquivalentTo(expected);
-        await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-    }
-
-    /// <summary>
-    /// A base-typed expected element still matches a derived actual element with extra members:
-    /// only the expected side's members are compared.
-    /// </summary>
-    [Test]
-    public async Task BaseExpected_AgainstDerivedActualWithExtraMembers_InACollection_IsEquivalent()
-    {
-        var actual = new List<PlainBase> { new PlainDerived { Name = "a", Extra = 1 } };
-        var expected = new List<PlainBase> { new() { Name = "a" } };
-
-        await Assert.That(actual).IsEquivalentTo(expected);
-    }
-
-    public class WithNonPublicGetter
-    {
-        public int Id { internal get; set; }
-    }
-
-    public class WithSetOnlyId
-    {
-        private int _id;
-
-        public int Id { set => _id = value; }
-
-        public int Stored => _id;
-    }
-
-    public class BaseWithPublicId
-    {
-        public int Id { get; set; }
-    }
-
-    public class DerivedHidingIdWithNonPublicGetter : BaseWithPublicId
-    {
-        public new int Id { internal get; set; }
-    }
-
-    /// <summary>
-    /// A public property with a non-public getter is not one of the members a type contributes to
-    /// the comparison, but the other side can still name it, and it is read through its getter.
-    /// Treating it as missing would let partial equivalency skip a value that differs.
-    /// </summary>
-    [Test]
-    public async Task NonPublicGetterOnActual_WithPartialEquivalency_ComparesItsValue()
-    {
-        var actual = new WithNonPublicGetter { Id = 6 };
-        var expected = new { Id = 5 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency());
-
-        await Assert.That(exception!.Message).Contains("Property Id did not match");
-        await Assert.That(exception.Message).Contains("Expected: 5");
-        await Assert.That(exception.Message).Contains("Received: 6");
-    }
-
-    [Test]
-    public async Task NonPublicGetterOnActual_ReportsTheValueItReads()
-    {
-        var actual = new WithNonPublicGetter { Id = 6 };
-        var expected = new { Id = 5 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Id did not match");
-        await Assert.That(exception.Message).Contains("Expected: 5");
-        await Assert.That(exception.Message).Contains("Received: 6");
-    }
-
-    [Test]
-    public async Task NonPublicGetterOnActual_WithEqualValue_Passes()
-    {
-        var actual = new WithNonPublicGetter { Id = 5 };
-        var expected = new { Id = 5 };
-
-        await Assert.That(actual).IsEquivalentTo(expected);
-        await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency();
-    }
-
-    /// <summary>
-    /// Collection items are compared by the expected item's members, each resolved by name on the
-    /// actual item's own runtime type, so a non-public getter there is read as well.
-    /// </summary>
-    [Test]
-    public async Task NonPublicGetterOnActualElement_InACollection_ComparesItsValue()
-    {
-        var expected = new object[] { new { Id = 5 } };
-
-        await Assert.That(new object[] { new WithNonPublicGetter { Id = 5 } }).IsEquivalentTo(expected);
-        await Assert.That(new object[] { new WithNonPublicGetter { Id = 6 } }).IsNotEquivalentTo(expected);
-    }
-
-    /// <summary>
-    /// A derived property with a non-public getter that hides a public base property of the same
-    /// type is the only declaration reflection reports for the name, so it is read, as it was
-    /// before hidden members were resolved: the hidden base value is never compared.
-    /// </summary>
-    [Test]
-    public async Task NonPublicGetterHidingAPublicBaseProperty_ReadsTheDerivedValue()
-    {
-        var actual = new DerivedHidingIdWithNonPublicGetter { Id = 6 };
-        ((BaseWithPublicId)actual).Id = 5;
-        var expected = new { Id = 5 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-        var partialException = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency());
-
-        await Assert.That(exception!.Message).Contains("Received: 6");
-        await Assert.That(partialException!.Message).Contains("Received: 6");
-    }
-    /// <summary>
-    /// A set-only property cannot be read, so it is still treated as a member the actual side
-    /// does not have, rather than being read and throwing.
-    /// </summary>
-    [Test]
-    public async Task SetOnlyPropertyOnActual_IsTreatedAsMissing()
-    {
-        var actual = new WithSetOnlyId { Id = 6 };
-        var expected = new { Id = 5, Stored = 6 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Id did not match");
-        await Assert.That(exception.Message).Contains("Received: null");
-        await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency();
-    }
-
-    public class DerivedWithSetOnlyName : BaseWithStringName
+    public class SetOnlyOverProperty : Base
     {
         public new int Name { set { } }
     }
 
-    public class DerivedWithNonPublicGetterName : BaseWithStringName
+    public class NonPublicGetterOverProperty : Base
     {
         public new int Name { internal get; set; }
     }
 
-    public class DerivedWithSpanName : BaseWithStringName
+    public class SpanOverProperty : Base
     {
         public new ReadOnlySpan<char> Name => "derived".AsSpan();
     }
 
-    public class WithSpanData
+    public class WithExtra : Base
+    {
+        public int Extra { get; set; }
+    }
+
+    public class FieldBase
+    {
+        public string Name = "";
+        public int Id;
+    }
+
+    public class FieldOverField : FieldBase
+    {
+        public new int Name;
+    }
+
+    public class PropertyOverField : FieldBase
+    {
+        public new int Name { get; set; }
+    }
+
+    public class CovariantBase
+    {
+        public virtual object Value => "base";
+    }
+
+    public class CovariantOverride : CovariantBase
+    {
+        public override string Value => "derived";
+    }
+
+    public class WithId
+    {
+        public int Id { get; set; }
+    }
+
+    public class NonPublicGetterId
+    {
+        public int Id { internal get; set; }
+    }
+
+    public class NonPublicGetterOverPublicId : WithId
+    {
+        public new int Id { internal get; set; }
+    }
+
+    public class SetOnlyId
+    {
+        public int Id { set { } }
+    }
+
+    public class SpanData
     {
         public ReadOnlySpan<char> Data => "abc".AsSpan();
     }
@@ -561,136 +114,311 @@ public class ShadowedMemberEquivalencyTests
         public int this[int index] => index;
     }
 
-    private static T WithBaseName<T>(T instance, string baseName, int id = 1)
-        where T : BaseWithStringName
+    private static readonly Placement[] Placements = [Placement.TopLevel, Placement.InACollection];
+
+    private static T WithBase<T>(T instance, string baseName, int id = 1)
+        where T : Base
     {
         instance.Name = baseName;
         instance.Id = id;
         return instance;
     }
 
-    /// <summary>
-    /// A derived declaration that cannot be compared (set-only here) does not take the name away:
-    /// the readable base declaration it hides is compared instead, once.
-    /// </summary>
-    [Test]
-    public async Task SetOnlyPropertyHidingAReadableProperty_ComparesTheReadableBaseDeclaration()
+    private static T WithFieldBase<T>(T instance, string baseName, int id)
+        where T : FieldBase
     {
-        var actual = WithBaseName(new DerivedWithSetOnlyName(), "x");
-        var expected = WithBaseName(new DerivedWithSetOnlyName(), "y");
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Expected: \"y\"");
-        await Assert.That(exception.Message).Contains("Received: \"x\"");
-        await Assert.That(actual).IsNotEquivalentTo(expected);
-        await Assert.That(actual).IsEquivalentTo(WithBaseName(new DerivedWithSetOnlyName(), "x"));
+        instance.Name = baseName;
+        instance.Id = id;
+        return instance;
     }
 
-    [Test]
-    public async Task NonPublicGetterHidingAReadablePropertyOfAnotherType_ComparesTheReadableBaseDeclaration()
+    /// <summary>Hiding declarations that can be compared, created from (hiding value, hidden base value, Id).</summary>
+    public static IEnumerable<Func<(string Kind, Func<int, string, int, object> Create, Placement Placement)>> ComparableHidingDeclarations()
     {
-        var actual = WithBaseName(new DerivedWithNonPublicGetterName { Name = 1 }, "x");
-        var expected = WithBaseName(new DerivedWithNonPublicGetterName { Name = 1 }, "y");
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Received: \"x\"");
-    }
-
-    /// <summary>
-    /// The readable base declaration the name falls back to is also what the collection failure
-    /// message walks, so the name is reported once, with the values that were compared.
-    /// </summary>
-    [Test]
-    public async Task SetOnlyPropertyHidingAReadableProperty_InACollection_ReportsTheBaseValues()
-    {
-        var actual = new List<DerivedWithSetOnlyName> { WithBaseName(new DerivedWithSetOnlyName(), "x") };
-        var expected = new List<DerivedWithSetOnlyName> { WithBaseName(new DerivedWithSetOnlyName(), "y") };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("differs at member Name");
-        await Assert.That(exception.Message).Contains("expected \"y\" but found \"x\"");
-    }
-
-    /// <summary>
-    /// A member that cannot be compared on its own - a ref struct property, or an indexer - is
-    /// not read when the other side names it: it is treated as missing, not read and thrown from.
-    /// </summary>
-    [Test]
-    public async Task SpanPropertyOnActual_IsTreatedAsMissing()
-    {
-        var actual = new WithSpanData();
-        var expected = new { Data = "abc" };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Data did not match");
-        await Assert.That(exception.Message).Contains("Received: null");
-        await Assert.That(new object[] { actual }).IsNotEquivalentTo(new object[] { expected });
-    }
-
-    [Test]
-    public async Task IndexerOnActual_IsTreatedAsMissing()
-    {
-        var actual = new WithIndexer();
-        var expected = new { Item = 1 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
-            async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Item did not match");
-        await Assert.That(exception.Message).Contains("Received: null");
-        await Assert.That(new object[] { actual }).IsNotEquivalentTo(new object[] { expected });
-    }
-
-    /// <summary>
-    /// A base-typed expected element is compared through its own members, read from a derived
-    /// actual element, whatever the derived type hides: the hidden base value is what the
-    /// expected side declares.
-    /// </summary>
-    [Test]
-    public async Task BaseExpected_AgainstDerivedActualHidingAMember_InACollection_ComparesTheBaseMember()
-    {
-        var expected = new List<BaseWithStringName> { new() { Name = "a", Id = 1 } };
-
-        BaseWithStringName[] actuals =
-        [
-            Derived(name: 5, baseName: "a"),
-            WithBaseName(new DerivedWithSetOnlyName(), "a"),
-            WithBaseName(new DerivedWithNonPublicGetterName { Name = 5 }, "a"),
-            WithBaseName(new DerivedWithSpanName(), "a"),
-        ];
-
-        foreach (var actual in actuals)
+        foreach (var placement in Placements)
         {
-            await Assert.That(new List<BaseWithStringName> { actual }).IsEquivalentTo(expected);
+            yield return () => ("property over property", (name, baseName, id) => WithBase(new PropertyOverProperty { Name = name }, baseName, id), placement);
+            yield return () => ("field over property", (name, baseName, id) => WithBase(new FieldOverProperty { Name = name }, baseName, id), placement);
+            yield return () => ("field over field", (name, baseName, id) => WithFieldBase(new FieldOverField { Name = name }, baseName, id), placement);
+            yield return () => ("property over field", (name, baseName, id) => WithFieldBase(new PropertyOverField { Name = name }, baseName, id), placement);
         }
     }
 
-    [Test]
-    public async Task BaseExpected_AgainstDerivedActualHidingAMember_InACollection_WithADifferentBaseValue_IsNotEquivalent()
+    /// <summary>Hiding declarations that cannot be compared, created from (hidden base value, Id).</summary>
+    public static IEnumerable<Func<(string Kind, Func<string, int, object> Create, Placement Placement)>> UncomparableHidingDeclarations()
     {
-        var expected = new List<BaseWithStringName> { new() { Name = "a", Id = 1 } };
-
-        BaseWithStringName[] actuals =
-        [
-            Derived(name: 5, baseName: "b"),
-            WithBaseName(new DerivedWithSetOnlyName(), "b"),
-            WithBaseName(new DerivedWithNonPublicGetterName { Name = 5 }, "b"),
-            WithBaseName(new DerivedWithSpanName(), "b"),
-        ];
-
-        foreach (var actual in actuals)
+        foreach (var placement in Placements)
         {
-            await Assert.That(new List<BaseWithStringName> { actual }).IsNotEquivalentTo(expected);
+            yield return () => ("set-only", (baseName, id) => WithBase(new SetOnlyOverProperty(), baseName, id), placement);
+            yield return () => ("non-public getter", (baseName, id) => WithBase(new NonPublicGetterOverProperty { Name = 5 }, baseName, id), placement);
+            yield return () => ("ref struct", (baseName, id) => WithBase(new SpanOverProperty(), baseName, id), placement);
         }
+    }
+
+    /// <summary>Every kind of declaration hiding <see cref="Base.Name"/>, created from the hidden base value.</summary>
+    public static IEnumerable<Func<(string Kind, Func<string, Base> Create, Placement Placement)>> DerivedActualsHidingTheBaseName()
+    {
+        foreach (var placement in Placements)
+        {
+            yield return () => ("property over property", baseName => WithBase(new PropertyOverProperty { Name = 5 }, baseName), placement);
+            yield return () => ("field over property", baseName => WithBase(new FieldOverProperty { Name = 5 }, baseName), placement);
+            yield return () => ("set-only", baseName => WithBase(new SetOnlyOverProperty(), baseName), placement);
+            yield return () => ("non-public getter", baseName => WithBase(new NonPublicGetterOverProperty { Name = 5 }, baseName), placement);
+            yield return () => ("ref struct", baseName => WithBase(new SpanOverProperty(), baseName), placement);
+        }
+    }
+
+    /// <summary>Comparable declarations hiding <see cref="Base.Name"/> with an int, created from (hiding value, hidden base value).</summary>
+    public static IEnumerable<Func<(string Kind, Func<int, string, Base> Create, Placement Placement)>> DerivedExpectedsHidingTheBaseName()
+    {
+        foreach (var placement in Placements)
+        {
+            yield return () => ("property over property", (name, baseName) => WithBase(new PropertyOverProperty { Name = name }, baseName), placement);
+            yield return () => ("field over property", (name, baseName) => WithBase(new FieldOverProperty { Name = name }, baseName), placement);
+        }
+    }
+
+    /// <summary>Public properties with a non-public getter, on a type unrelated to the expected side, created from Id.</summary>
+    public static IEnumerable<Func<(string Kind, Func<int, object> Create, Placement Placement)>> NonPublicGetters()
+    {
+        foreach (var placement in Placements)
+        {
+            yield return () => ("non-public getter", id => new NonPublicGetterId { Id = id }, placement);
+
+            // Hiding a base property of the same type, it is the only declaration reflection
+            // reports for the name, so it is read, and the hidden base value (99) never is.
+            yield return () => ("non-public getter hiding a public property", id =>
+            {
+                var instance = new NonPublicGetterOverPublicId { Id = id };
+                ((WithId)instance).Id = 99;
+                return instance;
+            }, placement);
+        }
+    }
+
+    /// <summary>Members the expected side names but that cannot be read from the actual.</summary>
+    public static IEnumerable<Func<(string Kind, object Actual, object Expected, string Member, string ExpectedValue, Placement Placement)>> UnreadableMembers()
+    {
+        foreach (var placement in Placements)
+        {
+            yield return () => ("set-only property", new SetOnlyId { Id = 5 }, new { Id = 5 }, "Id", "5", placement);
+            yield return () => ("ref struct property", new SpanData(), new { Data = "abc" }, "Data", "\"abc\"", placement);
+            yield return () => ("indexer", new WithIndexer(), new { Item = 1 }, "Item", "1", placement);
+        }
+    }
+
+    /// <summary>
+    /// A hiding declaration that can be compared is compared, once; the hidden base declaration is
+    /// not compared or reported at all: it is unreachable from a reference of the derived type.
+    /// </summary>
+    [Test]
+    [MethodDataSource(nameof(ComparableHidingDeclarations))]
+    [DisplayName("$kind, $placement")]
+    public async Task HidingDeclaration_IsCompared_AndTheHiddenOneIsNot(string kind, Func<int, string, int, object> create, Placement placement)
+    {
+        await AssertEquivalent(create(1, "left", 1), create(1, "right", 1), placement);
+
+        var message = await AssertNotEquivalent(create(1, "left", 1), create(2, "right", 1), placement, "Name", "2", "1");
+        await Assert.That(message).DoesNotContain("left").And.DoesNotContain("right");
+
+        message = await AssertNotEquivalent(create(1, "left", 10), create(1, "right", 20), placement, "Id", "20", "10");
+        await Assert.That(message).DoesNotContain("left").And.DoesNotContain("right");
+    }
+
+    /// <summary>
+    /// A hiding declaration that cannot be compared (set-only, a non-public getter, a ref struct)
+    /// does not take the name away: the readable base declaration it hides is compared instead,
+    /// once, rather than the name being dropped and a difference passing silently.
+    /// </summary>
+    [Test]
+    [MethodDataSource(nameof(UncomparableHidingDeclarations))]
+    [DisplayName("$kind, $placement")]
+    public async Task UncomparableHidingDeclaration_LeavesTheNameToTheHiddenReadableOne(string kind, Func<string, int, object> create, Placement placement)
+    {
+        await AssertEquivalent(create("x", 1), create("x", 1), placement);
+        await AssertNotEquivalent(create("x", 1), create("y", 1), placement, "Name", "\"y\"", "\"x\"");
+        await AssertNotEquivalent(create("x", 10), create("x", 20), placement, "Id", "20", "10");
+    }
+
+    /// <summary>
+    /// A base-typed expected is read through its own declarations from a derived actual, whatever
+    /// the derived type hides: the hidden base value is what the expected side declares. The hiding
+    /// declaration is not an extra member of the actual either, because the name was compared.
+    /// </summary>
+    [Test]
+    [MethodDataSource(nameof(DerivedActualsHidingTheBaseName))]
+    [DisplayName("$kind, $placement")]
+    public async Task BaseTypedExpected_ReadsItsOwnDeclaration_FromADerivedActualThatHidesIt(string kind, Func<string, Base> create, Placement placement)
+    {
+        var expected = new Base { Name = "a", Id = 1 };
+
+        await AssertEquivalent(create("a"), expected, placement);
+        await AssertNotEquivalent(create("b"), expected, placement, "Name", "\"a\"", "\"b\"");
+
+        if (placement == Placement.TopLevel)
+        {
+            await Assert.That(create("a")).IsEquivalentTo(expected).WithPartialEquivalency();
+            var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+                async () => await Assert.That(create("b")).IsEquivalentTo(expected).WithPartialEquivalency());
+            await Assert.That(exception!.Message).Contains("Received: \"b\"");
+        }
+    }
+
+    /// <summary>
+    /// The other way around, the base actual does not derive from the type that declares the
+    /// expected side's hiding member, so that member is matched by name and the values of the two
+    /// declarations are compared: a mismatch is reported, not a crash reading a derived field from
+    /// a base instance.
+    /// </summary>
+    [Test]
+    [MethodDataSource(nameof(DerivedExpectedsHidingTheBaseName))]
+    [DisplayName("$kind, $placement")]
+    public async Task DerivedTypedExpected_MatchesItsHidingMemberByName_OnABaseActual(string kind, Func<int, string, Base> create, Placement placement)
+    {
+        var actual = new Base { Name = "a", Id = 1 };
+
+        await AssertNotEquivalent(actual, create(1, "a"), placement, "Name", "1", "\"a\"");
+    }
+
+    [Test]
+    [Arguments(Placement.TopLevel)]
+    [Arguments(Placement.InACollection)]
+    public async Task CovariantOverride_IsComparedOnce(Placement placement)
+    {
+        await AssertEquivalent(new CovariantOverride(), new CovariantOverride(), placement);
+    }
+
+    /// <summary>
+    /// A public property with a non-public getter is not one of the members a type contributes to
+    /// the comparison, but the expected side can still name it, and it is read through its getter.
+    /// Treating it as missing would let partial equivalency skip a value that differs.
+    /// </summary>
+    [Test]
+    [MethodDataSource(nameof(NonPublicGetters))]
+    [DisplayName("$kind, $placement")]
+    public async Task NonPublicGetter_IsReadByName(string kind, Func<int, object> create, Placement placement)
+    {
+        var expected = new { Id = 5 };
+
+        await AssertEquivalent(create(5), expected, placement);
+        await AssertNotEquivalent(create(6), expected, placement, "Id", "5", "6");
+
+        if (placement == Placement.TopLevel)
+        {
+            await Assert.That(create(5)).IsEquivalentTo(expected).WithPartialEquivalency();
+            var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+                async () => await Assert.That(create(6)).IsEquivalentTo(expected).WithPartialEquivalency());
+            await Assert.That(exception!.Message).Contains("Received: 6");
+        }
+    }
+
+    /// <summary>
+    /// A member that cannot be read - set-only, a ref struct that cannot be boxed, or an indexer
+    /// that needs arguments - is treated as missing when the expected side names it, rather than
+    /// being read and throwing.
+    /// </summary>
+    [Test]
+    [MethodDataSource(nameof(UnreadableMembers))]
+    [DisplayName("$kind, $placement")]
+    public async Task UnreadableMember_IsTreatedAsMissing(string kind, object actual, object expected, string member, string expectedValue, Placement placement)
+    {
+        await AssertNotEquivalent(actual, expected, placement, member, expectedValue, "null");
+
+        if (placement == Placement.TopLevel)
+        {
+            await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency();
+        }
+    }
+
+    public static IEnumerable<Func<(string Kind, object Actual, object Expected)>> UnrelatedShapes()
+    {
+        yield return () => ("a collection against an object with its member names", new { Count = 2, Capacity = 2 }, new List<int>(2) { 10, 20 });
+        yield return () => ("a string against an object with its length", "abc", new { Length = 3 });
+    }
+
+    /// <summary>
+    /// Matching members by name across unrelated runtime types must not match shapes that merely
+    /// share member names: a collection's items, or a string's value, are never compared that way.
+    /// </summary>
+    [Test]
+    [MethodDataSource(nameof(UnrelatedShapes))]
+    [DisplayName("$kind")]
+    public async Task UnrelatedShapesWithTheSameMemberNames_InACollection_AreNotEquivalent(string kind, object actual, object expected)
+    {
+        await AssertNotEquivalent(actual, expected, Placement.InACollection);
+    }
+
+    /// <summary>
+    /// Nothing changes for types that hide no member: the same members are compared with the same
+    /// message, and a base-typed expected item still matches a derived actual item with extra
+    /// members, as only the expected side's members are compared in a collection.
+    /// </summary>
+    [Test]
+    public async Task TypesThatHideNothing_AreUnaffected()
+    {
+        await AssertNotEquivalent(
+            new WithExtra { Name = "a", Extra = 1 },
+            new WithExtra { Name = "b", Extra = 1 },
+            Placement.TopLevel,
+            "Name",
+            "\"b\"",
+            "\"a\"");
+
+        await Assert.That(new List<Base> { new WithExtra { Name = "a", Extra = 1 } })
+            .IsEquivalentTo(new List<Base> { new() { Name = "a" } });
+    }
+
+    private static async Task AssertEquivalent(object actual, object expected, Placement placement)
+    {
+        if (placement == Placement.TopLevel)
+        {
+            await Assert.That(actual).IsEquivalentTo(expected);
+        }
+        else
+        {
+            await Assert.That(new[] { actual }).IsEquivalentTo(new[] { expected });
+        }
+    }
+
+    /// <summary>
+    /// Asserts that IsEquivalentTo fails and IsNotEquivalentTo passes, and returns the failure
+    /// message. Where a member is given, the message must name it and the values it compared.
+    /// </summary>
+    private static async Task<string> AssertNotEquivalent(
+        object actual,
+        object expected,
+        Placement placement,
+        string? member = null,
+        string? expectedValue = null,
+        string? receivedValue = null)
+    {
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await AssertEquivalent(actual, expected, placement));
+        var message = exception!.Message;
+
+        if (placement == Placement.TopLevel)
+        {
+            await Assert.That(actual).IsNotEquivalentTo(expected);
+
+            if (member is not null)
+            {
+                await Assert.That(message).Contains($"Property {member} did not match");
+                await Assert.That(message).Contains($"Expected: {expectedValue}");
+                await Assert.That(message).Contains($"Received: {receivedValue}");
+            }
+        }
+        else
+        {
+            await Assert.That(new[] { actual }).IsNotEquivalentTo(new[] { expected });
+
+            // The collection message walks the members of a pair of items of the same type only.
+            if (member is not null && actual.GetType() == expected.GetType())
+            {
+                await Assert.That(message).Contains($"differs at member {member}");
+                await Assert.That(message).Contains($"expected {expectedValue} but found {receivedValue}");
+            }
+        }
+
+        return message;
     }
 }
