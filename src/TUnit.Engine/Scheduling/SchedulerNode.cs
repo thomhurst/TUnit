@@ -22,7 +22,7 @@ internal enum NodeState : byte
     /// <summary>In the ready set: every predecessor has completed.</summary>
     Ready,
 
-    /// <summary>Ready, but parked on a key, limiter or mode that a running test holds.</summary>
+    /// <summary>Ready, but parked on a resource that a running test holds.</summary>
     Parked,
 
     Running,
@@ -36,6 +36,13 @@ internal enum NodeState : byte
 /// </summary>
 internal sealed class SchedulerNode
 {
+    /// <summary>The order in which ready tests try to start: by phase, then rank.</summary>
+    public static readonly IComparer<SchedulerNode> ReadyOrder = Comparer<SchedulerNode>.Create(static (a, b) =>
+    {
+        var phase = a.Phase.CompareTo(b.Phase);
+        return phase != 0 ? phase : a.Rank.CompareTo(b.Rank);
+    });
+
     public SchedulerNode(AbstractExecutableTest test)
     {
         Test = test;
@@ -90,6 +97,24 @@ internal sealed class SchedulerNode
 
     private string? _modeKey;
 
+    public bool StartsBefore(SchedulerNode other) => ReadyOrder.Compare(this, other) < 0;
+
+    /// <summary>
+    /// Whether <paramref name="adder"/> added this test, directly or through tests it added.
+    /// </summary>
+    public bool WasAddedBy(SchedulerNode adder)
+    {
+        for (var test = Test.AddedBy; test is not null; test = test.AddedBy)
+        {
+            if (ReferenceEquals(test, adder.Test))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// What the test's first user opens for the others: its shared fixtures (objects initialized
     /// once: data sources, injected properties and what they hold, nested ones included), and its
@@ -97,18 +122,27 @@ internal sealed class SchedulerNode
     /// </summary>
     public IReadOnlyList<object> Scopes { get; set; } = [];
 
-    /// <summary>
-    /// Scopes this running test is the first to use, which it opens: other tests wait for that
-    /// without holding a slot.
-    /// </summary>
-    public List<object>? OpensScopes { get; set; }
-
     /// <summary>The [NotInParallel] keys the test holds exclusively while it runs.</summary>
     public IReadOnlyList<string> Keys { get; set; } = [];
 
     public ParallelLimitLock? Limiter { get; set; }
 
     public NodeState State { get; set; }
+
+    /// <summary>
+    /// What the test takes when it starts and gives back when it completes; set when it
+    /// becomes ready.
+    /// </summary>
+    public List<SchedulerResource> Resources { get; set; } = [];
+
+    /// <summary>
+    /// Whether the dispatcher started the test holding its resources, rather than it being run
+    /// directly.
+    /// </summary>
+    public bool HoldsResources => State == NodeState.Running && Resources.Count > 0;
+
+    /// <summary>The node of the running test that added this dynamic test, if any.</summary>
+    public SchedulerNode? Adder { get; set; }
 
     public int PendingPredecessors { get; set; }
 
@@ -123,15 +157,7 @@ internal sealed class SchedulerNode
     /// <summary>Dynamic tests this test added that have not completed yet.</summary>
     public int PendingAddedTests { get; set; }
 
-    public bool HoldsGlobalSlot { get; set; }
-
-    public bool HoldsLimiter { get; set; }
-
     public bool HoldsDetachedLimiterPlace { get; set; }
-
-    public bool HoldsMode { get; set; }
-
-    public bool HoldsKeys { get; set; }
 
     // Set by the worker before it posts the completion; read by the dispatcher after.
     public bool LimiterFailed { get; set; }

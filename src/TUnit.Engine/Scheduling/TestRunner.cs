@@ -53,7 +53,7 @@ public sealed class TestRunner
     internal async ValueTask ExecuteTestAsync(SchedulerNode node, CancellationToken cancellationToken)
     {
         var test = node.Test;
-        var limiter = node.HoldsLimiter ? node.Limiter : null;
+        var limiter = node.HoldsResources && !node.OnlyReportsSkip ? node.Limiter : null;
         try
         {
             if (!test.TryStartExecution())
@@ -61,7 +61,7 @@ public sealed class TestRunner
                 return;
             }
 
-            using var exclusive = node.Mode == SchedulingMode.Exclusive && node.HoldsMode
+            using var exclusive = node.Mode == SchedulingMode.Exclusive && node.HoldsResources
                 ? _maxParallelismLimiter.Report?.Wait("[NotInParallel]", test.TestId)
                 : null;
             test.State = TestState.Running;

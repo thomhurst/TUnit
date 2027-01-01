@@ -9,23 +9,15 @@ namespace TUnit.Engine.Scheduling;
 
 /// <summary>
 /// Runs a graph of tests. A single actor: one mailbox, read by one loop that owns every piece
-/// of scheduling state (the graph, the ready set, the [NotInParallel] keys, the mode and the
-/// waiters). Workers are stateless: each runs one test and posts its completion back.
+/// of scheduling state (the graph, the ready set and the resources). Workers are stateless:
+/// each runs one test and posts its completion back.
 /// </summary>
 /// <remarks>
-/// <para>
 /// A test becomes ready only when every test it depends on has completed, so a test never
 /// holds a resource while it waits for another test. When it starts it takes all of its
-/// resources at once: a session slot (<see cref="MaxParallelismLimiter"/>), a place in its
-/// [ParallelLimiter], its [NotInParallel] keys and the <see cref="SchedulingMode"/>. A test
-/// that cannot take one of them is parked on that resource until a running test releases it.
-/// Only a test that lacks a session slot stays in the ready set, because every test needs one.
-/// </para>
-/// <para>
-/// Phases of the old scheduler are kept as an ordering rule, not as barriers: a test may take
-/// a mode nobody holds only when no test of an earlier phase is ready or parked. Tests still
-/// waiting for their dependencies do not count, so a dependency across phases cannot deadlock.
-/// </para>
+/// resources at once (see <see cref="SchedulerResource"/>). A test that cannot take one of them
+/// is parked on that resource until a running test gives it back. Only a test that lacks a
+/// session slot stays in the ready set, because every test needs one.
 /// </remarks>
 internal sealed class TestDispatcher
 {
@@ -38,7 +30,7 @@ internal sealed class TestDispatcher
         ScopeOpened,
     }
 
-    private readonly record struct Signal(SignalKind Kind, SchedulerNode? Node = null, object? Scope = null);
+    private readonly record struct Signal(SignalKind Kind, SchedulerNode? Node = null, ScopeResource? Scope = null);
 
     private enum Outcome : byte
     {
@@ -46,14 +38,6 @@ internal sealed class TestDispatcher
         Parked,
         NoSlot,
     }
-
-    private const int PhaseCount = 3;
-
-    private static readonly IComparer<SchedulerNode> ReadyOrder = Comparer<SchedulerNode>.Create(static (a, b) =>
-    {
-        var phase = a.Phase.CompareTo(b.Phase);
-        return phase != 0 ? phase : a.Rank.CompareTo(b.Rank);
-    });
 
     private readonly TestRunner _runner;
     private readonly MaxParallelismLimiter _global;
@@ -75,38 +59,22 @@ internal sealed class TestDispatcher
 
     // --- Owned by the dispatcher loop ---
     private readonly Dictionary<AbstractExecutableTest, SchedulerNode> _nodes = new(TUnit.Core.Helpers.ReferenceEqualityComparer<AbstractExecutableTest>.Instance);
-    private readonly SortedSet<SchedulerNode> _ready = new(ReadyOrder);
-    private readonly Dictionary<string, List<SchedulerNode>> _keyWaiters = new(StringComparer.Ordinal);
-
-    // A test with several keys that waits for one of them claims the others: a test ranked after
-    // it cannot take them meanwhile, or it could be overtaken again and again (#7088 order).
-    private readonly Dictionary<string, SchedulerNode> _keyClaims = new(StringComparer.Ordinal);
-    private readonly Dictionary<ParallelLimitLock, List<SchedulerNode>> _limiterWaiters = [];
-    private readonly List<SchedulerNode> _modeWaiters = [];
-
+    private readonly SortedSet<SchedulerNode> _ready = new(SchedulerNode.ReadyOrder);
     private readonly IScopeOpenings _scopes;
-
-    // Scopes (shared fixtures, classes and assemblies with Before hooks) whose opening a running
-    // test has claimed, and the tests waiting for an opening to end.
-    private readonly Dictionary<object, SchedulerNode> _scopeOpeners = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
-    private readonly Dictionary<object, List<SchedulerNode>> _scopeWaiters = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
-    private readonly HashSet<string> _heldKeys = new(StringComparer.Ordinal);
-    private readonly HashSet<ParallelLimitLock> _subscribedLimiters = [];
-    // Per planning batch: ready or waiting nodes in each phase. Phases order the nodes of one
-    // batch; a later batch does not wait for an earlier one's phases, which can depend on the
-    // test that added it (#8095). Modes still keep batches' groups apart.
-    private readonly Dictionary<int, int[]> _activeByPhase = [];
+    private readonly SessionSlots _slots;
+    private readonly ModeResource _mode;
+    private readonly Dictionary<string, KeyResource> _keys = new(StringComparer.Ordinal);
+    private readonly Dictionary<ParallelLimitLock, LimiterResource> _limiters = [];
+    private readonly Dictionary<object, ScopeResource> _scopeResources = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
+    private readonly Action<ScopeResource> _scopeOpeningEnded;
     private readonly List<SchedulerNode> _scratch = [];
     private readonly List<SchedulerNode> _starting = [];
 
-    // The running tests of each mode (see SchedulerNode.ModeKey): one of them and how many.
-    private readonly Dictionary<string, ModeHolding> _modeHolders = new(StringComparer.Ordinal);
     private int _running;
     private int _waiting;
     private int _parked;
     private int _reportedBacklog;
     private bool _cancelled;
-    private bool _awaitingCapacityChange;
     private CancellationToken _cancellationToken;
 
     public TestDispatcher(
@@ -126,18 +94,21 @@ internal sealed class TestDispatcher
         _reportUnschedulable = reportUnschedulable;
         _logger = logger;
         _kick = () => Post(new Signal(SignalKind.Kick));
+        _scopeOpeningEnded = scope => Post(new Signal(SignalKind.ScopeOpened, Scope: scope));
+        _slots = new SessionSlots(global);
+        _mode = new ModeResource(global.Activity);
     }
 
-    /// <summary>
-    /// Runs <paramref name="nodes"/>, and every dynamic test added while they run, until
-    /// nothing is left or the run is cancelled. Returns once no test is running.
-    /// </summary>
     /// <summary>
     /// Whether the run stopped on cancellation with tests it had not started, or dynamic tests
     /// it had not taken in yet.
     /// </summary>
     public bool StoppedWithTestsLeft { get; private set; }
 
+    /// <summary>
+    /// Runs <paramref name="nodes"/>, and every dynamic test added while they run, until
+    /// nothing is left or the run is cancelled. Returns once no test is running.
+    /// </summary>
     public async Task RunAsync(IReadOnlyList<SchedulerNode> nodes, CancellationToken cancellationToken)
     {
         _cancellationToken = cancellationToken;
@@ -182,13 +153,10 @@ internal sealed class TestDispatcher
                         continue;
                     }
 
-                    // Nothing runs, so nothing holds a key or a mode: only a limiter that
-                    // cancelled fixtures of another request still occupy can hold a test back.
-                    // Look at every parked test once more before waiting for that to change.
                     if (_ready.Count == 0 && !unparkedWhileIdle)
                     {
                         unparkedWhileIdle = true;
-                        UnparkAll();
+                        WakeAll();
                         continue;
                     }
                 }
@@ -217,7 +185,7 @@ internal sealed class TestDispatcher
             registration.Dispose();
 #endif
             _global.LimitChanged -= _kick;
-            foreach (var limiter in _subscribedLimiters)
+            foreach (var limiter in _limiters.Keys)
             {
                 limiter.LimitChanged -= _kick;
             }
@@ -292,14 +260,19 @@ internal sealed class TestDispatcher
 
                 break;
             case SignalKind.Kick:
-                _awaitingCapacityChange = false;
-                UnparkLimiterWaiters();
+                foreach (var limiter in _limiters.Values)
+                {
+                    limiter.CapacityMayHaveChanged();
+                    Wake(limiter);
+                }
+
                 break;
             case SignalKind.Cancel:
                 _cancelled = true;
                 break;
             case SignalKind.ScopeOpened:
-                UnparkScopeWaiters(signal.Scope!);
+                signal.Scope!.OpeningEnded();
+                Wake(signal.Scope);
                 break;
         }
     }
@@ -349,12 +322,12 @@ internal sealed class TestDispatcher
             {
                 _scratch.Add(node);
                 _waiting++;
-                ChangePendingAddedTests(node, +1);
-
-                if (node.Limiter is { } limiter && _subscribedLimiters.Add(limiter))
+                if (node.Test.AddedBy is { } adder && _nodes.TryGetValue(adder, out var adderNode))
                 {
-                    limiter.LimitChanged += _kick;
+                    node.Adder = adderNode;
                 }
+
+                ChangePendingAddedTests(node, +1);
             }
         }
 
@@ -412,9 +385,60 @@ internal sealed class TestDispatcher
             }
         }
 
+        node.Resources = ResourcesOf(node);
         node.State = NodeState.Ready;
-        ActivePhases(node.Batch)[node.Phase]++;
+        _mode.Readied(node);
         _ready.Add(node);
+    }
+
+    /// <summary>
+    /// What the node takes, in the order it asks for them. A test that only reports a skip takes
+    /// its keys and mode, because its teardown can run After(Class/Assembly) hooks and dispose
+    /// fixtures, but no slot, limiter place or scope.
+    /// </summary>
+    private List<SchedulerResource> ResourcesOf(SchedulerNode node)
+    {
+        var resources = new List<SchedulerResource>(node.Scopes.Count + node.Keys.Count + 3);
+        if (!node.OnlyReportsSkip)
+        {
+            foreach (var scope in node.Scopes)
+            {
+                if (!_scopeResources.TryGetValue(scope, out var resource))
+                {
+                    _scopeResources.Add(scope, resource = new ScopeResource(scope, _scopes, _scopeOpeningEnded));
+                }
+
+                resources.Add(resource);
+            }
+        }
+
+        foreach (var key in node.Keys)
+        {
+            if (!_keys.TryGetValue(key, out var resource))
+            {
+                _keys.Add(key, resource = new KeyResource(key, _global.Activity));
+            }
+
+            resources.Add(resource);
+        }
+
+        resources.Add(_mode);
+        if (!node.OnlyReportsSkip)
+        {
+            resources.Add(_slots);
+            if (node.Limiter is { } limiter)
+            {
+                if (!_limiters.TryGetValue(limiter, out var resource))
+                {
+                    _limiters.Add(limiter, resource = new LimiterResource(limiter, _kick));
+                    limiter.LimitChanged += _kick;
+                }
+
+                resources.Add(resource);
+            }
+        }
+
+        return resources;
     }
 
     private void StartWhatCanStart()
@@ -468,438 +492,76 @@ internal sealed class TestDispatcher
         UpdateGlobalBacklog(exhausted ? _ready.Count : 0);
     }
 
+    /// <summary>
+    /// Takes every resource of the node, or none: it parks on the first one that is not free.
+    /// </summary>
     private Outcome TryAcquire(SchedulerNode node)
     {
-        if (!node.OnlyReportsSkip && ScopeBeingOpened(node) is { } scope)
+        var resources = node.Resources;
+        foreach (var resource in resources)
         {
-            ParkOnScope(node, scope);
-            return Outcome.Parked;
-        }
-
-        foreach (var key in node.Keys)
-        {
-            if (_heldKeys.Contains(key)
-                || (_keyClaims.TryGetValue(key, out var claimant) && ReadyOrder.Compare(claimant, node) < 0))
+            if (!resource.IsFreeFor(node))
             {
-                ParkOnKey(node, key);
-                return Outcome.Parked;
+                return Blocked(node, resource);
             }
         }
 
-        if (!ModeIsFree(node))
+        // Taken last to first: only the limiter place and the session slot, which come last, can
+        // still be refused (a limit lowered meanwhile), and nothing else is taken by then.
+        for (var i = resources.Count - 1; i >= 0; i--)
         {
-            Park(node, _modeWaiters);
-            return Outcome.Parked;
-        }
-
-        // A test that only reports a skip takes no slot and no limiter place.
-        if (!node.OnlyReportsSkip)
-        {
-            // No free slot: stop before the limiter. A limiter place taken and handed back for
-            // nothing signals the tests waiting for that limiter, which would then spin through
-            // here while every slot stays busy.
-            if (_global.AvailableSlots <= 0)
+            if (!resources[i].TryTake(node))
             {
-                return Outcome.NoSlot;
-            }
-
-            var holdsDetachedPlace = false;
-            if (node.Limiter is { } limiter)
-            {
-                if (!limiter.TryEnter())
+                for (var taken = i + 1; taken < resources.Count; taken++)
                 {
-                    ParkOnLimiter(node, limiter);
-                    return Outcome.Parked;
+                    resources[taken].Untake(node);
                 }
 
-                switch (DispatchedFixtureCleanup.TryEnterLimiter(limiter, out var capacityChanged))
-                {
-                    case DispatchedFixtureCleanup.LimiterAdmission.Entered:
-                        holdsDetachedPlace = true;
-                        break;
-                    case DispatchedFixtureCleanup.LimiterAdmission.Never:
-                        node.Test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
-                        break;
-                    default:
-                        limiter.ReleaseUnused();
-                        ParkOnLimiter(node, limiter);
-                        if (!_awaitingCapacityChange)
-                        {
-                            _awaitingCapacityChange = true;
-                            _ = capacityChanged!.ContinueWith(
-                                static (_, state) => ((Action) state!)(),
-                                _kick,
-                                CancellationToken.None,
-                                TaskContinuationOptions.ExecuteSynchronously,
-                                TaskScheduler.Default);
-                        }
-
-                        return Outcome.Parked;
-                }
+                return Blocked(node, resources[i]);
             }
-
-            if (!_global.TryTake())
-            {
-                if (node.Limiter is { } taken)
-                {
-                    if (holdsDetachedPlace)
-                    {
-                        DispatchedFixtureCleanup.ExitLimiter(taken);
-                    }
-
-                    taken.ReleaseUnused();
-                }
-
-                return Outcome.NoSlot;
-            }
-
-            node.HoldsGlobalSlot = true;
-            node.HoldsLimiter = node.Limiter is not null;
-            node.HoldsDetachedLimiterPlace = holdsDetachedPlace;
-        }
-
-        if (node.Keys.Count > 0)
-        {
-            foreach (var key in node.Keys)
-            {
-                _heldKeys.Add(key);
-            }
-
-            node.HoldsKeys = true;
-        }
-
-        var modeKey = node.ModeKey;
-        if (_modeHolders.TryGetValue(modeKey, out var holding))
-        {
-            holding.Count++;
-        }
-        else
-        {
-            _modeHolders[modeKey] = holding = new ModeHolding(node);
-        }
-
-        if (node.PendingAddedTests > 0)
-        {
-            holding.Adders++;
-        }
-
-        node.HoldsMode = true;
-        if (!node.OnlyReportsSkip)
-        {
-            ClaimScopes(node);
-        }
-        if (node.Mode == SchedulingMode.Exclusive)
-        {
-            _global.Activity.EnterSequentialPhase();
         }
 
         return Outcome.Started;
     }
 
-    /// <summary>
-    /// Whether every test that runs now may run beside <paramref name="node"/> (see
-    /// <see cref="SchedulerNode.CanRunBeside"/>). A mode its batch does not hold yet is taken
-    /// in phase order.
-    /// </summary>
-    /// <remarks>
-    /// The running test that added a dynamic test does not count against it: that test can be
-    /// waiting for it, and keeping it out would then block both for good (#8223).
-    /// </remarks>
-    private bool ModeIsFree(SchedulerNode node)
+    private Outcome Blocked(SchedulerNode node, SchedulerResource resource)
     {
-        var modeKey = node.ModeKey;
-        string? adderModeKey = null;
-        if (node.Test.AddedBy is { } adder
-            && _nodes.TryGetValue(adder, out var adderNode)
-            && adderNode is { State: NodeState.Running, HoldsMode: true })
+        if (!resource.ParksWaiters)
         {
-            adderModeKey = adderNode.ModeKey;
+            return Outcome.NoSlot;
         }
 
-        var joinsHeldMode = false;
-        foreach (var pair in _modeHolders)
-        {
-            // The adder's mode, held only by tests waiting for tests they added: the dynamic test
-            // runs beside them, or they could wait for each other's dynamic tests forever.
-            if (pair.Value.Adders == pair.Value.Count && string.Equals(pair.Key, adderModeKey, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (!node.CanRunBeside(pair.Value.Holder))
-            {
-                return false;
-            }
-
-            joinsHeldMode |= string.Equals(pair.Key, modeKey, StringComparison.Ordinal);
-        }
-
-        return joinsHeldMode || !EarlierPhaseActive(node.Batch, node.Phase);
-    }
-
-    private int[] ActivePhases(int batch)
-    {
-        if (!_activeByPhase.TryGetValue(batch, out var active))
-        {
-            active = new int[PhaseCount];
-            _activeByPhase[batch] = active;
-        }
-
-        return active;
-    }
-
-    private bool EarlierPhaseActive(int batch, int phase)
-    {
-        var active = ActivePhases(batch);
-        for (var i = 0; i < phase; i++)
-        {
-            if (active[i] > 0)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private void ParkOnKey(SchedulerNode node, string key)
-    {
-        if (!_keyWaiters.TryGetValue(key, out var waiters))
-        {
-            _keyWaiters.Add(key, waiters = []);
-        }
-
-        if (node.WaitingForKey is null && _global.Activity.IsObserved)
-        {
-            node.WaitingForKey = key;
-            node.KeyWaitStartedAt = _global.Activity.BeginKeyWait();
-        }
-
-        if (node.ReportedWait is null && _global.Report is { } report)
-        {
-            node.ReportedWait = report.Wait(ConstraintReport.KeyName(key), node.Test.TestId);
-        }
-
-        Park(node, waiters);
-
-        if (node.Keys.Count > 1)
-        {
-            foreach (var claimed in node.Keys)
-            {
-                if (!_keyClaims.TryGetValue(claimed, out var claimant) || ReadyOrder.Compare(node, claimant) < 0)
-                {
-                    _keyClaims[claimed] = node;
-                }
-            }
-        }
-    }
-
-    private void DropKeyClaims(List<SchedulerNode> waiters)
-    {
-        foreach (var waiter in waiters)
-        {
-            if (waiter.Keys.Count <= 1)
-            {
-                continue;
-            }
-
-            foreach (var key in waiter.Keys)
-            {
-                if (_keyClaims.TryGetValue(key, out var claimant) && ReferenceEquals(claimant, waiter))
-                {
-                    _keyClaims.Remove(key);
-                }
-            }
-        }
-    }
-
-    private void ParkOnLimiter(SchedulerNode node, ParallelLimitLock limiter)
-    {
-        if (!_limiterWaiters.TryGetValue(limiter, out var waiters))
-        {
-            _limiterWaiters.Add(limiter, waiters = []);
-        }
-
-        // Counted as held back by the limiter, which is how adaptive parallelism knows that
-        // this limit holds tests back.
-        limiter.AddBacklog(1);
-
-        if (node.ReportedWait is null && _global.Report is { } report)
-        {
-            node.ReportedWait = report.Wait(ConstraintReport.LimiterName(limiter), node.Test.TestId);
-        }
-
-        Park(node, waiters);
-    }
-
-    /// <summary>
-    /// A scope of the node (shared fixture, or class/assembly with Before hooks) that another
-    /// running test is opening, or has taken on to open: the node would only wait for it while
-    /// holding a slot.
-    /// </summary>
-    /// <remarks>
-    /// A keyed or global [NotInParallel] test does not wait here: its keys and its place in the
-    /// exclusive order would go to a test declared after it. It takes them and waits for the
-    /// opening while it runs, as before.
-    /// </remarks>
-    private object? ScopeBeingOpened(SchedulerNode node)
-    {
-        if (node.Keys.Count > 0 || node.Mode == SchedulingMode.Exclusive)
-        {
-            return null;
-        }
-
-        foreach (var scope in node.Scopes)
-        {
-            if (_scopes.Opening(scope) is { } opening)
-            {
-                if (!opening.IsCompleted)
-                {
-                    return scope;
-                }
-            }
-            else if (_scopeOpeners.TryGetValue(scope, out var opener)
-                && !ReferenceEquals(opener, node)
-                && !WasAddedBy(node, opener))
-            {
-                return scope;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="opener"/> added the node, directly or through tests it added: it
-    /// may be waiting for the node, so the node must not wait for its claim. The node then
-    /// shares the opening as a test sharing a fixture did before the gate.
-    /// </summary>
-    private static bool WasAddedBy(SchedulerNode node, SchedulerNode opener)
-    {
-        for (var adder = node.Test.AddedBy; adder is not null; adder = adder.AddedBy)
-        {
-            if (ReferenceEquals(adder, opener.Test))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// The starting node opens the scopes nobody has started: tests that share them wait for
-    /// that instead of starting beside it.
-    /// </summary>
-    private void ClaimScopes(SchedulerNode node)
-    {
-        foreach (var scope in node.Scopes)
-        {
-            if (_scopes.Opening(scope) is null && !_scopeOpeners.ContainsKey(scope))
-            {
-                _scopeOpeners.Add(scope, node);
-                (node.OpensScopes ??= []).Add(scope);
-            }
-        }
-    }
-
-    private void ParkOnScope(SchedulerNode node, object scope)
-    {
-        if (!_scopeWaiters.TryGetValue(scope, out var waiters))
-        {
-            _scopeWaiters.Add(scope, waiters = []);
-
-            // The first waiter asks to hear when the opening ends. The opener finishing without
-            // starting it also lets the waiters go (see ReleaseScopes).
-            _ = _scopes.WhenOpeningEnds(scope).ContinueWith(
-                static (_, state) =>
-                {
-                    var (dispatcher, opened) = ((TestDispatcher, object)) state!;
-                    dispatcher.Post(new Signal(SignalKind.ScopeOpened, Scope: opened));
-                },
-                (this, scope),
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
-        }
-
-        Park(node, waiters);
-    }
-
-    private void UnparkScopeWaiters(object scope)
-    {
-        if (_scopeWaiters.TryGetValue(scope, out var waiters))
-        {
-            _scopeWaiters.Remove(scope);
-            Unpark(waiters);
-        }
-    }
-
-    private void ReleaseScopes(SchedulerNode node)
-    {
-        if (node.OpensScopes is not { } opened)
-        {
-            return;
-        }
-
-        node.OpensScopes = null;
-        foreach (var scope in opened)
-        {
-            _scopeOpeners.Remove(scope);
-
-            // Opened, failed, still running detached, or never started: the waiters look again,
-            // and wait for the opening itself if it still runs.
-            UnparkScopeWaiters(scope);
-        }
-    }
-
-    private void Park(SchedulerNode node, List<SchedulerNode> waiters)
-    {
         node.State = NodeState.Parked;
         _parked++;
-        waiters.Add(node);
+        if (node.ReportedWait is null && _global.Report is { } report && resource.ReportName is { } name)
+        {
+            node.ReportedWait = report.Wait(name, node.Test.TestId);
+        }
+
+        resource.AddWaiter(node);
+        return Outcome.Parked;
     }
 
-    private void Unpark(List<SchedulerNode>? waiters)
+    private void Wake(SchedulerResource resource) => _parked -= resource.WakeInto(_ready);
+
+    // Nothing runs, so nothing holds a key or a mode: only a limiter that cancelled fixtures of
+    // another request still occupy can hold a test back. Every parked test looks once more.
+    private void WakeAll()
     {
-        if (waiters is null || waiters.Count == 0)
+        foreach (var limiter in _limiters.Values)
         {
-            return;
+            Wake(limiter);
         }
 
-        foreach (var node in waiters)
+        foreach (var key in _keys.Values)
         {
-            node.State = NodeState.Ready;
-            _parked--;
-            _ready.Add(node);
+            Wake(key);
         }
 
-        waiters.Clear();
-    }
-
-    private void UnparkLimiterWaiters()
-    {
-        foreach (var pair in _limiterWaiters)
+        Wake(_mode);
+        foreach (var scope in _scopeResources.Values)
         {
-            pair.Key.AddBacklog(-pair.Value.Count);
-            Unpark(pair.Value);
-        }
-    }
-
-    private void UnparkAll()
-    {
-        UnparkLimiterWaiters();
-        _keyClaims.Clear();
-        foreach (var waiters in _keyWaiters.Values)
-        {
-            Unpark(waiters);
-        }
-
-        Unpark(_modeWaiters);
-
-        foreach (var scope in _scopeWaiters.Keys.ToList())
-        {
-            UnparkScopeWaiters(scope);
+            Wake(scope);
         }
     }
 
@@ -908,10 +570,9 @@ internal sealed class TestDispatcher
         node.State = NodeState.Running;
         _running++;
 
-        if (--ActivePhases(node.Batch)[node.Phase] == 0)
+        if (_mode.Started(node))
         {
-            // A later phase may now take a mode nobody holds.
-            Unpark(_modeWaiters);
+            Wake(_mode);
         }
 
         if (node.WaitingForKey is { } key)
@@ -947,84 +608,16 @@ internal sealed class TestDispatcher
         node.State = NodeState.Done;
         _running--;
         ChangePendingAddedTests(node, -1);
-        ReleaseScopes(node);
+        foreach (var resource in node.Resources)
+        {
+            if (resource.Release(node))
+            {
+                Wake(resource);
+            }
+        }
+
+        node.Resources = [];
         node.Scopes = [];
-
-        if (node.HoldsGlobalSlot)
-        {
-            node.HoldsGlobalSlot = false;
-            _global.Release();
-        }
-
-        if (node is { HoldsLimiter: true, Limiter: { } limiter })
-        {
-            node.HoldsLimiter = false;
-            try
-            {
-                if (node.HoldsDetachedLimiterPlace)
-                {
-                    node.HoldsDetachedLimiterPlace = false;
-                    DispatchedFixtureCleanup.ExitLimiter(limiter);
-                }
-            }
-            finally
-            {
-                // An adaptive limiter counts failures: a raise of its limit that is followed by
-                // failing tests is put back.
-                limiter.Exit(testFailed: node.LimiterFailed, isContentionFailure: node.LimiterContention);
-            }
-
-            if (_limiterWaiters.TryGetValue(limiter, out var limiterWaiters))
-            {
-                limiter.AddBacklog(-limiterWaiters.Count);
-                Unpark(limiterWaiters);
-            }
-        }
-
-        if (node.HoldsKeys)
-        {
-            node.HoldsKeys = false;
-            foreach (var key in node.Keys)
-            {
-                _heldKeys.Remove(key);
-                if (_keyWaiters.TryGetValue(key, out var keyWaiters))
-                {
-                    // They look again in rank order, and claim again if they park again.
-                    DropKeyClaims(keyWaiters);
-                    Unpark(keyWaiters);
-                }
-            }
-        }
-
-        if (node.HoldsMode)
-        {
-            node.HoldsMode = false;
-            var modeKey = node.ModeKey;
-            var holding = _modeHolders[modeKey];
-            var holders = --holding.Count;
-            if (node.PendingAddedTests > 0)
-            {
-                holding.Adders--;
-            }
-
-            if (holders == 0)
-            {
-                _modeHolders.Remove(modeKey);
-            }
-
-            // Left with only adders of dynamic tests, they no longer hold those tests back (see
-            // ModeIsFree).
-            if (holders == 0 || holding.Adders == holders)
-            {
-                Unpark(_modeWaiters);
-            }
-
-            if (node.Mode == SchedulingMode.Exclusive)
-            {
-                _global.Activity.ExitSequentialPhase();
-            }
-        }
-
         CompleteSuccessors(node);
     }
 
@@ -1079,35 +672,17 @@ internal sealed class TestDispatcher
     /// </summary>
     private void ChangePendingAddedTests(SchedulerNode node, int change)
     {
-        if (node.Test.AddedBy is not { } adder || !_nodes.TryGetValue(adder, out var adderNode))
+        if (node.Adder is not { } adder)
         {
             return;
         }
 
-        var hadSome = adderNode.PendingAddedTests > 0;
-        adderNode.PendingAddedTests += change;
-        var hasSome = adderNode.PendingAddedTests > 0;
-        if (hadSome == hasSome || !adderNode.HoldsMode)
+        var hadSome = adder.PendingAddedTests > 0;
+        adder.PendingAddedTests += change;
+        var hasSome = adder.PendingAddedTests > 0;
+        if (hadSome != hasSome && adder.State == NodeState.Running && _mode.AddedTestsChanged(adder, hasSome))
         {
-            return;
+            Wake(_mode);
         }
-
-        var holding = _modeHolders[adderNode.ModeKey];
-        holding.Adders += hasSome ? 1 : -1;
-        if (holding.Adders == holding.Count)
-        {
-            Unpark(_modeWaiters);
-        }
-    }
-
-    private sealed class ModeHolding(SchedulerNode holder)
-    {
-        // Any running node of the mode: they all share its mode, group and batch.
-        public SchedulerNode Holder { get; } = holder;
-
-        public int Count { get; set; } = 1;
-
-        // Holders that wait for dynamic tests they added which have not completed yet.
-        public int Adders { get; set; }
     }
 }
