@@ -11,6 +11,7 @@ public class TestContextEvents : ITestEvents
     internal TestContextEvents Clone() => new()
     {
         DataRowScopes = DataRowScopes?.Clone(),
+        _injectedDataSources = CloneInjectedDataSources(),
         OnDispose = OnDispose?.Clone(),
         OnTestRegistered = OnTestRegistered?.Clone(),
         OnInitialize = OnInitialize?.Clone(),
@@ -56,12 +57,59 @@ public class TestContextEvents : ITestEvents
     {
         if (source.DataRowScopes is { } scopes)
             AddDataRowScopes(scopes);
+        if (source.InjectedDataSources is { Count: > 0 } injectedDataSources)
+        {
+            for (var i = 0; i < injectedDataSources.Count; i++)
+            {
+                AddInjectedDataSource(injectedDataSources[i]);
+            }
+        }
         if (source.OnDispose is { } onDispose)
         {
             lock (LazyInitializer.EnsureInitialized(ref _scopeLock)!)
             {
                 (OnDispose ??= new()).AddMissingFrom(onDispose);
             }
+        }
+    }
+
+    private List<object>? _injectedDataSources;
+
+    internal IReadOnlyList<object>? InjectedDataSources => Volatile.Read(ref _injectedDataSources);
+
+    internal void AddInjectedDataSource(object dataSource)
+    {
+        lock (LazyInitializer.EnsureInitialized(ref _scopeLock)!)
+        {
+            var list = _injectedDataSources;
+            if (list is null)
+            {
+                _injectedDataSources = [dataSource];
+                return;
+            }
+
+            for (var i = 0; i < list.Count; i++)
+            {
+                if (ReferenceEquals(list[i], dataSource))
+                {
+                    return;
+                }
+            }
+
+            list.Add(dataSource);
+        }
+    }
+
+    private List<object>? CloneInjectedDataSources()
+    {
+        if (Volatile.Read(ref _injectedDataSources) is null)
+        {
+            return null;
+        }
+
+        lock (LazyInitializer.EnsureInitialized(ref _scopeLock)!)
+        {
+            return _injectedDataSources is { Count: > 0 } list ? [.. list] : null;
         }
     }
 

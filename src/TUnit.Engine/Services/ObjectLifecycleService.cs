@@ -554,6 +554,11 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             return obj;
         }
 
+        if (obj is IDataSourceAttribute)
+        {
+            events?.AddInjectedDataSource(obj);
+        }
+
         objectBag ??= new ConcurrentDictionary<string, object?>();
         events ??= new TestContextEvents();
 
@@ -578,6 +583,11 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         if (obj == null)
         {
             throw new ArgumentNullException(nameof(obj));
+        }
+
+        if (obj is IDataSourceAttribute && events != null && PropertyInjectionCache.HasInjectableProperties(obj.GetType()))
+        {
+            events.AddInjectedDataSource(obj);
         }
 
         // Fast path: already processed by this service

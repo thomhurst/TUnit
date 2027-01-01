@@ -270,7 +270,17 @@ internal sealed class StaticPropertyHandler
                         try
                         {
                             if (graph.Failure == null)
-                                new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(value, cancellationToken, graph);
+                            {
+                                var discoverer = new ObjectGraphDiscoverer();
+                                discoverer.DiscoverStaticPropertyTrackableObjects(value, cancellationToken, graph);
+                                if (_context.EventsIfCreated?.InjectedDataSources is { Count: > 0 } injectedDataSources)
+                                {
+                                    for (var i = 0; i < injectedDataSources.Count; i++)
+                                    {
+                                        discoverer.DiscoverStaticPropertyTrackableObjects(injectedDataSources[i], cancellationToken, graph);
+                                    }
+                                }
+                            }
                         }
                         catch (Exception ex)
                         {

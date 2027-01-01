@@ -1651,7 +1651,38 @@ internal sealed class TestBuilder : ITestBuilder
             testDetails,
             CancellationToken.None);
 
+        TrackInjectedDataSources(context, testBuilderContext, attributes);
+
         return context;
+    }
+
+    private static void TrackInjectedDataSources(TestContext context, TestBuilderContext testBuilderContext, Attribute[] attributes)
+    {
+        if (testBuilderContext.ClassDataSourceAttribute is { } classDataSource)
+        {
+            var target = SourceToInject(classDataSource);
+            if (PropertyInjectionCache.HasInjectableProperties(target.GetType()))
+            {
+                context.InternalEvents.AddInjectedDataSource(target);
+            }
+        }
+
+        if (testBuilderContext.DataSourceAttribute is { } methodDataSource)
+        {
+            var target = SourceToInject(methodDataSource);
+            if (PropertyInjectionCache.HasInjectableProperties(target.GetType()))
+            {
+                context.InternalEvents.AddInjectedDataSource(target);
+            }
+        }
+
+        for (var i = 0; i < attributes.Length; i++)
+        {
+            if (attributes[i] is IDataSourceAttribute dataSource && PropertyInjectionCache.HasInjectableProperties(dataSource.GetType()))
+            {
+                context.InternalEvents.AddInjectedDataSource(dataSource);
+            }
+        }
     }
 
     private static bool HasDeferredDataSource(TestMetadata metadata)
