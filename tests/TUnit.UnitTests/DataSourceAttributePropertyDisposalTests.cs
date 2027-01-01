@@ -974,6 +974,141 @@ public class DataSourceAttributeOwnershipReplayTests
         }
     }
 
+    public sealed class SingletonFixture
+    {
+        [MethodDataSource(typeof(SingletonFixture), nameof(GetInstance))]
+        internal static SingletonFixture? Instance { get; set; }
+
+        public static SingletonFixture GetInstance() => Instance ??= new SingletonFixture();
+    }
+
+    [Test]
+    [Timeout(10_000)]
+    public async Task StaticFactory_CanPublishItsValueEarly(CancellationToken cancellationToken)
+    {
+        await CreateLifecycle().RegisterArgumentsAsync([new SingletonFixture()], new(), null, new(), cancellationToken);
+
+        await Assert.That(SingletonFixture.Instance).IsNotNull();
+    }
+
+    // Publishes its value, then waits before returning it.
+    public sealed class PublishingSourceAttribute : Attribute, IDataSourceAttribute
+    {
+        public static readonly AsyncLocal<(TaskCompletionSource<bool> Gate, Action<PublishedFixture> Publish)> Current = new();
+
+        public bool SkipIfEmpty { get; set; }
+        public bool DeferEnumeration { get; set; }
+
+        [ClassDataSource<Client>]
+        public Client? Client { get; set; }
+
+        public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata dataGeneratorMetadata)
+        {
+            var (gate, publish) = Current.Value;
+            var value = new PublishedFixture();
+            publish(value);
+            await gate.Task;
+            yield return () => Task.FromResult<object?[]?>([value]);
+        }
+    }
+
+    public sealed class PublishedFixture
+    {
+        [PublishingSource]
+        internal static PublishedFixture? Instance { get; set; }
+    }
+
+    [Test]
+    [Timeout(10_000)]
+    public async Task EarlyPublishedValue_RegistersInAnotherTest(CancellationToken cancellationToken)
+    {
+        var lifecycle = CreateLifecycle();
+        var first = new TestContextEvents();
+        var second = new TestContextEvents();
+        TaskCompletionSource<bool> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        PublishingSourceAttribute.Current.Value = (gate, static value => PublishedFixture.Instance = value);
+
+        var injecting = lifecycle.RegisterArgumentsAsync([new PublishedFixture()], new(), null, first, cancellationToken);
+        var published = PublishedFixture.Instance;
+        await Assert.That(published).IsNotNull();
+        var registering = lifecycle.RegisterArgumentsAsync([published], new(), null, second, cancellationToken);
+        gate.SetResult(true);
+        await Task.WhenAll(injecting, registering);
+
+        await Assert.That(PublishedFixture.Instance).IsSameReferenceAs(published);
+        await Assert.That(second.InjectedDataSources).IsNotNull();
+        await Assert.That(second.InjectedDataSources!.Single()).IsSameReferenceAs(first.InjectedDataSources!.Single());
+    }
+
+    public sealed class SelfReferencingSourceAttribute : Attribute, IDataSourceAttribute
+    {
+        public static readonly AsyncLocal<InstanceOwner?> Owner = new();
+
+        public bool SkipIfEmpty { get; set; }
+        public bool DeferEnumeration { get; set; }
+
+        public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata dataGeneratorMetadata)
+        {
+            await Task.CompletedTask;
+            var owner = Owner.Value!;
+            owner.Child ??= new InstanceChild { Owner = owner };
+            yield return () => Task.FromResult<object?[]?>([owner.Child]);
+        }
+    }
+
+    public sealed class InstanceOwner
+    {
+        [SelfReferencingSource]
+        public InstanceChild? Child { get; set; }
+    }
+
+    public sealed class InstanceChild
+    {
+        [ClassDataSource<InstanceOwner>]
+        public InstanceOwner? Owner { get; set; }
+    }
+
+    [Test]
+    [Timeout(10_000)]
+    public async Task EarlyPublishedValue_CanReferenceItsOwner(CancellationToken cancellationToken)
+    {
+        var owner = SelfReferencingSourceAttribute.Owner.Value = new InstanceOwner();
+
+        await CreateLifecycle().RegisterArgumentsAsync([owner], new(), null, new(), cancellationToken);
+
+        await Assert.That(owner.Child!.Owner).IsSameReferenceAs(owner);
+    }
+
+    public class CountBase
+    {
+        public int Count { get; set; }
+        public static int? Shared { get; set; }
+    }
+
+    public class CountDerived : CountBase
+    {
+        public new static string? Count { get; set; }
+    }
+
+    [Test]
+    [Arguments(nameof(CountBase.Count), typeof(int), false)]
+    [Arguments(nameof(CountBase.Count), typeof(string), true)]
+    [Arguments(nameof(CountBase.Shared), typeof(int), true)]
+    [Arguments(nameof(CountBase.Shared), typeof(int?), true)]
+    public async Task IsStatic_MatchesTheTargetedDeclaration(string name, Type propertyType, bool expected)
+    {
+        var metadata = new TUnit.Core.Interfaces.SourceGenerator.PropertyInjectionMetadata
+        {
+            PropertyName = name,
+            PropertyType = propertyType,
+            ContainingType = typeof(CountDerived),
+            CreateDataSource = static () => new GatedSourceAttribute(),
+            SetProperty = static (_, _) => { }
+        };
+
+        await Assert.That(metadata.IsStatic).IsEqualTo(expected);
+    }
+
     public sealed class FailingFixture(Exception error) : TUnit.Core.Interfaces.IAsyncDiscoveryInitializer
     {
         public int InitializeCount;

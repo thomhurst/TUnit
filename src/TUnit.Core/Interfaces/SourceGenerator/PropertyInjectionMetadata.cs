@@ -131,10 +131,14 @@ public sealed class PropertyInjectionMetadata
         Justification = "ContainingType is annotated to preserve properties; a base declaration is preserved with its annotated type.")]
     private bool FindIsStatic()
     {
+        // Legacy registrations can name a derived type that hides the annotated property with one of another
+        // type. Generated metadata can name the underlying type of a nullable property.
+        var propertyType = Nullable.GetUnderlyingType(PropertyType) ?? PropertyType;
         for (var type = ContainingType; type != null; type = type.BaseType)
         {
             if (type.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
-                BindingFlags.Static | BindingFlags.DeclaredOnly, null, null, Type.EmptyTypes, null) is { } property)
+                BindingFlags.Static | BindingFlags.DeclaredOnly, null, null, Type.EmptyTypes, null) is { } property
+                && (Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType) == propertyType)
             {
                 return (property.GetMethod ?? property.SetMethod)!.IsStatic;
             }
