@@ -235,6 +235,17 @@ internal sealed class ParallelLimitLock
 
     public Task EnterAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(cancellationToken);
 
+    /// <summary>
+    /// Takes a place if one is free, without waiting.
+    /// </summary>
+    public bool TryEnter() => _semaphore.TryTake();
+
+    /// <summary>
+    /// Gives back a place taken with <see cref="TryEnter"/> by a test that did not start,
+    /// without counting it as a finished test.
+    /// </summary>
+    public void ReleaseUnused() => _semaphore.Release(count: false);
+
     /// <param name="testFailed">Whether the test that leaves failed. Counted only when <see cref="IsObserved"/>.</param>
     /// <param name="isContentionFailure">Whether the failure looks like a timeout or transient resource contention.</param>
     public void Exit(bool testFailed, bool isContentionFailure = false)

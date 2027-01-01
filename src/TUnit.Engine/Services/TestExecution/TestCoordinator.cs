@@ -46,9 +46,8 @@ internal sealed class TestCoordinator : ITestCoordinator
         _eventReceiverOrchestrator = eventReceiverOrchestrator;
     }
 
-    // Dedup happens in TestRunner via its own ConcurrentDictionary<string, TCS<bool>> —
-    // it's the single entry point for both scheduler and dependency recursion, so a second
-    // guard here would just double the TCS/dict allocations per test.
+    // The scheduler starts each test once (TestRunner claims it with TryStartExecution), so
+    // no guard is needed here.
     //
     // Note: the previous pure-forward ExecuteTestAsync → ExecuteTestInternalAsync wrapper
     // was collapsed to eliminate one async state machine per test (#5714).

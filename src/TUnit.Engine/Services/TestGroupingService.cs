@@ -200,7 +200,7 @@ internal sealed class TestGroupingService : ITestGroupingService
             sortedNotInParallel[i] = notInParallelList[i].Test;
         }
 
-        // Keyed tests are handed to ConstraintKeyScheduler with an int sort key. It must be a rank
+        // Keyed tests are handed to the scheduler with an int sort key. It must be a rank
         // derived from TestPriority's ordering: a hash code does not preserve that ordering (#7088).
         keyedNotInParallelList.Sort(static (a, b) => CompareKeyed(a.Priority, a.ClassName, b.Priority, b.ClassName));
 
@@ -273,7 +273,7 @@ internal sealed class TestGroupingService : ITestGroupingService
     /// <summary>
     /// Orders keyed NotInParallel tests by <see cref="TestPriority"/> (highest priority first, then
     /// ascending Order), with class name as a deterministic tie-break. Tests that compare equal on
-    /// priority share a scheduler rank, so ConstraintKeyScheduler's stable sort keeps this order.
+    /// priority share a scheduler rank, so the scheduler keeps this order.
     /// </summary>
     private static int CompareKeyed(TestPriority a, string aClassName, TestPriority b, string bClassName)
     {

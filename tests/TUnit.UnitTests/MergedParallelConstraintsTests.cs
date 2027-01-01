@@ -16,26 +16,8 @@ namespace TUnit.UnitTests;
 public class MergedParallelConstraintsTests
 {
     // The whole point of the merge: a test asking for A and B must be blocked by a test that
-    // holds B. Asserting on the grouped key list alone would pass without the gate agreeing,
-    // so the grouped keys are handed to the real gate here.
-    [Test]
-    public async Task TestWithTwoKeyedConstraints_IsBlockedByATestHoldingItsSecondKey()
-    {
-        var both = CreateTest("holds-a-and-b", NotInParallel("A"), NotInParallel("B"));
-        var onlyB = CreateTest("holds-b", NotInParallel("B"));
-
-        var grouped = await Group(both, onlyB);
-
-        var gate = CreateGate();
-        await Assert.That(TryTake(gate, grouped, onlyB)).IsTrue();
-        await Assert.That(TryTake(gate, grouped, both)).IsFalse();
-
-        // And once B is given back, the waiter is started with both of its keys held.
-        var started = gate.Release(KeysOf(grouped, onlyB));
-        await Assert.That(started).IsNotNull();
-        await Assert.That(started!.Count).IsEqualTo(1);
-        await Assert.That(started[0].TestId).IsEqualTo("holds-a-and-b");
-    }
+    // holds B. The scheduler itself is checked in
+    // TestDispatcherTests.TestWithTwoKeyedConstraints_IsHeldBackByATestHoldingItsSecondKey.
 
     [Test]
     public async Task TwoKeyedConstraints_AreMergedIntoOneKeyedEntry()
@@ -139,45 +121,13 @@ public class MergedParallelConstraintsTests
         await Assert.That(keys).IsEquivalentTo(["A", "B"]);
     }
 
-    // The parallelism limiter reads the constraints again to rank a test waiting for
-    // admission. It has to reach the same Order the grouped rank was built from, or a test
-    // queues for a slot in one order and for its keys in another.
+    // A merged test ranks by the earliest Order of its constraints. The scheduler starts keyed
+    // tests in this rank (TestGraphPlanner), so there is no second ordering to agree with.
     [Test]
-    public async Task ForAdmission_TakesTheEarliestOrderOfEveryConstraint()
-    {
-        var test = CreateTest("admission", NotInParallel("A", order: 20), NotInParallel("B", order: 3));
-
-        await Assert.That(TestPriority.ForAdmission(test).Order).IsEqualTo(3);
-    }
-
-    // An Order above the default is still the test's own Order, so the default must not be
-    // folded in as if it were another constraint's.
-    [Test]
-    public async Task ForAdmission_KeepsAnOrderAboveTheDefault()
-    {
-        var test = CreateTest("late-admission", NotInParallel("A", order: int.MaxValue));
-
-        await Assert.That(TestPriority.ForAdmission(test).Order).IsEqualTo(int.MaxValue);
-    }
-
-    [Test]
-    public async Task ForAdmission_WithoutAConstraint_IsTheDefaultOrder()
-    {
-        var test = CreateTest("unconstrained-admission");
-
-        await Assert.That(TestPriority.ForAdmission(test).Order).IsEqualTo(NotInParallelConstraint.DefaultOrder);
-    }
-
-    // Admission has to rank a merged test the same way round as grouping does, so pin both
-    // orderings against each other rather than only the grouped rank.
-    [Test]
-    public async Task ForAdmission_RanksAMergedTestTheWayGroupingDoes()
+    public async Task MergedTest_IsRankedByItsEarliestOrder()
     {
         var late = CreateTest("late-order", NotInParallel("K", order: 20));
         var early = CreateTest("early-order", NotInParallel("K", order: 20), NotInParallel("K", order: 1));
-
-        var admission = TestPriority.ForAdmission(early).CompareTo(TestPriority.ForAdmission(late));
-        await Assert.That(admission).IsLessThan(0);
 
         var grouped = await Group(late, early);
         var ranks = grouped.KeyedNotInParallel.ToDictionary(t => t.Test.TestId, t => t.Priority);
@@ -290,7 +240,7 @@ public class MergedParallelConstraintsTests
 
     private static AbstractExecutableTest CreateTest(string testId, params IParallelConstraint[] constraints)
     {
-        var test = TestRunnerTests.CreateTest(testId);
+        var test = SchedulingTestSupport.CreateTest(testId);
         foreach (var constraint in constraints)
         {
             ((ITestParallelization)test.Context).AddConstraint(constraint);
@@ -301,31 +251,7 @@ public class MergedParallelConstraintsTests
 
     private static async Task<GroupedTests> Group(params AbstractExecutableTest[] tests)
     {
-        var service = new TestGroupingService(ConstraintKeySchedulerTests.CreateQuietLogger());
+        var service = new TestGroupingService(SchedulingTestSupport.CreateQuietLogger());
         return await service.GroupTestsByConstraintsAsync(tests);
     }
-
-    private static ConstraintKeyGate CreateGate() => new(new MaxParallelismLimiter(() => 16));
-
-    private static IReadOnlyList<string> KeysOf(GroupedTests grouped, AbstractExecutableTest test)
-    {
-        foreach (var entry in grouped.KeyedNotInParallel)
-        {
-            if (ReferenceEquals(entry.Test, test))
-            {
-                return entry.ConstraintKeys;
-            }
-        }
-
-        throw new InvalidOperationException($"'{test.TestId}' was not grouped as a keyed NotInParallel test.");
-    }
-
-    private static bool TryTake(ConstraintKeyGate gate, GroupedTests grouped, AbstractExecutableTest test)
-        => gate.TryTakeOrQueue(new WaitingTest
-        {
-            TestId = test.TestId,
-            ConstraintKeys = KeysOf(grouped, test),
-            StartSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
-            Priority = 0
-        });
 }

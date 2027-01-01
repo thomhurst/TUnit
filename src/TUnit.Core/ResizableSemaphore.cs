@@ -110,6 +110,19 @@ internal sealed class ResizableSemaphore
     public Task<bool> WaitAsync(int millisecondsTimeout, CancellationToken cancellationToken)
         => _semaphore.WaitAsync(millisecondsTimeout, cancellationToken);
 
+    /// <summary>
+    /// Takes a slot if one is free, without waiting.
+    /// </summary>
+    /// <remarks>
+    /// A zero timeout never waits, so the task is always complete (SemaphoreSlim.Wait is not
+    /// available on every platform).
+    /// </remarks>
+    public bool TryTake()
+    {
+        var taking = _semaphore.WaitAsync(0);
+        return taking.IsCompleted ? taking.GetAwaiter().GetResult() : throw new InvalidOperationException("A zero-timeout semaphore wait did not complete synchronously.");
+    }
+
     /// <param name="count">Whether this release adds to <see cref="CountedReleases"/>.</param>
     public void Release(bool count = true)
     {

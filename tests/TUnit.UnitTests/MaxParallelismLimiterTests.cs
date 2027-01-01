@@ -4,37 +4,6 @@ namespace TUnit.UnitTests;
 
 public class MaxParallelismLimiterTests
 {
-    [Test]
-    public async Task Keyed_Admission_Respects_Order_And_Alternates_With_Older_Waiters()
-    {
-        var slots = new TUnit.Core.ResizableSemaphore(1, 2, resizable: true);
-        var queue = new KeyedSlotQueue(slots);
-        var token = CancellationToken.None;
-        await queue.WaitAsync(default, 0, token);
-        var ordinary = queue.WaitAsync(default, 0, token);
-        var shorterChain = queue.WaitAsync(default, 3, token);
-        var longerChain = queue.WaitAsync(default, 9, token);
-        var laterOrder = queue.WaitAsync(new TestPriority(default, 1), 20, token);
-        using var cancel = new CancellationTokenSource();
-        var cancelled = queue.WaitAsync(default, 30, cancel.Token);
-        cancel.Cancel();
-
-        slots.Release();
-        await longerChain.WaitAsync(TimeSpan.FromMinutes(1));
-        await Assert.That(ordinary.IsCompleted).IsFalse();
-        slots.Release();
-        await ordinary.WaitAsync(TimeSpan.FromMinutes(1));
-        await Assert.That(laterOrder.IsCompleted).IsFalse();
-        slots.SetLimit(2);
-        await shorterChain.WaitAsync(TimeSpan.FromMinutes(1));
-        slots.Release();
-        await laterOrder.WaitAsync(TimeSpan.FromMinutes(1));
-        await Assert.That(() => cancelled).ThrowsExactly<TaskCanceledException>();
-        slots.Release();
-        slots.Release();
-        await Assert.That(slots.AvailableSlots).IsEqualTo(2);
-    }
-
     private static MaxParallelismLimiter CreateAdaptive(int initial = 2, int minimum = 1, int maximum = 8)
         => new(() => new ParallelismLimits(initial, minimum, maximum));
 
@@ -43,16 +12,15 @@ public class MaxParallelismLimiterTests
     {
         var limiter = new MaxParallelismLimiter(() => 2);
 
-        await limiter.WaitAsync(CancellationToken.None);
-        await limiter.WaitAsync(CancellationToken.None);
-        var third = limiter.WaitAsync(CancellationToken.None);
+        await Assert.That(limiter.TryTake()).IsTrue();
+        await Assert.That(limiter.TryTake()).IsTrue();
 
         await Assert.That(limiter.Limits.IsAdaptive).IsFalse();
         await Assert.That(limiter.AvailableSlots).IsEqualTo(0);
-        await Assert.That(third.IsCompleted).IsFalse();
+        await Assert.That(limiter.TryTake()).IsFalse();
 
         limiter.Release();
-        await third;
+        await Assert.That(limiter.TryTake()).IsTrue();
 
         // Only an adaptive budget counts releases: a fixed one does no more than before.
         await Assert.That(limiter.ReleasedSlots).IsEqualTo(0);
@@ -62,11 +30,15 @@ public class MaxParallelismLimiterTests
     public async Task Adaptive_Limiter_Counts_Released_Slots()
     {
         var limiter = CreateAdaptive();
-        await limiter.WaitAsync(CancellationToken.None);
-        await limiter.WaitAsync(CancellationToken.None);
+        await Assert.That(limiter.TryTake()).IsTrue();
+        await Assert.That(limiter.TryTake()).IsTrue();
 
         limiter.Release();
         limiter.Release();
+
+        // A slot taken by a test that then could not start is not a finished test.
+        await Assert.That(limiter.TryTake()).IsTrue();
+        limiter.ReleaseUnused();
 
         await Assert.That(limiter.ReleasedSlots).IsEqualTo(2);
     }
@@ -221,38 +193,22 @@ public class MaxParallelismLimiterTests
         // nothing, so the budget is not what holds tests back and no reason is charged to it.
         var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 2, Minimum: 1, Maximum: 8));
 
-        await limiter.WaitAsync(CancellationToken.None);
-        await limiter.WaitAsync(CancellationToken.None);
+        await Assert.That(limiter.TryTake()).IsTrue();
+        await Assert.That(limiter.TryTake()).IsTrue();
 
         await Assert.That(limiter.AvailableSlots).IsEqualTo(0);
         await Assert.That(limiter.HasUnmetDemand()).IsFalse();
 
-        // A test queued behind the budget's workers is one it holds back.
+        // A ready test the scheduler holds back for lack of a slot is one it holds back.
         limiter.AddBacklog(1);
         await Assert.That(limiter.HasUnmetDemand()).IsTrue();
         limiter.AddBacklog(-1);
-
-        // And so is one that waits for a slot.
-        var waiting = limiter.WaitAsync(CancellationToken.None);
-        var counted = limiter.BeginWait(waiting);
-
-        await Assert.That(counted).IsTrue();
-        await Assert.That(limiter.Waiting).IsEqualTo(1);
-        await Assert.That(limiter.HasUnmetDemand()).IsTrue();
-
-        limiter.Release();
-        await waiting;
-        limiter.EndWait(counted);
-
-        await Assert.That(limiter.Waiting).IsEqualTo(0);
         await Assert.That(limiter.HasUnmetDemand()).IsFalse();
 
-        // A wait that does not have to queue is not counted.
+        // A free slot is no unmet demand, whatever is queued.
         limiter.Release();
-        var immediate = limiter.WaitAsync(CancellationToken.None);
-
-        await Assert.That(limiter.BeginWait(immediate)).IsFalse();
-        await Assert.That(limiter.Waiting).IsEqualTo(0);
+        limiter.AddBacklog(1);
+        await Assert.That(limiter.HasUnmetDemand()).IsFalse();
     }
 
     [Test]
@@ -293,15 +249,14 @@ public class MaxParallelismLimiterTests
     public async Task Raising_The_Limit_Admits_Waiting_Tests()
     {
         var limiter = CreateAdaptive();
-        await limiter.WaitAsync(CancellationToken.None);
-        await limiter.WaitAsync(CancellationToken.None);
-        var third = limiter.WaitAsync(CancellationToken.None);
-        var fourth = limiter.WaitAsync(CancellationToken.None);
+        await Assert.That(limiter.TryTake()).IsTrue();
+        await Assert.That(limiter.TryTake()).IsTrue();
+        await Assert.That(limiter.TryTake()).IsFalse();
 
         await Assert.That(limiter.SetLimit(3)).IsEqualTo(3);
 
-        await third;
-        await Assert.That(fourth.IsCompleted).IsFalse();
+        await Assert.That(limiter.TryTake()).IsTrue();
+        await Assert.That(limiter.TryTake()).IsFalse();
     }
 
     [Test]
@@ -319,30 +274,30 @@ public class MaxParallelismLimiterTests
     public async Task Lowering_The_Limit_Takes_Held_Slots_As_Tests_Finish()
     {
         var limiter = CreateAdaptive(initial: 3);
-        await limiter.WaitAsync(CancellationToken.None);
-        await limiter.WaitAsync(CancellationToken.None);
-        await limiter.WaitAsync(CancellationToken.None);
-        var waiting = limiter.WaitAsync(CancellationToken.None);
+        await Assert.That(limiter.TryTake()).IsTrue();
+        await Assert.That(limiter.TryTake()).IsTrue();
+        await Assert.That(limiter.TryTake()).IsTrue();
 
         limiter.SetLimit(1);
 
-        // Two of the three running tests give their slots up; the third hands its slot on.
+        // Two of the three running tests give their slots up; the third frees its slot.
         limiter.Release();
         limiter.Release();
-        await Assert.That(waiting.IsCompleted).IsFalse();
         await Assert.That(limiter.AvailableSlots).IsEqualTo(0);
+        await Assert.That(limiter.TryTake()).IsFalse();
 
         limiter.Release();
-        await waiting;
+        await Assert.That(limiter.TryTake()).IsTrue();
+        await Assert.That(limiter.TryTake()).IsFalse();
     }
 
     [Test]
     public async Task Raising_The_Limit_Again_Keeps_Slots_That_Were_About_To_Be_Taken()
     {
         var limiter = CreateAdaptive(initial: 3);
-        await limiter.WaitAsync(CancellationToken.None);
-        await limiter.WaitAsync(CancellationToken.None);
-        await limiter.WaitAsync(CancellationToken.None);
+        await Assert.That(limiter.TryTake()).IsTrue();
+        await Assert.That(limiter.TryTake()).IsTrue();
+        await Assert.That(limiter.TryTake()).IsTrue();
 
         limiter.SetLimit(1);
         limiter.SetLimit(3);
@@ -391,7 +346,12 @@ public class MaxParallelismLimiterTests
         {
             for (var i = 0; i < 500; i++)
             {
-                await limiter.WaitAsync(timeout.Token);
+                while (!limiter.TryTake())
+                {
+                    timeout.Token.ThrowIfCancellationRequested();
+                    await Task.Yield();
+                }
+
                 try
                 {
                     var now = Interlocked.Increment(ref running);

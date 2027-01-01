@@ -24,38 +24,13 @@ public abstract class AbstractExecutableTest
     // Using object to avoid type dependency on Microsoft.Testing.Platform.Extensions.Messages.PropertyBag
     internal object? CachedPropertyBag { get; set; }
 
-    // Set once at grouping time for tests landing in GroupedTests.NotInParallel
-    // (global [NotInParallel], no keys, no ParallelGroup). TestRunner reads this
-    // per-execution to decide whether to acquire the global exclusion lock —
-    // avoiding a per-test scan over ParallelConstraints in the hot path.
+    // Set by the scheduler for global [NotInParallel] tests (no keys, no ParallelGroup), which
+    // run alone. Read by DispatchedFixtureCleanup to find constraint conflicts cheaply.
     internal bool RequiresGlobalNotInParallelLock { get; set; }
 
-    // Set once at grouping time for keyed [NotInParallel] tests. TestRunner takes these keys
-    // when it runs the test inline as another test's dependency, which bypasses the keyed
-    // scheduler.
-    internal IReadOnlyList<string> ConstraintKeys { get; set; } = [];
-
-    // ConstraintKeys of this test and of everything it depends on. Cached by ConstraintKeyGate.
-    internal IReadOnlyList<string>? SubtreeConstraintKeys { get; set; }
-
-    // Set by the scheduler for tests that either have dependencies or are the target of
-    // another test's dependency. These tests can be reached from both the scheduler and
-    // dependency recursion, so TestRunner must keep using its execution dedup ledger.
-    internal bool RequiresExecutionDedup { get; set; }
-
-    // Whether the scheduler worker that started this test holds a slot of the parallel test
-    // budget for it right now. TestRunner gives the slot back while the test, or a dependency
-    // it runs inline, waits for a [ParallelLimiter] or for a test that is already running,
-    // and takes one again afterwards. Only the flow that runs the test reads or writes this.
-    internal bool HoldsParallelSlot { get; set; }
-
     // The test that added this one while it ran, or null. It can be waiting for this test, so
-    // NotInParallelLock lets this test join it ahead of a queued global [NotInParallel] test.
+    // the scheduler lets this test join that test's parallel constraints (#8223).
     internal AbstractExecutableTest? AddedBy { get; init; }
-
-    // Whether this test runs inside the shared side of NotInParallelLock. TestRunner clears it
-    // before the test leaves the lock; other tests' flows read it, under the lock's state lock.
-    internal volatile bool IsInsideSharedLock;
 
     // Stopwatch ticks spent inside [Before(Test)] hooks for this execution, read by
     // TestRunner when adaptive telemetry is active.

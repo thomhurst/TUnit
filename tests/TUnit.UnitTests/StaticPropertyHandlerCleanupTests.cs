@@ -2783,7 +2783,7 @@ public class StaticPropertyHandlerCleanupTests
         var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
         var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), session.Id));
         var messages = new List<string>();
-        var logger = ConstraintKeySchedulerTests.CreateRecordingLogger(message =>
+        var logger = SchedulingTestSupport.CreateRecordingLogger(message =>
         {
             messages.Add(message);
             return Task.CompletedTask;

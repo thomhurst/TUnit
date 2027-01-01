@@ -1,0 +1,128 @@
+using TUnit.Core;
+
+namespace TUnit.Engine.Scheduling;
+
+/// <summary>
+/// Which tests a test may run beside: the phases of the old scheduler, expressed as a
+/// resource. Tests in the same mode may overlap; a test in another mode waits until nothing in
+/// the current mode runs. <see cref="Exclusive"/> (global <c>[NotInParallel]</c>) runs alone.
+/// </summary>
+internal enum SchedulingMode : byte
+{
+    Ungrouped,
+    Group,
+    Exclusive,
+}
+
+internal enum NodeState : byte
+{
+    /// <summary>Waiting for its predecessors (DependsOn) to complete.</summary>
+    Waiting,
+
+    /// <summary>In the ready set: every predecessor has completed.</summary>
+    Ready,
+
+    /// <summary>Ready, but parked on a key, limiter or mode that a running test holds.</summary>
+    Parked,
+
+    Running,
+    Done,
+}
+
+/// <summary>
+/// One test in the scheduling graph. Only the <see cref="TestDispatcher"/> reads or writes
+/// its scheduling state; a worker touches only <see cref="LimiterFailed"/> and
+/// <see cref="LimiterContention"/> before it posts the completion.
+/// </summary>
+internal sealed class SchedulerNode
+{
+    public SchedulerNode(AbstractExecutableTest test)
+    {
+        Test = test;
+    }
+
+    public AbstractExecutableTest Test { get; }
+
+    /// <summary>0 = ungrouped, 1 = ParallelGroups, 2 = global [NotInParallel].</summary>
+    public int Phase { get; set; }
+
+    /// <summary>
+    /// The planning call that made the node: 0 for the tests of the run, then one per batch of
+    /// dynamic tests. Phases order the nodes of one batch only.
+    /// </summary>
+    public int Batch { get; set; }
+
+    /// <summary>Order within the phase: lower starts first. Unique per node.</summary>
+    public long Rank { get; set; }
+
+    public SchedulingMode Mode { get; set; }
+
+    /// <summary>The ParallelGroup, for <see cref="SchedulingMode.Group"/>.</summary>
+    public string? Group { get; set; }
+
+    /// <summary>
+    /// Identifies the mode within the node's batch: tests with the same key share one count of
+    /// holders. Each global [NotInParallel] test has a key of its own.
+    /// </summary>
+    public string ModeKey => _modeKey ??= Mode switch
+    {
+        SchedulingMode.Ungrouped => "\0ungrouped#" + Batch.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        SchedulingMode.Group => "\0group#" + Batch.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + Group,
+        _ => "\0exclusive:" + Test.TestId + "#" + Rank.ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
+
+    /// <summary>
+    /// Whether this node may run beside a running node in <paramref name="other"/>'s mode.
+    /// </summary>
+    /// <remarks>
+    /// A global [NotInParallel] test runs alone. Tests of different ParallelGroups never overlap.
+    /// A group and ungrouped tests only keep apart within one batch: a batch of dynamic tests
+    /// does not wait for the ungrouped tests of the batches before it, which may include the
+    /// test that added it (#8095).
+    /// </remarks>
+    public bool CanRunBeside(SchedulerNode other) => (Mode, other.Mode) switch
+    {
+        (SchedulingMode.Exclusive, _) or (_, SchedulingMode.Exclusive) => false,
+        (SchedulingMode.Ungrouped, SchedulingMode.Ungrouped) => true,
+        (SchedulingMode.Group, SchedulingMode.Group) => string.Equals(Group, other.Group, StringComparison.Ordinal),
+        _ => Batch != other.Batch,
+    };
+
+    private string? _modeKey;
+
+    /// <summary>The [NotInParallel] keys the test holds exclusively while it runs.</summary>
+    public IReadOnlyList<string> Keys { get; set; } = [];
+
+    public ParallelLimitLock? Limiter { get; set; }
+
+    public NodeState State { get; set; }
+
+    public int PendingPredecessors { get; set; }
+
+    public List<SchedulerNode>? Successors { get; set; }
+
+    /// <summary>Started without taking any resource: it only reports a skip.</summary>
+    public bool WithoutResources { get; set; }
+
+    public bool HoldsGlobalSlot { get; set; }
+
+    public bool HoldsLimiter { get; set; }
+
+    public bool HoldsDetachedLimiterPlace { get; set; }
+
+    public bool HoldsMode { get; set; }
+
+    public bool HoldsKeys { get; set; }
+
+    // Set by the worker before it posts the completion; read by the dispatcher after.
+    public bool LimiterFailed { get; set; }
+
+    public bool LimiterContention { get; set; }
+
+    // Observation only (adaptive parallelism and --parallel-constraint-report).
+    public string? WaitingForKey { get; set; }
+
+    public long KeyWaitStartedAt { get; set; }
+
+    public IDisposable? ReportedWait { get; set; }
+}

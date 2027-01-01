@@ -1,0 +1,595 @@
+using TUnit.Core;
+using TUnit.Core.Interfaces;
+using TUnit.Engine.Scheduling;
+using TUnit.Engine.Services;
+using static TUnit.UnitTests.SchedulingTestSupport;
+
+namespace TUnit.UnitTests;
+
+/// <summary>
+/// The scheduler's rules, one scenario per rule: which tests may run together, in what order
+/// they start, and that a test never holds a resource while it waits.
+/// </summary>
+/// <remarks>
+/// Tests that must be running at the same time wait for each other's start signal; tests that
+/// must not overlap are checked after the run from the recorded start and end order. Nothing
+/// here depends on timing.
+/// </remarks>
+public class TestDispatcherTests
+{
+    private static readonly TimeSpan HangTimeout = TimeSpan.FromMinutes(2);
+
+    private static NotInParallelConstraint Keyed(params string[] keys) => new(keys);
+
+    private static NotInParallelConstraint KeyedInOrder(int order, params string[] keys) => new(keys) { Order = order };
+
+    private static ParallelGroupConstraint Group(string name, int order = 0) => new(name, order);
+
+    // ---------------------------------------------------------------- dependencies
+
+    [Test]
+    [Arguments(false, false, TestState.Passed)]
+    [Arguments(true, false, TestState.Skipped)]
+    [Arguments(true, true, TestState.Passed)]
+    public async Task Dependent_StartsAfterItsDependency_AndIsSkippedOnlyWhenItFailedWithoutProceedOnFailure(
+        bool dependencyFails, bool proceedOnFailure, TestState expected)
+    {
+        var harness = new DispatcherHarness();
+        var dependency = CreateTest("dependency");
+        var dependent = CreateTest("dependent");
+        dependent.Dependencies = [CreateResolvedDependency(dependency, proceedOnFailure)];
+        if (dependencyFails)
+        {
+            harness.Coordinator.Fail(dependency);
+        }
+
+        // Listed first, so only the dependency edge can hold it back.
+        await harness.RunAsync([dependent, dependency]);
+
+        await Assert.That(dependent.State).IsEqualTo(expected);
+        await Assert.That(harness.Coordinator.StartOrder).IsEquivalentTo(["dependency", "dependent"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(harness.Coordinator.Overlapped(dependency, dependent)).IsFalse();
+        if (expected == TestState.Skipped)
+        {
+            await Assert.That(dependent.Context.SkipReason).IsEqualTo("Skipped due to failed dependencies");
+        }
+    }
+
+    [Test]
+    public async Task FailedDependency_SkipsItsDependentsTransitively()
+    {
+        var harness = new DispatcherHarness();
+        var first = CreateTest("first");
+        var second = CreateTest("second", [first]);
+        var third = CreateTest("third", [second]);
+        harness.Coordinator.Fail(first);
+
+        await harness.RunAsync([third, second, first]);
+
+        await Assert.That(first.State).IsEqualTo(TestState.Failed);
+        await Assert.That(second.State).IsEqualTo(TestState.Skipped);
+        await Assert.That(third.State).IsEqualTo(TestState.Skipped);
+    }
+
+    // The old scheduler ran a dependency inline on its dependent's slot and gave the slot back
+    // while waiting. Now a dependent is not ready until its dependency has finished, so with one
+    // slot an unrelated test runs while the dependency runs, and the dependent only after.
+    [Test]
+    public async Task WaitingDependent_HoldsNoSlot()
+    {
+        var harness = new DispatcherHarness(maxParallelTests: 2);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dependency = CreateTest("dependency");
+        var dependent = CreateTest("dependent", [dependency]);
+        var unrelated = CreateTest("unrelated");
+        harness.Coordinator.SetExecutionTask(dependency, release.Task);
+        harness.Coordinator.SetExecutionTask(unrelated, release.Task);
+
+        var run = harness.RunAsync([dependent, dependency, unrelated]);
+        await Task.WhenAll(harness.Coordinator.Started(dependency), harness.Coordinator.Started(unrelated)).WaitAsync(HangTimeout);
+        await Assert.That(harness.Coordinator.GetCallCount(dependent)).IsEqualTo(0);
+
+        release.SetResult();
+        await run;
+        await Assert.That(harness.Coordinator.MaxRunning).IsEqualTo(2);
+        await Assert.That(dependent.State).IsEqualTo(TestState.Passed);
+    }
+
+    [Test]
+    public async Task DependencyOutsideTheRun_IsScheduledToo()
+    {
+        var harness = new DispatcherHarness();
+        var dependency = CreateTest("not-selected");
+        var dependent = CreateTest("selected", [dependency]);
+
+        await harness.RunAsync([dependent]);
+
+        await Assert.That(harness.Coordinator.StartOrder).IsEquivalentTo(["not-selected", "selected"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task DependencyThatCanNeverComplete_IsReportedInsteadOfHanging()
+    {
+        var harness = new DispatcherHarness();
+        var first = CreateTest("first");
+        var second = CreateTest("second", [first]);
+        first.Dependencies = [CreateResolvedDependency(second)];
+        var free = CreateTest("free");
+
+        await harness.RunAsync([first, second, free]);
+
+        await Assert.That(harness.Coordinator.StartOrder).IsEquivalentTo(["free"]);
+        await Assert.That(harness.Unschedulable).IsEquivalentTo([first, second], TUnit.Assertions.Enums.CollectionOrdering.Any);
+    }
+
+    [Test]
+    public async Task DependencyWithoutCases_LetsItsDependentsRun()
+    {
+        var harness = new DispatcherHarness();
+        var template = CreateTest("placeholder");
+        var placeholder = new TUnit.Engine.DeferredEnumerationExecutableTest
+        {
+            TestId = template.TestId,
+            Metadata = template.Metadata,
+            Arguments = [],
+            Context = template.Context,
+        };
+        placeholder.CompleteExpansionWithoutChildren();
+        var dependent = CreateTest("dependent", [placeholder]);
+
+        await harness.RunAsync([placeholder, dependent]);
+
+        await Assert.That(harness.Coordinator.GetCallCount(placeholder)).IsEqualTo(0);
+        await Assert.That(harness.Coordinator.GetCallCount(dependent)).IsEqualTo(1);
+    }
+
+    // ---------------------------------------------------------------- [NotInParallel] keys
+
+    [Test]
+    [Arguments("A", "A", false)]
+    [Arguments("A", "B", true)]
+    [Arguments("A,B", "B", false)]
+    [Arguments("A,B", "C", true)]
+    public async Task KeyedTests_OverlapOnlyWithoutACommonKey(string firstKeys, string secondKeys, bool overlap)
+    {
+        var harness = new DispatcherHarness();
+        var first = CreateTest("first", constraints: Keyed(firstKeys.Split(',')));
+        var second = CreateTest("second", constraints: Keyed(secondKeys.Split(',')));
+
+        if (overlap)
+        {
+            // Each stays until the other has started, which only happens if they can overlap.
+            harness.Coordinator.SetExecutionTask(first, harness.Coordinator.Started(second));
+            harness.Coordinator.SetExecutionTask(second, harness.Coordinator.Started(first));
+        }
+
+        await harness.RunAsync([first, second]);
+
+        await Assert.That(harness.Coordinator.Overlapped(first, second)).IsEqualTo(overlap);
+    }
+
+    // A test can carry two [NotInParallel] constraints (DiscoveredTestContext.AddParallelConstraint
+    // is public): it must be held back by a test holding either key.
+    [Test]
+    public async Task TestWithTwoKeyedConstraints_IsHeldBackByATestHoldingItsSecondKey()
+    {
+        var harness = new DispatcherHarness();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holdsB = CreateTest("holds-b", constraints: Keyed("B"));
+        var both = CreateTest("holds-a-and-b", constraints: [Keyed("A"), Keyed("B")]);
+        harness.Coordinator.SetExecutionTask(holdsB, release.Task);
+
+        var run = harness.RunAsync([holdsB, both]);
+        await harness.Coordinator.Started(holdsB).WaitAsync(HangTimeout);
+        await Assert.That(harness.Coordinator.GetCallCount(both)).IsEqualTo(0);
+
+        release.SetResult();
+        await run;
+        await Assert.That(harness.Coordinator.Overlapped(holdsB, both)).IsFalse();
+    }
+
+    // #7088: tests sharing a key start by [ExecutionPriority], then ascending Order.
+    [Test]
+    public async Task KeyedTests_StartByPriorityThenOrder()
+    {
+        var harness = new DispatcherHarness();
+        var third = CreateTest("order-3", constraints: KeyedInOrder(3, "K"));
+        var first = CreateTest("order-1", constraints: KeyedInOrder(1, "K"));
+        var high = CreateTest("high-order-9", constraints: KeyedInOrder(9, "K"));
+        ((ITestParallelization) high.Context).ExecutionPriority = TUnit.Core.Enums.Priority.High;
+        var second = CreateTest("order-2", constraints: KeyedInOrder(2, "K"));
+
+        await harness.RunAsync([third, first, high, second]);
+
+        await Assert.That(harness.Coordinator.StartOrder)
+            .IsEquivalentTo(["high-order-9", "order-1", "order-2", "order-3"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    // #8095: a keyed test reached through DependsOn still holds its key.
+    [Test]
+    public async Task KeyedDependency_StillHoldsItsKey()
+    {
+        var harness = new DispatcherHarness();
+        var keyedDependency = CreateTest("keyed-dependency", constraints: Keyed("K"));
+        var dependent = CreateTest("dependent", [keyedDependency]);
+        var sameKey = CreateTest("same-key", constraints: Keyed("K"));
+
+        await harness.RunAsync([dependent, sameKey, keyedDependency]);
+
+        await Assert.That(harness.Coordinator.Overlapped(keyedDependency, sameKey)).IsFalse();
+        await Assert.That(harness.Coordinator.Overlapped(keyedDependency, dependent)).IsFalse();
+    }
+
+    // ---------------------------------------------------------------- global [NotInParallel]
+
+    // #5800: a global [NotInParallel] test runs alone, also when a parallel test depends on it,
+    // and the other tests still run (no deadlock across phases).
+    [Test]
+    public async Task GlobalNotInParallel_RunsAlone_EvenWhenADependentSurfacesItEarly()
+    {
+        var harness = new DispatcherHarness();
+        var alone = CreateTest("alone", constraints: new NotInParallelConstraint([]));
+        var dependent = CreateTest("dependent", [alone]);
+        var others = Enumerable.Range(0, 6).Select(i => CreateTest($"other-{i}")).ToArray();
+
+        await harness.RunAsync([dependent, .. others, alone]);
+
+        foreach (var test in others.Append(dependent))
+        {
+            await Assert.That(harness.Coordinator.Overlapped(alone, test)).IsFalse();
+            await Assert.That(test.State).IsEqualTo(TestState.Passed);
+        }
+    }
+
+    [Test]
+    public async Task GlobalNotInParallel_RunsAfterTheOtherTests_InDeclaredOrder()
+    {
+        var harness = new DispatcherHarness();
+        var second = CreateTest("global-2", constraints: new NotInParallelConstraint([]) { Order = 2 });
+        var first = CreateTest("global-1", constraints: new NotInParallelConstraint([]) { Order = 1 });
+        var plain = CreateTest("plain");
+
+        await harness.RunAsync([second, first, plain]);
+
+        await Assert.That(harness.Coordinator.StartOrder)
+            .IsEquivalentTo(["plain", "global-1", "global-2"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    // ---------------------------------------------------------------- [ParallelGroup]
+
+    [Test]
+    public async Task ParallelGroups_RunInsideTogether_AndApartFromEverythingElse()
+    {
+        var harness = new DispatcherHarness();
+        var a1 = CreateTest("a1", constraints: Group("A"));
+        var a2 = CreateTest("a2", constraints: Group("A"));
+        var b1 = CreateTest("b1", constraints: Group("B"));
+        var plain = CreateTest("plain");
+        harness.Coordinator.SetExecutionTask(a1, harness.Coordinator.Started(a2));
+        harness.Coordinator.SetExecutionTask(a2, harness.Coordinator.Started(a1));
+
+        await harness.RunAsync([b1, a1, plain, a2]);
+
+        await Assert.That(harness.Coordinator.Overlapped(a1, a2)).IsTrue();
+        foreach (var (x, y) in new[] { (a1, b1), (a2, b1), (a1, plain), (b1, plain) })
+        {
+            await Assert.That(harness.Coordinator.Overlapped(x, y)).IsFalse();
+        }
+    }
+
+    // ---------------------------------------------------------------- counted resources
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(3)]
+    public async Task NeverRunsMoreThanTheSessionBudget_WhateverTheConstraints(int budget)
+    {
+        var harness = new DispatcherHarness(maxParallelTests: budget);
+        var tests = new List<AbstractExecutableTest>();
+        for (var i = 0; i < 8; i++)
+        {
+            tests.Add(CreateTest($"keyed-{i}", constraints: Keyed($"K{i}")));
+            tests.Add(CreateTest($"plain-{i}"));
+        }
+
+        await harness.RunAsync(tests);
+
+        await Assert.That(harness.Coordinator.MaxRunning).IsLessThanOrEqualTo(budget);
+        await Assert.That(tests.All(static test => test.State == TestState.Passed)).IsTrue();
+        await Assert.That(harness.Budget.AvailableSlots).IsEqualTo(budget);
+    }
+
+    // #7890: tests waiting for a full [ParallelLimiter] hold no slot, so an unlimited test runs.
+    [Test]
+    public async Task ParallelLimiter_CapsItsTests_WithoutHoldingBackOthers()
+    {
+        var harness = new DispatcherHarness(maxParallelTests: 3);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var limited = Enumerable.Range(0, 5).Select(i =>
+        {
+            var test = CreateTest($"limited-{i}");
+            test.Context.ParallelLimiter = new LimitOfOne();
+            harness.Coordinator.SetExecutionTask(test, release.Task);
+            return test;
+        }).ToArray();
+        var unlimited = CreateTest("unlimited");
+
+        var run = harness.RunAsync([.. limited, unlimited]);
+        await harness.Coordinator.Started(unlimited).WaitAsync(HangTimeout);
+        release.SetResult();
+        await run;
+
+        for (var i = 0; i < limited.Length; i++)
+        {
+            for (var j = i + 1; j < limited.Length; j++)
+            {
+                await Assert.That(harness.Coordinator.Overlapped(limited[i], limited[j])).IsFalse();
+            }
+        }
+    }
+
+    [Test]
+    public async Task RaisingTheBudget_StartsWaitingTests()
+    {
+        var budget = new MaxParallelismLimiter(() => new ParallelismLimits(1, 1, 4));
+        var dispatcherHarness = new DispatcherHarness(budget);
+        var first = CreateTest("first");
+        var second = CreateTest("second");
+        dispatcherHarness.Coordinator.SetExecutionTask(first, dispatcherHarness.Coordinator.Started(second));
+
+        var run = dispatcherHarness.RunAsync([first, second]);
+        await dispatcherHarness.Coordinator.Started(first).WaitAsync(HangTimeout);
+        await Assert.That(dispatcherHarness.Coordinator.GetCallCount(second)).IsEqualTo(0);
+
+        budget.SetLimit(2);
+        await run;
+        await Assert.That(dispatcherHarness.Coordinator.Overlapped(first, second)).IsTrue();
+    }
+
+    // A cancelled fixture of another request can still occupy a limiter's places: a test that
+    // waits for one leaves the session slot to unrelated work.
+    [Test]
+    public async Task WaitingForDetachedFixtureCapacity_LeavesTheSlotForUnrelatedWork()
+    {
+        var harness = new DispatcherHarness(maxParallelTests: 2);
+        var cleanup = new DispatchedFixtureCleanup();
+        var owner = CreateTest("detached");
+        owner.Context.ParallelLimiter = new LimitOfTwo();
+        owner.Context.FixtureInitializationCancelled = new();
+        owner.Context.FixtureInitializationCancelled.SetResult(true);
+        var detachedRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cleanup.Retain(owner, detachedRelease.Task);
+
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var running = CreateTest("healthy");
+        var waiting = CreateTest("waiting");
+        var unrelated = CreateTest("unrelated");
+        running.Context.ParallelLimiter = waiting.Context.ParallelLimiter = new LimitOfTwo();
+        harness.Coordinator.SetExecutionTask(running, release.Task);
+
+        var run = harness.RunAsync([running, waiting, unrelated]);
+        try
+        {
+            await Task.WhenAll(harness.Coordinator.Started(running), harness.Coordinator.Started(unrelated)).WaitAsync(HangTimeout);
+            await Assert.That(harness.Coordinator.GetCallCount(waiting)).IsEqualTo(0);
+        }
+        finally
+        {
+            release.TrySetResult();
+            cleanup.End(owner);
+            detachedRelease.TrySetResult();
+        }
+
+        await run;
+        await Assert.That(harness.Coordinator.GetCallCount(waiting)).IsEqualTo(1);
+        await Assert.That(harness.Budget.AvailableSlots).IsEqualTo(2);
+    }
+
+    // ---------------------------------------------------------------- dynamic tests
+
+    // #8223 / #8095: a running test that waits for a dynamic test it added must not block it,
+    // whatever constraints the dynamic test has; different groups still never overlap.
+    [Test]
+    [Arguments("plain")]
+    [Arguments("group")]
+    [Arguments("global")]
+    public async Task DynamicTest_AwaitedByTheTestThatAddedIt_Runs(string kind)
+    {
+        var harness = new DispatcherHarness(maxParallelTests: 2);
+        var adder = CreateTest("adder");
+        var busy = CreateTest("busy", constraints: Group("other"));
+        AbstractExecutableTest? added = null;
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, adder))
+            {
+                IParallelConstraint[] constraints = kind switch
+                {
+                    "group" => [Group("dynamic")],
+                    "global" => [new NotInParallelConstraint([])],
+                    _ => [],
+                };
+                added = CreateTest("added", addedBy: adder, constraints: constraints);
+                harness.Queue.Enqueue(added);
+                harness.Coordinator.SetExecutionTask(adder, harness.Coordinator.Started(added));
+            }
+        };
+
+        await harness.RunAsync([adder, busy]);
+
+        await Assert.That(added!.State).IsEqualTo(TestState.Passed);
+        await Assert.That(adder.State).IsEqualTo(TestState.Passed);
+        await Assert.That(harness.Coordinator.Overlapped(added, busy)).IsFalse();
+    }
+
+    // #8095: a group added in a later batch runs while an earlier dynamic test still waits
+    // for the adder's key: phases only order the tests of one batch.
+    [Test]
+    public async Task LaterBatchGroup_DoesNotWaitForAnEarlierBatchBlockedByTheAdder()
+    {
+        var harness = new DispatcherHarness();
+        var adder = CreateTest("adder", constraints: Keyed("K"));
+        AbstractExecutableTest? sharesKey = null;
+        AbstractExecutableTest? firstBatchRunning = null;
+        AbstractExecutableTest? grouped = null;
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, adder))
+            {
+                sharesKey = CreateTest("shares-key", addedBy: adder, constraints: Keyed("K"));
+                firstBatchRunning = CreateTest("first-batch-running", addedBy: adder);
+                harness.Queue.Enqueue(sharesKey);
+                harness.Queue.Enqueue(firstBatchRunning);
+                harness.Coordinator.SetExecutionTask(adder, AddGroupLaterAsync());
+            }
+        };
+
+        await harness.RunAsync([adder]);
+
+        await Assert.That(grouped!.State).IsEqualTo(TestState.Passed);
+        await Assert.That(harness.Coordinator.Overlapped(adder, sharesKey!)).IsFalse();
+
+        async Task AddGroupLaterAsync()
+        {
+            // A test of the first batch runs, so that batch is planned before the second arrives.
+            await harness.Coordinator.Started(firstBatchRunning!).WaitAsync(HangTimeout);
+
+            grouped = CreateTest("grouped", addedBy: adder, constraints: Group("later"));
+            harness.Queue.Enqueue(grouped);
+            await harness.Coordinator.Started(grouped).WaitAsync(HangTimeout);
+        }
+    }
+
+    // #8095: a dynamic group does not wait for the ungrouped tests of earlier batches (the old
+    // scheduler ran dynamic batches beside them too); a second group still waits for it.
+    [Test]
+    public async Task DynamicGroup_RunsBesideUngroupedTestsOfEarlierBatches_ButNotBesideAnotherGroup()
+    {
+        var harness = new DispatcherHarness();
+        var adder = CreateTest("adder");
+        var busy = CreateTest("busy-ungrouped");
+        var groupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        AbstractExecutableTest? first = null;
+        AbstractExecutableTest? second = null;
+
+        // Stays until the group has started: only possible if they may overlap.
+        harness.Coordinator.SetExecutionTask(busy, groupStarted.Task);
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, adder))
+            {
+                first = CreateTest("group-a", addedBy: adder, constraints: Group("a"));
+                harness.Queue.Enqueue(first);
+                harness.Coordinator.SetExecutionTask(adder, AddSecondGroupAsync());
+            }
+        };
+
+        await harness.RunAsync([adder, busy]);
+
+        await Assert.That(harness.Coordinator.Overlapped(busy, first!)).IsTrue();
+        await Assert.That(harness.Coordinator.Overlapped(first!, second!)).IsFalse();
+
+        async Task AddSecondGroupAsync()
+        {
+            await harness.Coordinator.Started(first!).WaitAsync(HangTimeout);
+            groupStarted.SetResult();
+            second = CreateTest("group-b", addedBy: adder, constraints: Group("b"));
+            harness.Queue.Enqueue(second);
+        }
+    }
+
+    // The adder only stops counting against its dynamic test once it is the last test of its
+    // mode: the test must be tried again when the other one ends.
+    [Test]
+    public async Task DynamicGlobalNotInParallel_AwaitedByItsAdder_StartsOnceTheOtherTestsEnd()
+    {
+        var harness = new DispatcherHarness();
+        var adder = CreateTest("adder");
+        var other = CreateTest("other-ungrouped");
+        var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        AbstractExecutableTest? alone = null;
+        harness.Coordinator.SetExecutionTask(other, OtherAsync());
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, adder))
+            {
+                alone = CreateTest("alone", addedBy: adder, constraints: new NotInParallelConstraint([]));
+                harness.Queue.Enqueue(alone);
+                queued.SetResult();
+                harness.Coordinator.SetExecutionTask(adder, harness.Coordinator.Started(alone));
+            }
+        };
+
+        await harness.RunAsync([adder, other]);
+
+        await Assert.That(alone!.State).IsEqualTo(TestState.Passed);
+        await Assert.That(harness.Coordinator.Overlapped(alone, other)).IsFalse();
+
+        async Task OtherAsync()
+        {
+            await queued.Task.WaitAsync(HangTimeout);
+
+            // Give the dispatcher time to try the dynamic test while this one still runs. If it
+            // has not tried yet, the test passes without covering the retry; it never fails
+            // spuriously.
+            await Task.Delay(100);
+        }
+    }
+
+    // #8096: a dynamic global [NotInParallel] test waits for the tests already running.
+    [Test]
+    public async Task DynamicGlobalNotInParallel_WaitsForRunningTests()
+    {
+        var harness = new DispatcherHarness();
+        var adder = CreateTest("adder");
+        var sibling = CreateTest("sibling");
+        AbstractExecutableTest? alone = null;
+        harness.Coordinator.SetExecutionTask(sibling, harness.Coordinator.Started(adder));
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, adder))
+            {
+                alone = CreateTest("alone", addedBy: adder, constraints: new NotInParallelConstraint([]));
+                harness.Queue.Enqueue(alone);
+            }
+        };
+
+        await harness.RunAsync([sibling, adder]);
+
+        await Assert.That(alone!.State).IsEqualTo(TestState.Passed);
+        await Assert.That(harness.Coordinator.Overlapped(alone, sibling)).IsFalse();
+    }
+
+    // ---------------------------------------------------------------- cancellation
+
+    [Test]
+    public async Task Cancellation_StopsStartingTests_AndLetsRunningOnesFinish()
+    {
+        var harness = new DispatcherHarness(maxParallelTests: 1);
+        using var cancellation = new CancellationTokenSource();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var running = CreateTest("running");
+        var waiting = CreateTest("waiting");
+        harness.Coordinator.SetExecutionTask(running, release.Task);
+
+        var run = harness.RunAsync([running, waiting], cancellation.Token);
+        await harness.Coordinator.Started(running).WaitAsync(HangTimeout);
+        await cancellation.CancelAsync();
+        release.SetResult();
+        await run;
+
+        await Assert.That(running.State).IsEqualTo(TestState.Passed);
+        await Assert.That(waiting.State).IsEqualTo(TestState.NotStarted);
+        await Assert.That(harness.Budget.AvailableSlots).IsEqualTo(1);
+    }
+
+    private sealed class LimitOfOne : IParallelLimit
+    {
+        public int Limit => 1;
+    }
+
+    private sealed class LimitOfTwo : IParallelLimit
+    {
+        public int Limit => 2;
+    }
+}

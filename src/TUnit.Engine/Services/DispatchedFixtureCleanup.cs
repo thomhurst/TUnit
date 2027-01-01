@@ -100,55 +100,49 @@ internal sealed class DispatchedFixtureCleanup
         return false;
     }
 
+    internal enum LimiterAdmission
+    {
+        Entered,
+        Full,
+        Never,
+    }
+
     // A scheduler releases its local permit when reporting cancellation. Account for the physical
     // occupants across requests, while allowing healthy tests to use the rest of the limit.
-    internal static async ValueTask<bool> EnterLimiterAsync(ParallelLimitLock limiter, CancellationToken token)
+    // Called by the scheduler after it took a place in the limiter itself; on Full it waits for
+    // CapacityChanged (or a resize of the limiter) and tries again.
+    internal static LimiterAdmission TryEnterLimiter(ParallelLimitLock limiter)
     {
-        while (true)
+        lock (DetachedLock)
         {
-            Task changed;
-            int capacity;
-            lock (DetachedLock)
+            var detached = 0;
+            foreach (var owner in s_detached)
             {
-                var detached = 0;
-                foreach (var owner in s_detached)
-                {
-                    if (owner.Context.ParallelLimiter?.GetType() == limiter.LimitType) detached++;
-                }
-                capacity = limiter.CurrentLimit;
-                if (detached >= capacity) return false;
-                LimitedExecutions.TryGetValue(limiter.LimitType, out var running);
-                if (detached == 0 || running + detached < capacity)
-                {
-                    LimitedExecutions[limiter.LimitType] = running + 1;
-                    return true;
-                }
-                changed = (s_capacityChanged ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+                if (owner.Context.ParallelLimiter?.GetType() == limiter.LimitType) detached++;
             }
-            if (limiter.IsAdaptive) await WaitForResizeOrCapacityChangeAsync(limiter, capacity, changed, token).ConfigureAwait(false);
-            else await changed.WaitAsync(token).ConfigureAwait(false);
+            var capacity = limiter.CurrentLimit;
+            if (detached >= capacity) return LimiterAdmission.Never;
+            LimitedExecutions.TryGetValue(limiter.LimitType, out var running);
+            if (detached == 0 || running + detached < capacity)
+            {
+                LimitedExecutions[limiter.LimitType] = running + 1;
+                return LimiterAdmission.Entered;
+            }
+            return LimiterAdmission.Full;
         }
     }
 
-    private static async Task WaitForResizeOrCapacityChangeAsync(ParallelLimitLock limiter, int capacity, Task changed, CancellationToken token)
+    /// <summary>
+    /// Completes the next time the capacity left by cancelled fixtures changes.
+    /// </summary>
+    internal static Task CapacityChanged
     {
-        void OnLimitChanged()
+        get
         {
             lock (DetachedLock)
             {
-                if (s_capacityChanged?.Task == changed) SignalCapacityChange();
+                return (s_capacityChanged ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
             }
-        }
-
-        limiter.LimitChanged += OnLimitChanged;
-        try
-        {
-            // A resize between the admission check and subscription has already made the decision stale.
-            if (limiter.CurrentLimit == capacity) await changed.WaitAsync(token).ConfigureAwait(false);
-        }
-        finally
-        {
-            limiter.LimitChanged -= OnLimitChanged;
         }
     }
 

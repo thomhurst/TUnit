@@ -7,40 +7,27 @@ namespace TUnit.UnitTests;
 public class AdaptiveParallelismControllerTests
 {
     [Test]
-    public async Task Constraint_Report_Separates_Overlapping_Waits_And_Key_Holder_Delay()
+    public async Task Constraint_Report_Measures_Overlapping_Waits_Per_Constraint()
     {
         long tick = 0;
         using var report = new ConstraintReport(new NullLogger(), () => tick * System.Diagnostics.Stopwatch.Frequency);
-        var activity = new ParallelismActivity { IsObserved = true };
-        var test = new WaitingTest
-        {
-            TestId = "one", ConstraintKeys = ["A", "B"], Priority = 0,
-            StartSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
-        };
-        var batch = new WaitingTestIndex();
-        test.SetBlocker("A", activity, report, batch);
+        var first = report.Wait(ConstraintReport.KeyName("A"), "one");
         tick = 2;
-        using (report.WaitForSlot(["A"], batch))
+        using (report.Wait(ConstraintReport.KeyName("A"), "two"))
         {
-            using var another = report.Wait(ConstraintReport.KeyName("A"), "two");
             tick = 5;
         }
         report.Sample(TimeSpan.FromSeconds(1), 0.25, hasFreeSlots: true);
-        test.SetBlocker("B", activity, report, batch);
-        // A separate dynamic batch uses the same key but has nobody behind its holder.
-        using (report.WaitForSlot(["B"], new WaitingTestIndex()))
+        first.Dispose();
+        using (report.Wait(ConstraintReport.KeyName("B"), "one"))
         {
             tick = 7;
         }
-        test.SetBlocker(null, activity, report, batch);
 
         var lines = report.Lines();
         await Assert.That(lines.Length).IsEqualTo(2);
         await Assert.That(lines[0]).Contains("key \"A\": 2 tests observed, elapsed 5s, sampled with free slots 1s");
-        await Assert.That(lines[0]).Contains("with tests behind it 3s");
         await Assert.That(lines[1]).Contains("key \"B\": 1 test observed, elapsed 2s");
-        await Assert.That(lines[1]).Contains("with tests behind it 0s");
-        await Assert.That(activity.WaitingForKeys).IsZero();
     }
 
     [Test]
@@ -500,7 +487,7 @@ public class AdaptiveParallelismControllerTests
     {
         var limits = TUnit.Engine.Scheduling.TestScheduler.GetAdaptiveLimits(configured, processorCount);
 
-        await Assert.That(limits).IsEqualTo(new ParallelismLimits(initial, minimum, maximum) { PreferKeyedChains = true });
+        await Assert.That(limits).IsEqualTo(new ParallelismLimits(initial, minimum, maximum));
     }
 
     [Test]
@@ -519,7 +506,7 @@ public class AdaptiveParallelismControllerTests
     {
         var limits = TUnit.Engine.Scheduling.TestScheduler.GetAdaptiveLimits(configured, processorCount, adaptiveMinimum, adaptiveMaximum);
 
-        await Assert.That(limits).IsEqualTo(new ParallelismLimits(initial, minimum, maximum) { PreferKeyedChains = true });
+        await Assert.That(limits).IsEqualTo(new ParallelismLimits(initial, minimum, maximum));
     }
 
 #pragma warning disable TUNITEXP001 // Adaptive parallel limits are experimental

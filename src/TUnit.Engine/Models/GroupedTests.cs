@@ -13,7 +13,7 @@ internal record GroupedTests
     
     // Array of tests with their constraint keys - no duplication
     // Tests are pre-sorted by priority. Priority is a dense rank (0 runs first) derived from
-    // TestPriority's ordering, not a hash, so ConstraintKeyScheduler can sort on it directly.
+    // TestPriority's ordering, not a hash, so the scheduler can order keyed tests by it.
     public required (AbstractExecutableTest Test, IReadOnlyList<string> ConstraintKeys, int Priority)[] KeyedNotInParallel { get; init; }
     
     // Array of groups with nested arrays for maximum iteration performance

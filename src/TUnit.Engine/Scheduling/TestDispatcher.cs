@@ -1,0 +1,825 @@
+using System.Threading.Channels;
+using TUnit.Core;
+using TUnit.Core.Logging;
+using TUnit.Engine.Interfaces;
+using TUnit.Engine.Logging;
+using TUnit.Engine.Services;
+
+namespace TUnit.Engine.Scheduling;
+
+/// <summary>
+/// Runs a graph of tests. A single actor: one mailbox, read by one loop that owns every piece
+/// of scheduling state (the graph, the ready set, the [NotInParallel] keys, the mode and the
+/// waiters). Workers are stateless: each runs one test and posts its completion back.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A test becomes ready only when every test it depends on has completed, so a test never
+/// holds a resource while it waits for another test. When it starts it takes all of its
+/// resources at once: a session slot (<see cref="MaxParallelismLimiter"/>), a place in its
+/// [ParallelLimiter], its [NotInParallel] keys and the <see cref="SchedulingMode"/>. A test
+/// that cannot take one of them is parked on that resource until a running test releases it.
+/// Only a test that lacks a session slot stays in the ready set, because every test needs one.
+/// </para>
+/// <para>
+/// Phases of the old scheduler are kept as an ordering rule, not as barriers: a test may take
+/// a mode nobody holds only when no test of an earlier phase is ready or parked. Tests still
+/// waiting for their dependencies do not count, so a dependency across phases cannot deadlock.
+/// </para>
+/// </remarks>
+internal sealed class TestDispatcher
+{
+    private enum SignalKind : byte
+    {
+        Completed,
+        Wake,
+        Kick,
+        Cancel,
+    }
+
+    private readonly record struct Signal(SignalKind Kind, SchedulerNode? Node = null);
+
+    private enum Outcome : byte
+    {
+        Started,
+        Parked,
+        NoSlot,
+    }
+
+    private const int PhaseCount = 3;
+
+    private static readonly IComparer<SchedulerNode> ReadyOrder = Comparer<SchedulerNode>.Create(static (a, b) =>
+    {
+        var phase = a.Phase.CompareTo(b.Phase);
+        return phase != 0 ? phase : a.Rank.CompareTo(b.Rank);
+    });
+
+    private readonly TestRunner _runner;
+    private readonly MaxParallelismLimiter _global;
+    private readonly IDynamicTestQueue _dynamicQueue;
+    private readonly Func<List<AbstractExecutableTest>, ValueTask<List<SchedulerNode>>> _planDynamicTests;
+    private readonly Func<List<AbstractExecutableTest>, ValueTask> _reportUnschedulable;
+    private readonly TUnitFrameworkLogger _logger;
+
+    private readonly Channel<Signal> _mailbox = Channel.CreateUnbounded<Signal>(new UnboundedChannelOptions
+    {
+        SingleReader = true,
+        SingleWriter = false,
+    });
+
+    private readonly SemaphoreSlim _wakeHandled = new(0);
+    private readonly Action _kick;
+
+    // --- Owned by the dispatcher loop ---
+    private readonly Dictionary<AbstractExecutableTest, SchedulerNode> _nodes = new(TUnit.Core.Helpers.ReferenceEqualityComparer<AbstractExecutableTest>.Instance);
+    private readonly SortedSet<SchedulerNode> _ready = new(ReadyOrder);
+    private readonly Queue<SchedulerNode> _immediate = new();
+    private readonly Dictionary<string, List<SchedulerNode>> _keyWaiters = new(StringComparer.Ordinal);
+    private readonly Dictionary<ParallelLimitLock, List<SchedulerNode>> _limiterWaiters = [];
+    private readonly List<SchedulerNode> _modeWaiters = [];
+    private readonly HashSet<string> _heldKeys = new(StringComparer.Ordinal);
+    private readonly HashSet<ParallelLimitLock> _subscribedLimiters = [];
+    // Per planning batch: ready or waiting nodes in each phase. Phases order the nodes of one
+    // batch; a later batch does not wait for an earlier one's phases, which can depend on the
+    // test that added it (#8095). Modes still keep batches' groups apart.
+    private readonly Dictionary<int, int[]> _activeByPhase = [];
+    private readonly List<SchedulerNode> _scratch = [];
+    private readonly List<SchedulerNode> _starting = [];
+
+    // The running tests of each mode (see SchedulerNode.ModeKey): one of them and how many.
+    private readonly Dictionary<string, ModeHolding> _modeHolders = new(StringComparer.Ordinal);
+    private int _running;
+    private int _waiting;
+    private int _parked;
+    private int _reportedBacklog;
+    private bool _cancelled;
+    private bool _awaitingCapacityChange;
+    private CancellationToken _cancellationToken;
+
+    public TestDispatcher(
+        TestRunner runner,
+        MaxParallelismLimiter global,
+        IDynamicTestQueue dynamicQueue,
+        Func<List<AbstractExecutableTest>, ValueTask<List<SchedulerNode>>> planDynamicTests,
+        Func<List<AbstractExecutableTest>, ValueTask> reportUnschedulable,
+        TUnitFrameworkLogger logger)
+    {
+        _runner = runner;
+        _global = global;
+        _dynamicQueue = dynamicQueue;
+        _planDynamicTests = planDynamicTests;
+        _reportUnschedulable = reportUnschedulable;
+        _logger = logger;
+        _kick = () => Post(new Signal(SignalKind.Kick));
+    }
+
+    /// <summary>
+    /// Runs <paramref name="nodes"/>, and every dynamic test added while they run, until
+    /// nothing is left or the run is cancelled. Returns once no test is running.
+    /// </summary>
+    /// <summary>
+    /// Whether the run stopped on cancellation with tests it had not started, or dynamic tests
+    /// it had not taken in yet.
+    /// </summary>
+    public bool StoppedWithTestsLeft { get; private set; }
+
+    public async Task RunAsync(IReadOnlyList<SchedulerNode> nodes, CancellationToken cancellationToken)
+    {
+        _cancellationToken = cancellationToken;
+        AddNodes(nodes);
+
+        _global.LimitChanged += _kick;
+        using var pumpCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pump = PumpDynamicQueueAsync(pumpCancellation.Token);
+        var registration = cancellationToken.Register(static state => ((TestDispatcher) state!).Post(new Signal(SignalKind.Cancel)), this);
+
+        try
+        {
+            var unparkedWhileIdle = false;
+            while (true)
+            {
+                StartWhatCanStart();
+
+                if (_running == 0)
+                {
+                    if (_cancelled)
+                    {
+                        StoppedWithTestsLeft = _ready.Count + _immediate.Count + _parked + _waiting + _dynamicQueue.PendingCount > 0;
+                        break;
+                    }
+
+                    // A running test enqueues a dynamic test before it completes, so once nothing
+                    // runs, the queue holds every test still to come.
+                    if (_dynamicQueue.PendingCount > 0)
+                    {
+                        await DrainDynamicQueueAsync().ConfigureAwait(false);
+                        continue;
+                    }
+
+                    if (_ready.Count == 0 && _immediate.Count == 0 && _parked == 0)
+                    {
+                        if (_waiting == 0)
+                        {
+                            break;
+                        }
+
+                        await FailUnschedulableAsync().ConfigureAwait(false);
+                        continue;
+                    }
+
+                    // Nothing runs, so nothing holds a key or a mode: only a limiter that
+                    // cancelled fixtures of another request still occupy can hold a test back.
+                    // Look at every parked test once more before waiting for that to change.
+                    if (_ready.Count == 0 && !unparkedWhileIdle)
+                    {
+                        unparkedWhileIdle = true;
+                        UnparkAll();
+                        continue;
+                    }
+                }
+
+                unparkedWhileIdle = false;
+
+                await _mailbox.Reader.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false);
+                while (_mailbox.Reader.TryRead(out var signal))
+                {
+                    await HandleAsync(signal).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+#if NET
+            await registration.DisposeAsync().ConfigureAwait(false);
+#else
+            registration.Dispose();
+#endif
+            _global.LimitChanged -= _kick;
+            foreach (var limiter in _subscribedLimiters)
+            {
+                limiter.LimitChanged -= _kick;
+            }
+
+            pumpCancellation.Cancel();
+            await pump.ConfigureAwait(false);
+            UpdateGlobalBacklog(0);
+        }
+    }
+
+    private void Post(Signal signal) => _mailbox.Writer.TryWrite(signal);
+
+    private async Task PumpDynamicQueueAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await _dynamicQueue.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                Post(new Signal(SignalKind.Wake));
+                await _wakeHandled.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The run is over or was cancelled; queued tests are reported by the scheduler.
+        }
+        catch (ChannelClosedException)
+        {
+        }
+    }
+
+    private async ValueTask HandleAsync(Signal signal)
+    {
+        switch (signal.Kind)
+        {
+            case SignalKind.Completed:
+                Complete(signal.Node!);
+                break;
+            case SignalKind.Wake:
+                if (!_cancelled)
+                {
+                    await DrainDynamicQueueAsync().ConfigureAwait(false);
+                }
+
+                _wakeHandled.Release();
+                break;
+            case SignalKind.Kick:
+                _awaitingCapacityChange = false;
+                UnparkLimiterWaiters();
+                break;
+            case SignalKind.Cancel:
+                _cancelled = true;
+                break;
+        }
+    }
+
+    private async ValueTask DrainDynamicQueueAsync()
+    {
+        List<AbstractExecutableTest>? tests = null;
+        while (_dynamicQueue.TryDequeue(out var test))
+        {
+            if (test is not null)
+            {
+                (tests ??= []).Add(test);
+            }
+        }
+
+        if (tests is null)
+        {
+            return;
+        }
+
+        if (_logger.IsTraceEnabled)
+        {
+            await _logger.LogTraceAsync($"Scheduling {tests.Count} dynamic test(s)").ConfigureAwait(false);
+        }
+
+        AddNodes(await _planDynamicTests(tests).ConfigureAwait(false));
+    }
+
+    private void AddNodes(IReadOnlyList<SchedulerNode> nodes)
+    {
+        _scratch.Clear();
+        foreach (var node in nodes)
+        {
+            if (_nodes.TryAdd(node.Test, node))
+            {
+                _scratch.Add(node);
+                _waiting++;
+
+                if (node.Limiter is { } limiter && _subscribedLimiters.Add(limiter))
+                {
+                    limiter.LimitChanged += _kick;
+                }
+            }
+        }
+
+        foreach (var node in _scratch)
+        {
+            foreach (var dependency in node.Test.Dependencies)
+            {
+                if (_nodes.TryGetValue(dependency.Test, out var predecessor)
+                    && !ReferenceEquals(predecessor, node)
+                    && predecessor.State != NodeState.Done)
+                {
+                    (predecessor.Successors ??= []).Add(node);
+                    node.PendingPredecessors++;
+                }
+            }
+        }
+
+        // Copied: MakeReady may complete placeholder nodes, which reuses the scratch list.
+        var added = _scratch.ToArray();
+        foreach (var node in added)
+        {
+            if (node.PendingPredecessors == 0)
+            {
+                MakeReady(node);
+            }
+        }
+    }
+
+    private void MakeReady(SchedulerNode node)
+    {
+        _waiting--;
+
+        // A test whose data produced no cases has nothing to run; its dependents go on.
+        if (node.Test is DeferredEnumerationExecutableTest { ExpansionCompletedWithoutChildren: true })
+        {
+            node.State = NodeState.Done;
+            CompleteSuccessors(node);
+            return;
+        }
+
+        foreach (var dependency in node.Test.Dependencies)
+        {
+            if (dependency.Test.State != TestState.Passed && !dependency.ProceedOnFailure)
+            {
+                // The coordinator reports the skip; it takes no resource to do so.
+                if (string.IsNullOrEmpty(node.Test.Context.SkipReason))
+                {
+                    node.Test.Context.SkipReason = "Skipped due to failed dependencies";
+                }
+
+                node.WithoutResources = true;
+                node.State = NodeState.Ready;
+                _immediate.Enqueue(node);
+                return;
+            }
+        }
+
+        node.State = NodeState.Ready;
+        ActivePhases(node.Batch)[node.Phase]++;
+        _ready.Add(node);
+    }
+
+    private void StartWhatCanStart()
+    {
+        if (_cancelled)
+        {
+            return;
+        }
+
+        while (_immediate.Count > 0)
+        {
+            Start(_immediate.Dequeue());
+        }
+
+        if (_ready.Count == 0)
+        {
+            UpdateGlobalBacklog(0);
+            return;
+        }
+
+        var exhausted = false;
+        do
+        {
+            _scratch.Clear();
+            _starting.Clear();
+            foreach (var node in _ready)
+            {
+                var outcome = TryAcquire(node);
+                if (outcome == Outcome.NoSlot)
+                {
+                    // Every test needs a session slot, so no later test can start either.
+                    exhausted = true;
+                    break;
+                }
+
+                _scratch.Add(node);
+                if (outcome == Outcome.Started)
+                {
+                    _starting.Add(node);
+                }
+            }
+
+            foreach (var node in _scratch)
+            {
+                _ready.Remove(node);
+            }
+
+            // Starting a test can let parked tests of a later phase try again: look at them now.
+            foreach (var node in _starting)
+            {
+                Start(node);
+            }
+        }
+        while (!exhausted && _starting.Count > 0 && _ready.Count > 0);
+
+        UpdateGlobalBacklog(exhausted ? _ready.Count : 0);
+    }
+
+    private Outcome TryAcquire(SchedulerNode node)
+    {
+        foreach (var key in node.Keys)
+        {
+            if (_heldKeys.Contains(key))
+            {
+                ParkOnKey(node, key);
+                return Outcome.Parked;
+            }
+        }
+
+        if (!ModeIsFree(node))
+        {
+            Park(node, _modeWaiters);
+            return Outcome.Parked;
+        }
+
+        var holdsDetachedPlace = false;
+        if (node.Limiter is { } limiter)
+        {
+            if (!limiter.TryEnter())
+            {
+                ParkOnLimiter(node, limiter);
+                return Outcome.Parked;
+            }
+
+            switch (DispatchedFixtureCleanup.TryEnterLimiter(limiter))
+            {
+                case DispatchedFixtureCleanup.LimiterAdmission.Entered:
+                    holdsDetachedPlace = true;
+                    break;
+                case DispatchedFixtureCleanup.LimiterAdmission.Never:
+                    node.Test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
+                    break;
+                default:
+                    limiter.ReleaseUnused();
+                    ParkOnLimiter(node, limiter);
+                    if (!_awaitingCapacityChange)
+                    {
+                        _awaitingCapacityChange = true;
+                        _ = DispatchedFixtureCleanup.CapacityChanged.ContinueWith(
+                            static (_, state) => ((Action) state!)(),
+                            _kick,
+                            CancellationToken.None,
+                            TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default);
+                    }
+
+                    return Outcome.Parked;
+            }
+        }
+
+        if (!_global.TryTake())
+        {
+            if (node.Limiter is { } taken)
+            {
+                if (holdsDetachedPlace)
+                {
+                    DispatchedFixtureCleanup.ExitLimiter(taken);
+                }
+
+                taken.ReleaseUnused();
+            }
+
+            return Outcome.NoSlot;
+        }
+
+        node.HoldsGlobalSlot = true;
+        node.HoldsLimiter = node.Limiter is not null;
+        node.HoldsDetachedLimiterPlace = holdsDetachedPlace;
+
+        if (node.Keys.Count > 0)
+        {
+            foreach (var key in node.Keys)
+            {
+                _heldKeys.Add(key);
+            }
+
+            node.HoldsKeys = true;
+        }
+
+        var modeKey = node.ModeKey;
+        if (_modeHolders.TryGetValue(modeKey, out var holding))
+        {
+            holding.Count++;
+        }
+        else
+        {
+            _modeHolders[modeKey] = new ModeHolding(node);
+        }
+
+        node.HoldsMode = true;
+        if (node.Mode == SchedulingMode.Exclusive)
+        {
+            _global.Activity.EnterSequentialPhase();
+        }
+
+        return Outcome.Started;
+    }
+
+    /// <summary>
+    /// Whether every test that runs now may run beside <paramref name="node"/> (see
+    /// <see cref="SchedulerNode.CanRunBeside"/>). A mode its batch does not hold yet is taken
+    /// in phase order.
+    /// </summary>
+    /// <remarks>
+    /// The running test that added a dynamic test does not count against it: that test can be
+    /// waiting for it, and keeping it out would then block both for good (#8223).
+    /// </remarks>
+    private bool ModeIsFree(SchedulerNode node)
+    {
+        var modeKey = node.ModeKey;
+        string? adderModeKey = null;
+        if (node.Test.AddedBy is { } adder
+            && _nodes.TryGetValue(adder, out var adderNode)
+            && adderNode is { State: NodeState.Running, HoldsMode: true })
+        {
+            adderModeKey = adderNode.ModeKey;
+        }
+
+        var joinsHeldMode = false;
+        foreach (var pair in _modeHolders)
+        {
+            if (pair.Value.Count == 1 && string.Equals(pair.Key, adderModeKey, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!node.CanRunBeside(pair.Value.Holder))
+            {
+                return false;
+            }
+
+            joinsHeldMode |= string.Equals(pair.Key, modeKey, StringComparison.Ordinal);
+        }
+
+        return joinsHeldMode || !EarlierPhaseActive(node.Batch, node.Phase);
+    }
+
+    private int[] ActivePhases(int batch)
+    {
+        if (!_activeByPhase.TryGetValue(batch, out var active))
+        {
+            active = new int[PhaseCount];
+            _activeByPhase[batch] = active;
+        }
+
+        return active;
+    }
+
+    private bool EarlierPhaseActive(int batch, int phase)
+    {
+        var active = ActivePhases(batch);
+        for (var i = 0; i < phase; i++)
+        {
+            if (active[i] > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void ParkOnKey(SchedulerNode node, string key)
+    {
+        if (!_keyWaiters.TryGetValue(key, out var waiters))
+        {
+            _keyWaiters.Add(key, waiters = []);
+        }
+
+        if (node.WaitingForKey is null && _global.Activity.IsObserved)
+        {
+            node.WaitingForKey = key;
+            node.KeyWaitStartedAt = _global.Activity.BeginKeyWait();
+        }
+
+        if (node.ReportedWait is null && _global.Report is { } report)
+        {
+            node.ReportedWait = report.Wait(ConstraintReport.KeyName(key), node.Test.TestId);
+        }
+
+        Park(node, waiters);
+    }
+
+    private void ParkOnLimiter(SchedulerNode node, ParallelLimitLock limiter)
+    {
+        if (!_limiterWaiters.TryGetValue(limiter, out var waiters))
+        {
+            _limiterWaiters.Add(limiter, waiters = []);
+        }
+
+        // Counted as held back by the limiter, which is how adaptive parallelism knows that
+        // this limit holds tests back.
+        limiter.AddBacklog(1);
+
+        if (node.ReportedWait is null && _global.Report is { } report)
+        {
+            node.ReportedWait = report.Wait(ConstraintReport.LimiterName(limiter), node.Test.TestId);
+        }
+
+        Park(node, waiters);
+    }
+
+    private void Park(SchedulerNode node, List<SchedulerNode> waiters)
+    {
+        node.State = NodeState.Parked;
+        _parked++;
+        waiters.Add(node);
+    }
+
+    private void Unpark(List<SchedulerNode>? waiters)
+    {
+        if (waiters is null || waiters.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var node in waiters)
+        {
+            node.State = NodeState.Ready;
+            _parked--;
+            _ready.Add(node);
+        }
+
+        waiters.Clear();
+    }
+
+    private void UnparkLimiterWaiters()
+    {
+        foreach (var pair in _limiterWaiters)
+        {
+            pair.Key.AddBacklog(-pair.Value.Count);
+            Unpark(pair.Value);
+        }
+    }
+
+    private void UnparkAll()
+    {
+        UnparkLimiterWaiters();
+        foreach (var waiters in _keyWaiters.Values)
+        {
+            Unpark(waiters);
+        }
+
+        Unpark(_modeWaiters);
+    }
+
+    private void Start(SchedulerNode node)
+    {
+        node.State = NodeState.Running;
+        _running++;
+
+        if (!node.WithoutResources && --ActivePhases(node.Batch)[node.Phase] == 0)
+        {
+            // A later phase may now take a mode nobody holds.
+            Unpark(_modeWaiters);
+        }
+
+        if (node.WaitingForKey is { } key)
+        {
+            _global.Activity.EndKeyWait(node.KeyWaitStartedAt, key);
+            node.WaitingForKey = null;
+        }
+
+        node.ReportedWait?.Dispose();
+        node.ReportedWait = null;
+
+        node.Test.ExecutionTask = Task.Run(() => RunNodeAsync(node));
+    }
+
+    private async Task RunNodeAsync(SchedulerNode node)
+    {
+        try
+        {
+            await _runner.ExecuteTestAsync(node, _cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await _logger.LogErrorAsync($"Unhandled exception while running test {node.Test.TestId}: {ex}").ConfigureAwait(false);
+        }
+        finally
+        {
+            Post(new Signal(SignalKind.Completed, node));
+        }
+    }
+
+    private void Complete(SchedulerNode node)
+    {
+        node.State = NodeState.Done;
+        _running--;
+
+        if (node.HoldsGlobalSlot)
+        {
+            node.HoldsGlobalSlot = false;
+            _global.Release();
+        }
+
+        if (node is { HoldsLimiter: true, Limiter: { } limiter })
+        {
+            node.HoldsLimiter = false;
+            try
+            {
+                if (node.HoldsDetachedLimiterPlace)
+                {
+                    node.HoldsDetachedLimiterPlace = false;
+                    DispatchedFixtureCleanup.ExitLimiter(limiter);
+                }
+            }
+            finally
+            {
+                // An adaptive limiter counts failures: a raise of its limit that is followed by
+                // failing tests is put back.
+                limiter.Exit(testFailed: node.LimiterFailed, isContentionFailure: node.LimiterContention);
+            }
+
+            if (_limiterWaiters.TryGetValue(limiter, out var limiterWaiters))
+            {
+                limiter.AddBacklog(-limiterWaiters.Count);
+                Unpark(limiterWaiters);
+            }
+        }
+
+        if (node.HoldsKeys)
+        {
+            node.HoldsKeys = false;
+            foreach (var key in node.Keys)
+            {
+                _heldKeys.Remove(key);
+                if (_keyWaiters.TryGetValue(key, out var keyWaiters))
+                {
+                    Unpark(keyWaiters);
+                }
+            }
+        }
+
+        if (node.HoldsMode)
+        {
+            node.HoldsMode = false;
+            var modeKey = node.ModeKey;
+            var holders = --_modeHolders[modeKey].Count;
+            if (holders == 0)
+            {
+                _modeHolders.Remove(modeKey);
+            }
+
+            // Down to one holder, that holder may be the adder of a waiting dynamic test, which
+            // it then no longer holds back (see ModeIsFree).
+            if (holders <= 1)
+            {
+                Unpark(_modeWaiters);
+            }
+
+            if (node.Mode == SchedulingMode.Exclusive)
+            {
+                _global.Activity.ExitSequentialPhase();
+            }
+        }
+
+        CompleteSuccessors(node);
+    }
+
+    private void CompleteSuccessors(SchedulerNode node)
+    {
+        if (node.Successors is not { } successors)
+        {
+            return;
+        }
+
+        node.Successors = null;
+        foreach (var successor in successors)
+        {
+            if (--successor.PendingPredecessors == 0 && successor.State == NodeState.Waiting)
+            {
+                MakeReady(successor);
+            }
+        }
+    }
+
+    private void UpdateGlobalBacklog(int backlog)
+    {
+        if (backlog != _reportedBacklog)
+        {
+            _global.AddBacklog(backlog - _reportedBacklog);
+            _reportedBacklog = backlog;
+        }
+    }
+
+    // Nothing runs and nothing can start, yet tests still wait for dependencies: those
+    // dependencies will never complete (a cycle among dynamic tests, for example). Report the
+    // waiting tests instead of hanging.
+    private async ValueTask FailUnschedulableAsync()
+    {
+        var stuck = new List<AbstractExecutableTest>();
+        foreach (var node in _nodes.Values)
+        {
+            if (node.State == NodeState.Waiting)
+            {
+                node.State = NodeState.Done;
+                stuck.Add(node.Test);
+            }
+        }
+
+        _waiting = 0;
+        await _reportUnschedulable(stuck).ConfigureAwait(false);
+    }
+
+    private sealed class ModeHolding(SchedulerNode holder)
+    {
+        // Any running node of the mode: they all share its mode, group and batch.
+        public SchedulerNode Holder { get; } = holder;
+
+        public int Count { get; set; } = 1;
+    }
+}
