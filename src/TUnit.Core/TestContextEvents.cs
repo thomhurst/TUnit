@@ -100,6 +100,20 @@ public class TestContextEvents : ITestEvents
         }
     }
 
+    // Only for a finished test: its objects were tracked from this list and are already untracked.
+    internal void ReleaseInjectedDataSources()
+    {
+        if (Volatile.Read(ref _injectedDataSources) is null)
+        {
+            return;
+        }
+
+        lock (LazyInitializer.EnsureInitialized(ref _scopeLock)!)
+        {
+            _injectedDataSources = null;
+        }
+    }
+
     private List<object>? CloneInjectedDataSources()
     {
         if (Volatile.Read(ref _injectedDataSources) is null)

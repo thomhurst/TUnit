@@ -448,3 +448,205 @@ public class DataSourceAttributeStaticFixtureMultipleSourcesDisposalTests
         await Assert.That(Volatile.Read(ref _clientTwoDisposed)).IsEqualTo(1);
     }
 }
+
+public class DataSourceAttributeSharedOwnerDisposalTests
+{
+    private static int _clientsDisposed;
+
+    public sealed class HiddenClient : IDisposable
+    {
+        public bool IsDisposed { get; private set; }
+
+        public void Dispose()
+        {
+            IsDisposed = true;
+            Interlocked.Increment(ref _clientsDisposed);
+        }
+    }
+
+    // Hides the client, so only the data source that created the facade leads to it.
+    public sealed class Facade(HiddenClient client)
+    {
+        private readonly HiddenClient _client = client;
+
+        public bool IsUsable() => !_client.IsDisposed;
+    }
+
+    public sealed class FacadeSourceAttribute : DataSourceGeneratorAttribute<Facade>
+    {
+        [ClassDataSource<HiddenClient>]
+        public HiddenClient? Client { get; set; }
+
+        protected override IEnumerable<Func<Facade>> GenerateDataSources(DataGeneratorMetadata metadata)
+        {
+            yield return () => new Facade(Client!);
+        }
+    }
+
+    public sealed class PropertyFixture
+    {
+        [FacadeSource]
+        public Facade? Facade { get; set; }
+    }
+
+    public sealed class ArgumentFixture
+    {
+        [FacadeSource]
+        public Facade? Facade { get; set; }
+    }
+
+    [ClassDataSource<PropertyFixture>(Shared = SharedType.PerClass)]
+    public required PropertyFixture Fixture { get; init; }
+
+    [Test]
+    [ClassDataSource<ArgumentFixture>(Shared = SharedType.PerClass)]
+    public async Task First(ArgumentFixture argument) => await AssertUsable(argument);
+
+    [Test]
+    [DependsOn(nameof(First))]
+    [ClassDataSource<ArgumentFixture>(Shared = SharedType.PerClass)]
+    public async Task Second(ArgumentFixture argument) => await AssertUsable(argument);
+
+    private async Task AssertUsable(ArgumentFixture argument)
+    {
+        await Assert.That(Fixture.Facade!.IsUsable()).IsTrue();
+        await Assert.That(argument.Facade!.IsUsable()).IsTrue();
+    }
+
+    [After(Class)]
+    public static async Task VerifyDisposedOnce()
+    {
+        await Assert.That(Volatile.Read(ref _clientsDisposed)).IsEqualTo(2);
+    }
+}
+
+public class DataSourceAttributeFinishedTestReleaseTests
+{
+    private static WeakReference? _finishedClient;
+
+    public sealed class Client;
+
+    public sealed class TextAttribute : DataSourceGeneratorAttribute<string>
+    {
+        [ClassDataSource<Client>]
+        public Client? Client { get; set; }
+
+        protected override IEnumerable<Func<string>> GenerateDataSources(DataGeneratorMetadata metadata)
+        {
+            yield return () =>
+            {
+                if (metadata.TestInformation?.Name == nameof(HoldsClient))
+                {
+                    _finishedClient = new WeakReference(Client);
+                }
+
+                return "text";
+            };
+        }
+    }
+
+    [Text]
+    public string? Value { get; set; }
+
+    [Test]
+    public async Task HoldsClient() => await Assert.That(_finishedClient).IsNotNull();
+
+    [Test]
+    [DependsOn(nameof(HoldsClient))]
+    public async Task FinishedClient_IsCollectable()
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        await Assert.That(_finishedClient!.IsAlive).IsFalse();
+    }
+}
+
+public class DataSourceAttributeOwnershipReplayTests
+{
+    public sealed class Client;
+
+    public sealed class GatedSourceAttribute : Attribute, IDataSourceAttribute
+    {
+        public static readonly AsyncLocal<TaskCompletionSource<bool>?> Gate = new();
+
+        public bool SkipIfEmpty { get; set; }
+        public bool DeferEnumeration { get; set; }
+
+        [ClassDataSource<Client>]
+        public Client? Client { get; set; }
+
+        public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata dataGeneratorMetadata)
+        {
+            if (Gate.Value is { } gate)
+            {
+                await gate.Task;
+            }
+
+            yield return () => Task.FromResult<object?[]?>(["value"]);
+        }
+    }
+
+    public sealed class Fixture
+    {
+        [GatedSource]
+        public string? Value { get; set; }
+    }
+
+    private static TUnit.Engine.Services.ObjectLifecycleService CreateLifecycle()
+    {
+        TUnit.Engine.Services.ObjectLifecycleService? lifecycle = null;
+        var injector = new TUnit.Engine.Services.PropertyInjector(
+            new Lazy<TUnit.Core.Interfaces.IInitializationCallback>(() => lifecycle!), Guid.NewGuid().ToString("N"));
+        return lifecycle = new TUnit.Engine.Services.ObjectLifecycleService(
+            new Lazy<TUnit.Engine.Services.PropertyInjector>(() => injector),
+            new TUnit.Engine.Services.ObjectGraphDiscoveryService(),
+            new TUnit.Core.Tracking.ObjectTracker(new TUnit.Core.Tracking.TrackableObjectGraphProvider(), GlobalContext.Current.Disposer));
+    }
+
+    [Test]
+    public async Task ConcurrentCaller_ReceivesSourcesOfTheInitializingCaller()
+    {
+        var lifecycle = CreateLifecycle();
+        var fixture = new Fixture();
+        var first = new TestContextEvents();
+        var second = new TestContextEvents();
+        var gate = GatedSourceAttribute.Gate.Value = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var initializing = lifecycle.EnsureInitializedAsync(fixture, events: first).AsTask();
+        var waiting = lifecycle.EnsureInitializedAsync(fixture, events: second).AsTask();
+        await Assert.That(waiting.IsCompleted).IsFalse();
+        gate.SetResult(true);
+        await Task.WhenAll(initializing, waiting);
+
+        await Assert.That(first.InjectedDataSources!.Count).IsEqualTo(1);
+        await Assert.That(second.InjectedDataSources).IsNotNull();
+        await Assert.That(second.InjectedDataSources!.Single()).IsSameReferenceAs(first.InjectedDataSources[0]);
+    }
+
+    [Test]
+    public async Task ParallelOwners_KeepTheirOwnSources()
+    {
+        var lifecycle = CreateLifecycle();
+        var fixtures = new[] { new Fixture(), new Fixture() };
+        var shared = new TestContextEvents();
+        var gate = GatedSourceAttribute.Gate.Value = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var registration = lifecycle.RegisterArgumentsAsync([.. fixtures], new(), null, shared);
+        gate.SetResult(true);
+        await registration;
+        await Assert.That(shared.InjectedDataSources!.Count).IsEqualTo(2);
+
+        var replayed = new List<object>();
+        foreach (var fixture in fixtures)
+        {
+            var events = new TestContextEvents();
+            await lifecycle.RegisterArgumentsAsync([fixture], new(), null, events);
+            await Assert.That(events.InjectedDataSources).IsNotNull();
+            replayed.Add(events.InjectedDataSources!.Single());
+        }
+
+        await Assert.That(replayed[0]).IsNotSameReferenceAs(replayed[1]);
+    }
+}

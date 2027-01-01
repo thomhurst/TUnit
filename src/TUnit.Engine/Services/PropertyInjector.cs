@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using TUnit.Core;
 using TUnit.Core.Helpers;
 using TUnit.Core.Interfaces;
@@ -26,6 +27,10 @@ internal sealed class PropertyInjector
 
     // Object pool for visited dictionaries to reduce allocations
     private static readonly ConcurrentBag<ConcurrentDictionary<object, byte>> _visitedObjectsPool = new();
+
+    // The data sources behind each object's injected properties, including those of its nested objects.
+    // A filled property is not injected again, so tests that reuse the object get its sources from here.
+    private readonly ConditionalWeakTable<object, List<object>> _injectedDataSources = new();
 
     public PropertyInjector(Lazy<IInitializationCallback> initializationCallback, string testSessionId)
     {
@@ -130,6 +135,69 @@ internal sealed class PropertyInjector
         finally
         {
             ReturnVisitedDictionary(visitedObjects);
+            ReplayInjectedDataSources(instance, events);
+        }
+    }
+
+    /// <summary>
+    /// Adds the data sources recorded for an object to the events of a test that uses it.
+    /// </summary>
+    internal void ReplayInjectedDataSources(object instance, TestContextEvents? events)
+    {
+        if (events is null || !_injectedDataSources.TryGetValue(instance, out var sources))
+        {
+            return;
+        }
+
+        lock (sources)
+        {
+            foreach (var source in sources)
+            {
+                events.AddInjectedDataSource(source);
+            }
+        }
+    }
+
+    private void RecordInjectedDataSource(object owner, object dataSource)
+    {
+        // Caching for a test class has no instance yet; its events already hold the source.
+        if (ReferenceEquals(owner, PlaceholderInstance.Instance))
+        {
+            return;
+        }
+
+        var sources = _injectedDataSources.GetValue(owner, static _ => []);
+        lock (sources)
+        {
+            foreach (var source in sources)
+            {
+                if (ReferenceEquals(source, dataSource))
+                {
+                    return;
+                }
+            }
+
+            sources.Add(dataSource);
+        }
+    }
+
+    private void RecordNestedDataSources(object owner, object nested)
+    {
+        if (ReferenceEquals(owner, nested) || !_injectedDataSources.TryGetValue(nested, out var sources))
+        {
+            return;
+        }
+
+        // Copy first: objects can reference each other, so never hold both locks.
+        object[] snapshot;
+        lock (sources)
+        {
+            snapshot = [.. sources];
+        }
+
+        foreach (var source in snapshot)
+        {
+            RecordInjectedDataSource(owner, source);
         }
     }
 
@@ -430,7 +498,7 @@ internal sealed class PropertyInjector
 
                 events.StaticPropertyReading?.Invoke(instance, metadata.PropertyName);
                 var value = ReadProperty(instance, getter, events);
-                await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
+                await RecurseIntoPropertyValueAsync(instance, value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }
         else if (plan.ReflectionProperties.Length > 0)
@@ -441,12 +509,13 @@ internal sealed class PropertyInjector
                 if (injection.Getter == null) continue;
                 events.StaticPropertyReading?.Invoke(instance, injection.Property.Name);
                 var value = ReadProperty(instance, injection.Getter, events);
-                await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
+                await RecurseIntoPropertyValueAsync(instance, value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }
     }
 
-    private Task RecurseIntoPropertyValueAsync(
+    private async Task RecurseIntoPropertyValueAsync(
+        object owner,
         object? propertyValue,
         ConcurrentDictionary<string, object?> objectBag,
         MethodMetadata? methodMetadata,
@@ -456,15 +525,16 @@ internal sealed class PropertyInjector
     {
         if (propertyValue == null)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         if (!PropertyInjectionCache.HasInjectableProperties(propertyValue.GetType()))
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        return InjectPropertiesRecursiveAsync(propertyValue, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
+        await InjectPropertiesRecursiveAsync(propertyValue, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
+        RecordNestedDataSources(owner, propertyValue);
     }
 
     private Task ResolveAndCacheSourceGeneratedPropertiesAsync(
@@ -569,6 +639,12 @@ internal sealed class PropertyInjector
             return null;
         }
 
+        if (PropertyInjectionCache.HasInjectableProperties(dataSource.GetType()))
+        {
+            RecordInjectedDataSource(context.Instance, dataSource);
+            RecordNestedDataSources(context.Instance, dataSource);
+        }
+
         var dataGeneratorMetadata = CreateDataGeneratorMetadata(context, dataSource);
 
         var dataRows = dataSource.GetDataRowsAsync(dataGeneratorMetadata);
@@ -598,6 +674,7 @@ internal sealed class PropertyInjector
                     context.MethodMetadata,
                     context.Events,
                     cancellationToken);
+                RecordNestedDataSources(context.Instance, value);
 
                 return value;
             }

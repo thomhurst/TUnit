@@ -38,10 +38,9 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     // for the rest of the session once their test has finished (#7260).
     private readonly ConditionalWeakTable<object, TaskCompletionSource<bool>> _initializationTasks = new();
 
-    // Remembers nested data source attributes injected while populating an outer data source attribute,
-    // so subsequent passes (e.g. discovery -> execution in reflection mode, or reused attributes) replay
-    // them onto the owning test's events even when the outer attribute's properties are already filled.
-    private readonly ConditionalWeakTable<object, List<object>> _nestedInjectedDataSources = new();
+    // Tests register in parallel. Without a gate, each test sharing an argument could find the same
+    // property empty and inject its own value, so the losing tests would not hold the surviving one.
+    private readonly ConditionalWeakTable<object, SemaphoreSlim> _registrationGates = new();
 
 #if NET
     // Gates span creation so only the first caller for a given object creates a trace span.
@@ -153,8 +152,32 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             throw new ArgumentNullException(nameof(instance));
         }
 
-        // Inject properties during registration
-        return PropertyInjector.InjectPropertiesAsync(instance, objectBag, methodMetadata, events, cancellationToken);
+        if (!PropertyInjectionCache.HasInjectableProperties(instance.GetType()))
+        {
+            return Task.CompletedTask;
+        }
+
+        return RegisterInjectableObjectAsync(instance, objectBag, methodMetadata, events, cancellationToken);
+    }
+
+    private async Task RegisterInjectableObjectAsync(
+        object instance,
+        ConcurrentDictionary<string, object?> objectBag,
+        MethodMetadata? methodMetadata,
+        TestContextEvents events,
+        CancellationToken cancellationToken)
+    {
+        var gate = _registrationGates.GetValue(instance, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // Inject properties during registration
+            await PropertyInjector.InjectPropertiesAsync(instance, objectBag, methodMetadata, events, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     /// <summary>
@@ -561,89 +584,16 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
         if (obj is IDataSourceAttribute)
         {
-            if (events != null)
-            {
-                events.AddInjectedDataSource(obj);
-                ReplayNestedInjectedDataSources(obj, events);
-            }
+            events?.AddInjectedDataSource(obj);
         }
 
         objectBag ??= new ConcurrentDictionary<string, object?>();
         events ??= new TestContextEvents();
 
-        var startCount = obj is IDataSourceAttribute ? events.InjectedDataSources?.Count ?? 0 : 0;
-
         // Only inject properties, do not call IAsyncInitializer
         await PropertyInjector.InjectPropertiesAsync(obj, objectBag, methodMetadata, events, cancellationToken);
 
-        if (obj is IDataSourceAttribute)
-        {
-            RecordNestedInjectedDataSources(obj, events, startCount);
-        }
-
         return obj;
-    }
-
-    private void ReplayNestedInjectedDataSources(object dataSource, TestContextEvents events)
-    {
-        if (!_nestedInjectedDataSources.TryGetValue(dataSource, out var nested))
-        {
-            return;
-        }
-
-        lock (nested)
-        {
-            for (var i = 0; i < nested.Count; i++)
-            {
-                events.AddInjectedDataSource(nested[i]);
-            }
-        }
-    }
-
-    private void RecordNestedInjectedDataSources(object dataSource, TestContextEvents events, int startCount)
-    {
-        var injected = events.InjectedDataSources;
-        if (injected is null || injected.Count <= startCount)
-        {
-            return;
-        }
-
-        List<object> nested;
-        lock (_nestedInjectedDataSources)
-        {
-            if (!_nestedInjectedDataSources.TryGetValue(dataSource, out nested!))
-            {
-                nested = new List<object>(injected.Count - startCount);
-                _nestedInjectedDataSources.Add(dataSource, nested);
-            }
-        }
-
-        lock (nested)
-        {
-            for (var i = startCount; i < injected.Count; i++)
-            {
-                var item = injected[i];
-                if (ReferenceEquals(item, dataSource))
-                {
-                    continue;
-                }
-
-                var exists = false;
-                for (var j = 0; j < nested.Count; j++)
-                {
-                    if (ReferenceEquals(nested[j], item))
-                    {
-                        exists = true;
-                        break;
-                    }
-                }
-
-                if (!exists)
-                {
-                    nested.Add(item);
-                }
-            }
-        }
     }
 
     /// <summary>
@@ -666,7 +616,6 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         if (obj is IDataSourceAttribute && events != null && PropertyInjectionCache.HasInjectableProperties(obj.GetType()))
         {
             events.AddInjectedDataSource(obj);
-            ReplayNestedInjectedDataSources(obj, events);
         }
 
         // Fast path: already processed by this service
@@ -680,6 +629,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             // EnsureInitializedAsync is only called during discovery (from PropertyInjector).
             // If the object is shared and has already been processed, just return it.
             // Regular IAsyncInitializer objects will be initialized during execution via InitializeTrackedObjectsAsync.
+            PropertyInjector.ReplayInjectedDataSources(obj, events);
             return obj;
         }
 
@@ -723,6 +673,8 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         {
             await existingTcs.Task.ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            // Only now has the initializing caller recorded every source.
+            PropertyInjector.ReplayInjectedDataSources(obj, events);
         }
 
         return obj;
@@ -745,15 +697,8 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         // Let exceptions propagate naturally - don't wrap in InvalidOperationException
         // This aligns with ObjectInitializer behavior and provides cleaner stack traces
 
-        var startCount = obj is IDataSourceAttribute ? events.InjectedDataSources?.Count ?? 0 : 0;
-
         // Step 1: Inject properties
         await PropertyInjector.InjectPropertiesAsync(obj, objectBag, methodMetadata, events, cancellationToken);
-
-        if (obj is IDataSourceAttribute)
-        {
-            RecordNestedInjectedDataSources(obj, events, startCount);
-        }
 
         // Static fixtures need the exact discovery identities for ownership and cleanup.
         if (events.StaticDiscovery is { } discover && obj is not IDataSourceAttribute)

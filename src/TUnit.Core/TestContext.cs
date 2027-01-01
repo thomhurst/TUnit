@@ -251,6 +251,7 @@ public partial class TestContext : Context,
         // Tracked objects were untracked (and disposed when no longer shared) during cleanup.
         Volatile.Write(ref _trackedObjects, null);
         DisposalOnlyTrackedObjects = null;
+        InternalEventsIfCreated?.ReleaseInjectedDataSources();
         details.ReleaseInjectedPropertyArguments();
     }
 
