@@ -301,6 +301,7 @@ internal sealed class TestDispatcher
             {
                 _scratch.Add(node);
                 _waiting++;
+                ChangePendingAddedTests(node, +1);
 
                 if (node.Limiter is { } limiter && _subscribedLimiters.Add(limiter))
                 {
@@ -518,7 +519,12 @@ internal sealed class TestDispatcher
         }
         else
         {
-            _modeHolders[modeKey] = new ModeHolding(node);
+            _modeHolders[modeKey] = holding = new ModeHolding(node);
+        }
+
+        if (node.PendingAddedTests > 0)
+        {
+            holding.Adders++;
         }
 
         node.HoldsMode = true;
@@ -557,7 +563,9 @@ internal sealed class TestDispatcher
         var joinsHeldMode = false;
         foreach (var pair in _modeHolders)
         {
-            if (pair.Value.Count == 1 && string.Equals(pair.Key, adderModeKey, StringComparison.Ordinal))
+            // The adder's mode, held only by tests waiting for tests they added: the dynamic test
+            // runs beside them, or they could wait for each other's dynamic tests forever.
+            if (pair.Value.Adders == pair.Value.Count && string.Equals(pair.Key, adderModeKey, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -862,6 +870,7 @@ internal sealed class TestDispatcher
     {
         node.State = NodeState.Done;
         _running--;
+        ChangePendingAddedTests(node, -1);
         ReleaseScopes(node);
         node.Scopes = [];
 
@@ -915,15 +924,21 @@ internal sealed class TestDispatcher
         {
             node.HoldsMode = false;
             var modeKey = node.ModeKey;
-            var holders = --_modeHolders[modeKey].Count;
+            var holding = _modeHolders[modeKey];
+            var holders = --holding.Count;
+            if (node.PendingAddedTests > 0)
+            {
+                holding.Adders--;
+            }
+
             if (holders == 0)
             {
                 _modeHolders.Remove(modeKey);
             }
 
-            // Down to one holder, that holder may be the adder of a waiting dynamic test, which
-            // it then no longer holds back (see ModeIsFree).
-            if (holders <= 1)
+            // Left with only adders of dynamic tests, they no longer hold those tests back (see
+            // ModeIsFree).
+            if (holders == 0 || holding.Adders == holders)
             {
                 Unpark(_modeWaiters);
             }
@@ -982,11 +997,41 @@ internal sealed class TestDispatcher
         await _reportUnschedulable(stuck).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Counts the dynamic tests <paramref name="node"/>'s adder added that have not completed,
+    /// and which holders of a mode have some.
+    /// </summary>
+    private void ChangePendingAddedTests(SchedulerNode node, int change)
+    {
+        if (node.Test.AddedBy is not { } adder || !_nodes.TryGetValue(adder, out var adderNode))
+        {
+            return;
+        }
+
+        var hadSome = adderNode.PendingAddedTests > 0;
+        adderNode.PendingAddedTests += change;
+        var hasSome = adderNode.PendingAddedTests > 0;
+        if (hadSome == hasSome || !adderNode.HoldsMode)
+        {
+            return;
+        }
+
+        var holding = _modeHolders[adderNode.ModeKey];
+        holding.Adders += hasSome ? 1 : -1;
+        if (holding.Adders == holding.Count)
+        {
+            Unpark(_modeWaiters);
+        }
+    }
+
     private sealed class ModeHolding(SchedulerNode holder)
     {
         // Any running node of the mode: they all share its mode, group and batch.
         public SchedulerNode Holder { get; } = holder;
 
         public int Count { get; set; } = 1;
+
+        // Holders that wait for dynamic tests they added which have not completed yet.
+        public int Adders { get; set; }
     }
 }

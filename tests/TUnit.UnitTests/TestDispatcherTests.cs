@@ -487,6 +487,58 @@ public class TestDispatcherTests
         }
     }
 
+    // Two running tests of one group each add a test of another group and wait for it. Groups
+    // never overlap, but a group held only by tests waiting for tests they added must let those
+    // run, or the adders wait for each other forever.
+    [Test]
+    public async Task TwoAddersOfOneGroup_AwaitingTestsOfAnotherGroup_BothRun()
+    {
+        var harness = new DispatcherHarness();
+        var first = CreateTest("adder-1", constraints: Group("g1"));
+        var second = CreateTest("adder-2", constraints: Group("g1"));
+        var bystander = CreateTest("bystander", constraints: Group("g1"));
+        var bystanderRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Coordinator.SetExecutionTask(bystander, bystanderRelease.Task);
+        var added = new List<AbstractExecutableTest>();
+        var bothAdders = Task.WhenAll(harness.Coordinator.Started(first), harness.Coordinator.Started(second));
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, first) || ReferenceEquals(test, second))
+            {
+                harness.Coordinator.SetExecutionTask(test, AddAndAwaitAsync(test));
+            }
+        };
+
+        var run = harness.RunAsync([first, second, bystander]);
+
+        // While a g1 test that added nothing runs, the g2 tests must not overlap it.
+        await Task.WhenAll(bothAdders, harness.Coordinator.Started(bystander)).WaitAsync(HangTimeout);
+        await Task.Delay(200);
+        await Assert.That(added.Sum(harness.Coordinator.GetCallCount)).IsEqualTo(0);
+
+        bystanderRelease.SetResult();
+        await run;
+        await Assert.That(first.State).IsEqualTo(TestState.Passed);
+        await Assert.That(second.State).IsEqualTo(TestState.Passed);
+        foreach (var dynamic in added)
+        {
+            await Assert.That(harness.Coordinator.Overlapped(dynamic, bystander)).IsFalse();
+        }
+
+        async Task AddAndAwaitAsync(AbstractExecutableTest adder)
+        {
+            await bothAdders;
+            var dynamic = CreateTest(adder.TestId + "-added", addedBy: adder, constraints: Group("g2"));
+            lock (added)
+            {
+                added.Add(dynamic);
+            }
+
+            harness.Queue.Enqueue(dynamic);
+            await harness.Coordinator.Started(dynamic);
+        }
+    }
+
     // #8095: a group added in a later batch runs while an earlier dynamic test still waits
     // for the adder's key: phases only order the tests of one batch.
     [Test]

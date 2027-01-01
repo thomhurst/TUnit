@@ -120,6 +120,9 @@ internal sealed class SchedulerNode
     /// </summary>
     public bool OnlyReportsSkip { get; set; }
 
+    /// <summary>Dynamic tests this test added that have not completed yet.</summary>
+    public int PendingAddedTests { get; set; }
+
     public bool HoldsGlobalSlot { get; set; }
 
     public bool HoldsLimiter { get; set; }
