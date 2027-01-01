@@ -254,6 +254,7 @@ internal static class SecondarySurfaceFactory
             // MockSurfaceReuse.Decide — so the flag is cleared rather than recomputed.
             MemberSurfaceDeclaredElsewhere = false,
             MemberSurfacePolyfillsMissing = false,
+            MemberSurfaceRefStructOverloadsMissing = false,
             SecondaryMemberIdMaps = EquatableArray<EquatableArray<int>>.Empty
         };
     }

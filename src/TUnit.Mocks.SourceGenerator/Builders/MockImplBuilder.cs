@@ -1759,7 +1759,7 @@ internal static class MockImplBuilder
 
     internal static string EmitArgsArrayVariable(CodeWriter writer, MockMemberModel method)
     {
-        if (!method.HasRefStructParams || method.OmitsRefStructArguments)
+        if (!method.HasRefStructArgOverloads || method.OmitsRefStructArguments)
         {
             return GetArgsArrayExpression(method, false);
         }

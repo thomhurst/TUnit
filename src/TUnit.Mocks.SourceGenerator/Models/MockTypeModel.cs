@@ -54,11 +54,19 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
     /// True together with <see cref="MemberSurfaceDeclaredElsewhere"/> when the referenced surface's
     /// assembly targeted a framework older than net9.0, so its compiled class lacks the
     /// <c>#if NET9_0_OR_GREATER</c> control polyfills (<c>mock.Reset()</c>, <c>mock.Invocations</c>,
-    /// …) and the <c>RefStructArg&lt;T&gt;</c> setup overloads even though its source contained them.
+    /// …) even though its source contained them.
     /// The consumer then emits those itself in a dedicated class; emitting them unconditionally would instead make every polyfill call
     /// ambiguous with the referenced surface's own copies.
     /// </summary>
     public bool MemberSurfacePolyfillsMissing { get; init; }
+
+    /// <summary>
+    /// True together with <see cref="MemberSurfaceDeclaredElsewhere"/> when the referenced surface has
+    /// no <c>RefStructArg&lt;T&gt;</c> setup overloads and no matcher slots for ref-struct arguments.
+    /// Separate from <see cref="MemberSurfacePolyfillsMissing"/> because a net9.0 assembly built
+    /// against the net8.0 TUnit.Mocks asset has the control polyfills but not these overloads (#8173).
+    /// </summary>
+    public bool MemberSurfaceRefStructOverloadsMissing { get; init; }
 
     /// <summary>
     /// True for the per-(primary, additional-interface) PAIR model that generates the setup/verify
@@ -166,6 +174,7 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
             && IsSecondaryMemberSurface == other.IsSecondaryMemberSurface
             && MemberSurfaceDeclaredElsewhere == other.MemberSurfaceDeclaredElsewhere
             && MemberSurfacePolyfillsMissing == other.MemberSurfacePolyfillsMissing
+            && MemberSurfaceRefStructOverloadsMissing == other.MemberSurfaceRefStructOverloadsMissing
             && EmitsSharedMemberSurface == other.EmitsSharedMemberSurface
             && CollidesWith == other.CollidesWith
             && SecondaryMemberIdMaps.Equals(other.SecondaryMemberIdMaps);
@@ -199,6 +208,7 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
             hash = hash * 31 + IsSecondaryMemberSurface.GetHashCode();
             hash = hash * 31 + MemberSurfaceDeclaredElsewhere.GetHashCode();
             hash = hash * 31 + MemberSurfacePolyfillsMissing.GetHashCode();
+            hash = hash * 31 + MemberSurfaceRefStructOverloadsMissing.GetHashCode();
             hash = hash * 31 + (CollidesWith?.GetHashCode() ?? 0);
             hash = hash * 31 + SecondaryMemberIdMaps.Length;
             return hash;

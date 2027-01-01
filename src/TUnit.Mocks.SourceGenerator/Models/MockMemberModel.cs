@@ -42,6 +42,12 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
     /// </summary>
     public bool OmitsRefStructArguments { get; init; }
     /// <summary>
+    /// True when this method has ref-struct parameters but the referenced TUnit.Mocks does not declare
+    /// <c>RefStructArg&lt;T&gt;</c>. A net9.0 project resolves the net8.0 asset, so the consumer's
+    /// <c>NET9_0_OR_GREATER</c> symbol does not tell whether the type exists (#8173).
+    /// </summary>
+    public bool RefStructArgUnavailable { get; init; }
+    /// <summary>
     /// For methods: name, arity and parameter types, without type parameter names or nullability —
     /// what C# compares to match an implementation to an interface method.
     /// </summary>
@@ -205,6 +211,12 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
     public bool HasRefStructParams => Parameters.Any(p => p.IsRefStruct && p.Direction != ParameterDirection.Out);
 
     /// <summary>
+    /// Whether the setup surface gets <c>RefStructArg&lt;T&gt;</c> overloads for this method on net9.0+.
+    /// Derived — not part of equality.
+    /// </summary>
+    public bool HasRefStructArgOverloads => !RefStructArgUnavailable && HasRefStructParams;
+
+    /// <summary>
     /// True when this property can appear as an extension property on the generated
     /// <c>Mock&lt;T&gt;</c> setup surface (ref-struct and static-abstract-interface returns can't
     /// flow through <c>PropertyMockCall&lt;T&gt;</c>; indexers get Item/SetItem methods instead).
@@ -247,6 +259,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             && IsInitOnly == other.IsInitOnly
             && IsSharedSlotAlias == other.IsSharedSlotAlias
             && OmitsRefStructArguments == other.OmitsRefStructArguments
+            && RefStructArgUnavailable == other.RefStructArgUnavailable
             && MethodKey == other.MethodKey
             && FullMethodKey == other.FullMethodKey
             && PropertyKey == other.PropertyKey
@@ -306,6 +319,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             hash = hash * 31 + IsSignatureAccessibleFromAssembly.GetHashCode();
             hash = hash * 31 + OwnerTypeIndex;
             hash = hash * 31 + OmitsRefStructArguments.GetHashCode();
+            hash = hash * 31 + RefStructArgUnavailable.GetHashCode();
             hash = hash * 31 + IsReturnTypeStaticAbstractInterface.GetHashCode();
             hash = hash * 31 + (ExplicitInterfaceName?.GetHashCode() ?? 0);
             hash = hash * 31 + ExplicitInterfaceCanDelegate.GetHashCode();

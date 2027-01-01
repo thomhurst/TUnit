@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using TUnit.Mocks.SourceGenerator.Extensions;
 using TUnit.Mocks.SourceGenerator.Models;
 
 namespace TUnit.Mocks.SourceGenerator.Discovery;
@@ -37,6 +38,7 @@ internal sealed class MockDiscoveryCache
     private static readonly ConditionalWeakTable<Compilation, MockDiscoveryCache>.CreateValueCallback Create = static _ => new MockDiscoveryCache();
 
     private int _mayReferenceGeneratedStaticExtensions = -1;
+    private int _hasRefStructArg = -1;
     private Dictionary<INamedTypeSymbol, List<(INamedTypeSymbol MockedType, IMethodSymbol Method)>>? _existingStaticExtensionMocks;
     private Dictionary<string, INamedTypeSymbol>? _existingMemberExtensionClasses;
 
@@ -74,6 +76,22 @@ internal sealed class MockDiscoveryCache
         {
             value = ScanForStaticExtensions(compilation) ? 1 : 0;
             Volatile.Write(ref _mayReferenceGeneratedStaticExtensions, value);
+        }
+
+        return value == 1;
+    }
+
+    /// <summary>
+    /// Whether the referenced TUnit.Mocks declares <c>RefStructArg&lt;T&gt;</c>. Only its net10.0+ assets
+    /// do, while a net9.0 project defines <c>NET9_0_OR_GREATER</c> and resolves the net8.0 one (#8173).
+    /// </summary>
+    public bool HasRefStructArg(Compilation compilation)
+    {
+        var value = Volatile.Read(ref _hasRefStructArg);
+        if (value < 0)
+        {
+            value = compilation.GetNameableType("TUnit.Mocks.Arguments.RefStructArg`1") is not null ? 1 : 0;
+            Volatile.Write(ref _hasRefStructArg, value);
         }
 
         return value == 1;
