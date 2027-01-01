@@ -101,6 +101,8 @@ internal sealed class SessionSlots(MaxParallelismLimiter global) : SchedulerReso
 /// </summary>
 internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerResource
 {
+    private const string OccupiedSkipReason = "Cancelled fixtures still occupy every slot of this parallel limiter.";
+
     public override string ReportName => ConstraintReport.LimiterName(limiter);
 
     public override bool IsFreeFor(SchedulerNode node)
@@ -121,15 +123,25 @@ internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerReso
             return false;
         }
 
-        if (DispatchedFixtureCleanup.OccupiedPlaces(limiter.LimitType) >= limiter.CurrentLimit)
+        if (DispatchedFixtureCleanup.OccupiedPlaces(limiter.LimitType) >= limiter.CurrentLimit
+            && string.IsNullOrEmpty(node.Test.Context.SkipReason))
         {
-            node.Test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
+            node.Test.Context.SkipReason = OccupiedSkipReason;
         }
 
         return true;
     }
 
-    public override void Untake(SchedulerNode node) => limiter.ReleaseUnused();
+    public override void Untake(SchedulerNode node)
+    {
+        // The test did not start after all: take back only a skip reason this place gave it.
+        if (ReferenceEquals(node.Test.Context.SkipReason, OccupiedSkipReason))
+        {
+            node.Test.Context.SkipReason = null;
+        }
+
+        limiter.ReleaseUnused();
+    }
 
     // An adaptive limiter counts failures: a raise of its limit that is followed by failing
     // tests is put back.

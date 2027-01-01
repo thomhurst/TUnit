@@ -192,6 +192,41 @@ public class TestRunnerTests
         }
     }
 
+    // A place taken while cancelled fixtures occupy every other one only lets the test report a
+    // skip. Given back because the test did not start after all (its session slot was refused),
+    // it takes that skip reason back, and only that one.
+    [Test]
+    [Arguments(null)]
+    [Arguments("skipped for its own reason")]
+    public async Task LimiterPlaceGivenBack_TakesBackOnlyTheSkipReasonItGave(string? ownReason)
+    {
+        var cleanup = new DispatchedFixtureCleanup();
+        var limit = new OccupiedLimitOfOne();
+        var owner = CreateTest("detached-" + (ownReason is null ? "without-reason" : "with-reason"));
+        owner.Context.ParallelLimiter = limit;
+        owner.Context.FixtureInitializationCancelled = new();
+        owner.Context.FixtureInitializationCancelled.SetResult(true);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cleanup.Retain(owner, release.Task);
+
+        var resource = new LimiterResource(ParallelLimitLock.Create(limit));
+        var node = new SchedulerNode(CreateTest("given-back"));
+        node.Test.Context.SkipReason = ownReason;
+        try
+        {
+            await Assert.That(resource.TryTake(node)).IsTrue();
+            await Assert.That(node.Test.Context.SkipReason).IsEqualTo(ownReason ?? "Cancelled fixtures still occupy every slot of this parallel limiter.");
+
+            resource.Untake(node);
+            await Assert.That(node.Test.Context.SkipReason).IsEqualTo(ownReason);
+        }
+        finally
+        {
+            cleanup.End(owner);
+            release.TrySetResult();
+        }
+    }
+
     [Test]
     public async Task CancelledFixtureJoinsAssemblyHookBeforeItsCancellationCallbackRuns()
     {
@@ -251,5 +286,10 @@ public class TestRunnerTests
     private sealed class ResizableLimitOfThree : TUnit.Core.Interfaces.IParallelLimit
     {
         public int Limit => 3;
+    }
+
+    private sealed class OccupiedLimitOfOne : TUnit.Core.Interfaces.IParallelLimit
+    {
+        public int Limit => 1;
     }
 }
