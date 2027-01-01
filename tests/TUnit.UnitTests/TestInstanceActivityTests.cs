@@ -55,6 +55,30 @@ public class TestInstanceActivityTests
     }
 
     [Test]
+    public async Task ThrowingDisposalMarksOnlyTheDisposalSpan()
+    {
+        var result = await RunAttempt(new ThrowingFixture());
+        var disposal = result.Disposals.Single();
+        await Assert.That(disposal.Status).IsEqualTo(ActivityStatusCode.Error);
+        await Assert.That(disposal.GetTagItem("error.type")).IsEqualTo(typeof(IOException).FullName);
+        await Assert.That(disposal.Events.Count()).IsEqualTo(1);
+        await Assert.That(result.TestCase.Status).IsNotEqualTo(ActivityStatusCode.Error);
+    }
+
+    [Test]
+    public async Task ThrowingExecutorDisposalOfPlainInstanceDoesNotMarkTheAmbientSpan()
+    {
+        var executor = Substitute.For<ITestExecutor, ITestInstanceExecutor>();
+        ((ITestInstanceExecutor)executor).DisposeTestInstance(Arg.Any<TestContext>(), Arg.Any<Func<ValueTask>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromException(new IOException("Intentional executor disposal failure")));
+
+        using var ambient = new Activity("ambient").Start();
+        var result = await RunAttempt(new PlainFixture(), executor);
+        await Assert.That(result.Disposals).IsEmpty();
+        await Assert.That(ambient.Status).IsEqualTo(ActivityStatusCode.Unset);
+    }
+
+    [Test]
     public async Task EmptyCategoriesStayLazyAndExportAnEmptyStringArray()
     {
         var result = await RunAttempt(new PlainFixture());
@@ -154,6 +178,11 @@ public class TestInstanceActivityTests
     {
         public int Calls { get; private set; }
         public void Dispose() => Calls++;
+    }
+
+    private sealed class ThrowingFixture : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => throw new IOException("Intentional disposal failure");
     }
 
     private sealed class AsyncFixture : IAsyncDisposable
