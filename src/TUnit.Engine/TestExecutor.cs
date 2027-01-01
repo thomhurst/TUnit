@@ -855,36 +855,25 @@ internal class TestExecutor
         return _contextProvider;
     }
 
+    /// <summary>
+    /// Disposes the test instance. Exceptions propagate, so that the caller can report them.
+    /// </summary>
     internal static async Task DisposeTestInstance(AbstractExecutableTest test)
     {
-        // Dispose the test instance if it's disposable
-        if (test.Context.Metadata.TestDetails.ClassInstance is not SkippedTestInstance)
+        var instance = test.Context.Metadata.TestDetails.ClassInstance;
+
+        if (instance is SkippedTestInstance)
         {
-            try
-            {
-                var instance = test.Context.Metadata.TestDetails.ClassInstance;
-
-                if (test.Context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
-                {
-                    await DisposeInstanceWithExecutor(executor, test.Context, instance).ConfigureAwait(false);
-                    return;
-                }
-
-                switch (instance)
-                {
-                    case IAsyncDisposable asyncDisposable:
-                        await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-                        break;
-                    case IDisposable disposable:
-                        disposable.Dispose();
-                        break;
-                }
-            }
-            catch
-            {
-                // Swallow disposal errors - they shouldn't fail the test
-            }
+            return;
         }
+
+        if (test.Context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
+        {
+            await DisposeInstanceWithExecutor(executor, test.Context, instance).ConfigureAwait(false);
+            return;
+        }
+
+        await DisposeInstanceCoreAsync(instance).ConfigureAwait(false);
     }
 
     private static ValueTask DisposeInstanceWithExecutor(ITestInstanceExecutor executor, TestContext context, object instance)

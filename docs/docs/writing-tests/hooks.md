@@ -146,7 +146,7 @@ public class MyTestClass
 
 ## Cleanup Hooks: [After] and [AfterEvery]
 
-TUnit also supports `IDisposable` and `IAsyncDisposable` on test classes, but `[After]` attributes are preferred — they support multiple methods and collect exceptions from all of them, throwing lazily afterwards.
+TUnit also supports `IDisposable` and `IAsyncDisposable` on test classes, but `[After]` attributes are preferred — they support multiple methods and collect exceptions from all of them, throwing lazily afterwards. An exception from an `[After]` hook fails the test, but an exception from `Dispose` or `DisposeAsync` of a test class is only logged as a warning and the test still passes.
 
 ### [After(HookType)]
 

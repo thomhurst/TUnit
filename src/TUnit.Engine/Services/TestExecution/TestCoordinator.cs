@@ -584,18 +584,26 @@ internal sealed class TestCoordinator : ITestCoordinator
 #if NET
     // Separate method so the closure capturing `test` is only allocated when a listener is attached
     // (a lambda capturing a parameter is otherwise allocated on entry to the enclosing method).
-    private Task DisposeTestInstanceInSpanAsync(AbstractExecutableTest test)
+    private async Task DisposeTestInstanceInSpanAsync(AbstractExecutableTest test)
     {
         var classType = test.Context.Metadata.TestDetails.ClassType;
-        return TUnitActivitySource.RunWithSpanAsync(
-            $"dispose {TUnitActivitySource.GetReadableTypeName(classType)}",
-            test.Context.ClassContext.Activity?.Context ?? default,
-            [
-                new(TUnitActivitySource.TagTestId, test.Context.Id),
-                new(TUnitActivitySource.TagTestClass, classType.FullName),
-                new(TUnitActivitySource.TagTraceScope, TUnitActivitySource.GetScopeTag(SharedType.None))
-            ],
-            () => DisposeTestInstanceCoreAsync(test));
+        try
+        {
+            // The span records the exception itself, so a failed disposal marks only the disposal span.
+            await TUnitActivitySource.RunWithSpanAsync(
+                $"dispose {TUnitActivitySource.GetReadableTypeName(classType)}",
+                test.Context.ClassContext.Activity?.Context ?? default,
+                [
+                    new(TUnitActivitySource.TagTestId, test.Context.Id),
+                    new(TUnitActivitySource.TagTestClass, classType.FullName),
+                    new(TUnitActivitySource.TagTraceScope, TUnitActivitySource.GetScopeTag(SharedType.None))
+                ],
+                () => TestExecutor.DisposeTestInstance(test)).ConfigureAwait(false);
+        }
+        catch (Exception disposeEx)
+        {
+            await LogDisposalFailureAsync(test, disposeEx).ConfigureAwait(false);
+        }
     }
 #endif
 
@@ -609,10 +617,11 @@ internal sealed class TestCoordinator : ITestCoordinator
         }
         catch (Exception disposeEx)
         {
-#if NET
-            TUnitActivitySource.RecordException(System.Diagnostics.Activity.Current, disposeEx);
-#endif
-            await _logger.LogErrorAsync($"Error disposing test instance for {test.TestId}: {disposeEx}").ConfigureAwait(false);
+            await LogDisposalFailureAsync(test, disposeEx).ConfigureAwait(false);
         }
     }
+
+    // A disposal failure does not fail the test, so the log is the only place that shows it.
+    private ValueTask LogDisposalFailureAsync(AbstractExecutableTest test, Exception exception)
+        => _logger.LogWarningAsync($"Error disposing test instance for {test.TestId}: {exception}");
 }
