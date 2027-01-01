@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
 using TUnit.Core.SourceGenerator.CodeGenerators;
 
 namespace TUnit.SourceGenerator.IncrementalTests;
@@ -111,6 +112,186 @@ public class InfrastructureGeneratorIncrementalTests
 
         var generated = driver2.GetRunResult().GeneratedTrees.Single(t => t.FilePath.EndsWith("TUnitInfrastructure.g.cs"));
         await Assert.That(generated.ToString()).Contains("global::OtherTestLibrary.SharedHooks");
+    }
+
+    [Test]
+    public async Task InternalOnlyHookLibrary_IsInitializedByAssemblyName()
+    {
+        var compilation1 = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(DefaultSource, CSharpParseOptions.Default));
+
+        // A library whose only types are internal (the #7968 shape: a class library declaring
+        // global hooks) has no type the consumer's typeof() can anchor on.
+        var library = CSharpCompilation.Create(
+            "InternalHookLibrary",
+            [CSharpSyntaxTree.ParseText("namespace InternalHookLibrary { internal static class LibrarySessionHooks { [TUnit.Core.Before(TUnit.Core.HookType.TestSession)] public static void Setup() { } } }")],
+            compilation1.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var compilation2 = compilation1.AddReferences(library.ToMetadataReference());
+        var driver2 = TestHelper.GenerateTracked<InfrastructureGenerator>(compilation2);
+
+        // The library must still be loaded by name and its module initializer run, so its hook is
+        // registered before the engine collects the session hooks. A bare by-name load keeps nothing
+        // under trimming, so the hook member is declared to the trimmer with [DynamicDependency] on
+        // the loader the module initializer calls, which roots the library without an accessible
+        // symbol in the consumer.
+        var generated = GenerateInfrastructure(driver2);
+        await Assert.That(generated).Contains("LoadAndInitialize(\"InternalHookLibrary\")");
+        await Assert.That(generated).Contains("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Setup()\", \"InternalHookLibrary.LibrarySessionHooks\", \"InternalHookLibrary\")]");
+        await Assert.That(generated).DoesNotContain("DynamicallyAccessedMembers");
+        await Assert.That(generated).Contains("global::System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor");
+
+        // The by-name emission has no TUnit.TestProject snapshot coverage (that project's
+        // references all have anchorable types), so compile the generated initializer against the
+        // same references here to keep it from regressing into invalid syntax.
+        var generatedTree = driver2.GetRunResult().GeneratedTrees.Single(t => t.FilePath.EndsWith("TUnitInfrastructure.g.cs"));
+        var compiled = CSharpCompilation.Create(
+            "GeneratedInitializerCheck",
+            [generatedTree],
+            compilation2.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var errors = compiled.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        await Assert.That(errors).IsEmpty().Because(string.Join(Environment.NewLine, errors.Select(d => d.ToString())));
+    }
+
+    [Test]
+    public async Task InternalOnlyHookLibrary_IsInitialized_WhenReferencedThroughReferenceAssembly()
+    {
+        var consumer = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(DefaultSource, CSharpParseOptions.Default));
+
+        // An SDK ProjectReference compiles against the library's reference assembly. It drops internal
+        // members when there is no InternalsVisibleTo, but keeps internal types and their public methods.
+        // Hook methods must be public, so their attributes and the TUnit.Core reference survive.
+        var library = CSharpCompilation.Create(
+            "InternalHookLibrary",
+            [CSharpSyntaxTree.ParseText("namespace InternalHookLibrary { internal static class LibrarySessionHooks { [TUnit.Core.Before(TUnit.Core.HookType.TestSession)] public static void Setup() { } internal static void Stripped() { } } }")],
+            consumer.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        using var referenceAssembly = new MemoryStream();
+        var emitResult = library.Emit(referenceAssembly, options: new EmitOptions(metadataOnly: true, includePrivateMembers: false));
+        await Assert.That(emitResult.Success).IsTrue();
+
+        var reference = MetadataReference.CreateFromImage(referenceAssembly.ToArray());
+        var compilation = consumer.AddReferences(reference);
+
+        // Proves this really is a stripped reference assembly. Internal members are not imported by default.
+        var inspection = CSharpCompilation.Create("Inspection", references: [reference],
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, metadataImportOptions: MetadataImportOptions.All));
+        var hooksType = inspection.GetTypeByMetadataName("InternalHookLibrary.LibrarySessionHooks")!;
+        await Assert.That(hooksType.GetMembers("Setup").Length).IsEqualTo(1);
+        await Assert.That(hooksType.GetMembers("Stripped").Length).IsEqualTo(0);
+
+        var generated = GenerateInfrastructure(TestHelper.GenerateTracked<InfrastructureGenerator>(compilation));
+        await Assert.That(generated).Contains("LoadAndInitialize(\"InternalHookLibrary\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Setup()\", \"InternalHookLibrary.LibrarySessionHooks\", \"InternalHookLibrary\")");
+    }
+
+    [Test]
+    public async Task GenericAndNestedHookContainers_UseDocumentationCommentIdNames()
+    {
+        var compilation1 = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(DefaultSource, CSharpParseOptions.Default));
+
+        // DynamicDependencyAttribute resolves typeName as a documentation-comment ID: generic
+        // containers need backtick arity ("Ns.Hooks`1", not "Ns.Hooks<T>") and nested containers
+        // are reachable too ("Ns.Outer.Inner"), so both shapes must root instead of falling back
+        // to the unpreserved by-name load.
+        var library = CSharpCompilation.Create(
+            "InternalHookLibrary",
+            [CSharpSyntaxTree.ParseText(
+                """
+                namespace InternalHookLibrary
+                {
+                    internal static class LibrarySessionHooks<T>
+                    {
+                        [TUnit.Core.Before(TUnit.Core.HookType.TestSession)] public static void Setup() { }
+                    }
+
+                    internal static class Outer
+                    {
+                        internal static class Inner
+                        {
+                            [TUnit.Core.Before(TUnit.Core.HookType.TestSession)] public static void Setup() { }
+                        }
+                    }
+                }
+                """)],
+            compilation1.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var compilation2 = compilation1.AddReferences(library.ToMetadataReference());
+        var driver2 = TestHelper.GenerateTracked<InfrastructureGenerator>(compilation2);
+
+        var generated = GenerateInfrastructure(driver2);
+        await Assert.That(generated).Contains("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Setup()\", \"InternalHookLibrary.LibrarySessionHooks`1\", \"InternalHookLibrary\")]");
+        await Assert.That(generated).Contains("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Setup()\", \"InternalHookLibrary.Outer.Inner\", \"InternalHookLibrary\")]");
+
+        var generatedTree = driver2.GetRunResult().GeneratedTrees.Single(t => t.FilePath.EndsWith("TUnitInfrastructure.g.cs"));
+        var compiled = CSharpCompilation.Create(
+            "GeneratedInitializerCheck",
+            [generatedTree],
+            compilation2.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var errors = compiled.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        await Assert.That(errors).IsEmpty().Because(string.Join(Environment.NewLine, errors.Select(d => d.ToString())));
+    }
+
+    [Test]
+    public async Task LibraryWithPublicHookType_KeepsTypeofAnchor()
+    {
+        var consumer = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(DefaultSource, CSharpParseOptions.Default));
+        var compilation = consumer.AddReferences(CreateHookLibrary(consumer, "SharedHooks").ToMetadataReference());
+        var driver = TestHelper.GenerateTracked<InfrastructureGenerator>(compilation);
+
+        // An anchorable type still loads its assembly through typeof(); the by-name path stays
+        // reserved for assemblies without one.
+        var generated = GenerateInfrastructure(driver);
+        await Assert.That(generated).Contains("typeof(global::OtherTestLibrary.SharedHooks)");
+        await Assert.That(generated).DoesNotContain("Assembly.Load(\"OtherTestLibrary\")");
+    }
+
+    [Test]
+    public async Task PlaywrightAndAspNetFrameworkLibraries_AreChainLoaded()
+    {
+        var consumer = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(DefaultSource, CSharpParseOptions.Default));
+
+        // TUnit.Playwright and TUnit.AspNetCore are framework shaped but carry user hooks, so
+        // their assemblies must be pre-loaded like any other TUnit-referencing library (#7968).
+        var playwright = CSharpCompilation.Create(
+            "TUnit.Playwright",
+            [CSharpSyntaxTree.ParseText("namespace TUnit.Playwright { public class PlaywrightTest { } }")],
+            consumer.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var aspNetCore = CSharpCompilation.Create(
+            "TUnit.AspNetCore",
+            [CSharpSyntaxTree.ParseText("namespace TUnit.AspNetCore { public class AspNetTest { } }")],
+            consumer.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var compilation = consumer.AddReferences(playwright.ToMetadataReference(), aspNetCore.ToMetadataReference());
+        var driver = TestHelper.GenerateTracked<InfrastructureGenerator>(compilation);
+
+        var generated = GenerateInfrastructure(driver);
+        await Assert.That(generated).Contains("typeof(global::TUnit.Playwright.PlaywrightTest)");
+        await Assert.That(generated).Contains("typeof(global::TUnit.AspNetCore.AspNetTest)");
+    }
+
+    [Test]
+    public async Task UserLibraryWithFrameworkNamePrefix_IsChainLoaded()
+    {
+        var consumer = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(DefaultSource, CSharpParseOptions.Default));
+
+        // Only Microsoft's public key tokens mark a framework assembly, not the name. Reflection mode
+        // (ReflectionHookDiscoveryService.IsFrameworkAssembly) must agree.
+        var library = CSharpCompilation.Create(
+            "Microsoft.Hooks",
+            [CSharpSyntaxTree.ParseText("namespace Microsoft.Hooks { public static class SessionHooks { [TUnit.Core.Before(TUnit.Core.HookType.TestSession)] public static void Setup() { } } }")],
+            consumer.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var driver = TestHelper.GenerateTracked<InfrastructureGenerator>(consumer.AddReferences(library.ToMetadataReference()));
+
+        await Assert.That(GenerateInfrastructure(driver)).Contains("typeof(global::Microsoft.Hooks.SessionHooks)");
     }
 
     [Test]

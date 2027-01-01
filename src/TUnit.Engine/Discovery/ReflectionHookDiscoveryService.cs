@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Polyfills;
@@ -39,10 +40,12 @@ internal sealed class ReflectionHookDiscoveryService
         // Cache method keys to avoid repeated string allocations during discovery
         return _methodKeyCache.GetOrAdd(method, m =>
         {
+            // Two libraries can declare the same full type name, so the assembly is part of the key.
+            var typeKey = m.DeclaringType is { } declaringType ? GetTypeKey(declaringType) : null;
             var parameters = m.GetParameters();
             if (parameters.Length == 0)
             {
-                return $"{m.DeclaringType?.FullName}.{m.Name}()";
+                return $"{typeKey}.{m.Name}()";
             }
 
             var paramTypes = new string[parameters.Length];
@@ -50,9 +53,11 @@ internal sealed class ReflectionHookDiscoveryService
             {
                 paramTypes[i] = parameters[i].ParameterType.FullName ?? "unknown";
             }
-            return $"{m.DeclaringType?.FullName}.{m.Name}({string.Join(',', paramTypes)})";
+            return $"{typeKey}.{m.Name}({string.Join(',', paramTypes)})";
         });
     }
+
+    private static string GetTypeKey(Type type) => $"{type.Assembly.FullName}|{type.FullName}";
 
     /// <summary>
     /// Get cached hook attributes for a method to avoid repeated GetCustomAttribute calls
@@ -108,7 +113,7 @@ internal sealed class ReflectionHookDiscoveryService
         }
 
         // Check if we've already discovered hooks for this exact closed type
-        var methodKey = $"InstanceHooks:{closedGenericType.FullName}";
+        var methodKey = $"InstanceHooks:{GetTypeKey(closedGenericType)}";
         if (!_registeredMethods.TryAdd(methodKey, true))
         {
             return; // Already discovered
@@ -183,17 +188,27 @@ internal sealed class ReflectionHookDiscoveryService
     [RequiresUnreferencedCode("Hook discovery scans assemblies and types using reflection")]
     private static void DiscoverHooksCore()
     {
-        // Clear source-generated hooks since we're discovering via reflection
-        // In reflection mode, source generation may have already populated Sources
-        // We need to clear them to avoid duplicates
-        ClearSourceGeneratedHooks();
-
 #if NET
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
             throw new Exception("Using TUnit Reflection mechanisms isn't supported in AOT mode");
         }
 #endif
+
+        // Load hook libraries the test project never touches directly, mirroring the by-name loads
+        // the source generator emits for anchor-less assemblies (#7968). Without this, reflection
+        // mode only scans already-loaded assemblies and would miss hooks declared in libraries that
+        // source-gen mode collects.
+        LoadCandidateHookAssemblies();
+
+        // Run the generated registrations of those libraries now, so the clear below removes them. Left
+        // alone, they would run on the first use of a library and add its hooks a second time.
+        RunHookAssemblyModuleInitializers();
+
+        // Clear source-generated hooks since we're discovering via reflection
+        // In reflection mode, source generation may have already populated Sources
+        // We need to clear them to avoid duplicates
+        ClearSourceGeneratedHooks();
 
         var assemblies = AppDomain.CurrentDomain.GetAssemblies();
 
@@ -206,6 +221,166 @@ internal sealed class ReflectionHookDiscoveryService
         }
     }
 
+    /// <summary>
+    /// Loads every assembly that could carry global hooks but is not loaded yet, in two passes: a walk
+    /// of the transitive reference graph of the loaded non-framework assemblies, like the source
+    /// generator walks the compilation's reference graph when it decides which assemblies to initialize
+    /// (#7968); then a probe of the application directory for hook libraries no reference graph reaches.
+    /// Traversal follows every reference (framework assemblies excluded) so hook libraries reached only
+    /// through other libraries are covered too; the later scan still filters to assemblies referencing
+    /// TUnit.Core, and loading alone runs no module initializers
+    /// (see <see cref="RunHookAssemblyModuleInitializers"/>).
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Assembly.Load by name is reflection-based, but reflection mode is blocked under AOT")]
+    private static void LoadCandidateHookAssemblies()
+    {
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<Assembly>();
+
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            var assemblyName = assembly.GetName();
+            visited.Add(assemblyName.Name ?? string.Empty);
+
+            if (!assembly.IsDynamic && !IsFrameworkAssembly(assemblyName))
+            {
+                queue.Enqueue(assembly);
+            }
+        }
+
+        // A ProjectReference the test project never binds to emits no AssemblyRef anywhere, so its
+        // hook library ships in the output folder without appearing in any dependency graph. Probing
+        // the application directory picks those up; skipping names already seen avoids reloading.
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory, "*.dll"))
+            {
+                var name = Path.GetFileNameWithoutExtension(file);
+
+                if (name.Length == 0
+                    || name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase)
+                    || visited.Contains(name))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    // Reads the identity from the file without loading the assembly. Only names that look
+                    // like framework ones need it.
+                    if (HasFrameworkNamePrefix(name) && IsFrameworkAssembly(AssemblyName.GetAssemblyName(file)))
+                    {
+                        continue;
+                    }
+
+                    visited.Add(name);
+                    queue.Enqueue(Assembly.Load(name));
+                }
+                catch
+                {
+                    // Native or unresolvable files fail to load; skip them.
+                }
+            }
+        }
+        catch
+        {
+            // The application directory may be unreadable; the reference walk above still runs.
+        }
+
+        while (queue.Count > 0)
+        {
+            foreach (var referencedName in AssemblyReferenceCache.GetReferencedAssemblies(queue.Dequeue()))
+            {
+                var name = referencedName.Name;
+                if (name is null || !visited.Add(name) || IsFrameworkAssembly(referencedName))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    queue.Enqueue(Assembly.Load(name));
+                }
+                catch
+                {
+                    // Not every reference resolves at runtime; skip the ones that fail to load.
+                }
+            }
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection mode is blocked under AOT")]
+    private static void RunHookAssemblyModuleInitializers()
+    {
+        var wasSourceGenerationAvailable = SourceRegistrar.IsSourceGenerationAvailable;
+
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            if (!ShouldScanAssembly(assembly))
+            {
+                continue;
+            }
+
+            try
+            {
+                RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
+            }
+            catch
+            {
+                // A failing module initializer surfaces when a test first uses the library.
+            }
+        }
+
+        // A library's initializer reports source generation as available. When the test project itself
+        // has none, a later session in this process must not select source-generated mode because of it.
+        if (!wasSourceGenerationAvailable)
+        {
+            SourceRegistrar.IsEnabled = false;
+        }
+    }
+
+    /// <summary>
+    /// Tells real framework assemblies from user libraries that share their name prefix, such as an
+    /// unsigned "Microsoft.Hooks". The name alone does not decide it: the assembly must also carry one of
+    /// Microsoft's public key tokens.
+    /// </summary>
+    /// <remarks>
+    /// Keep the tokens in step with <c>InfrastructureGenerator.ExcludedPublicKeyTokens</c>. The ASP.NET Core
+    /// token is extra: the generator already ignores assemblies that do not reference TUnit, but here it
+    /// avoids loading all of ASP.NET Core and Microsoft.Extensions only to find that out.
+    /// </remarks>
+    private static bool IsFrameworkAssembly(AssemblyName assemblyName)
+    {
+        var name = assemblyName.Name;
+
+        if (name is null or "mscorlib" or "netstandard" or "testhost")
+        {
+            return true;
+        }
+
+        if (!HasFrameworkNamePrefix(name) || assemblyName.GetPublicKeyToken() is not { Length: 8 } tokenBytes)
+        {
+            return false;
+        }
+
+        ulong token = 0;
+        foreach (var tokenByte in tokenBytes)
+        {
+            token = (token << 8) | tokenByte;
+        }
+
+        return token is 0xb77a5c561934e089
+            or 0xb03f5f7f11d50a3a
+            or 0x31bf3856ad364e35
+            or 0xcc7b13ffcd2ddd51
+            or 0x7cec85d7bea7798e
+            or 0xadb9793829ddae60; // ASP.NET Core and Microsoft.Extensions
+    }
+
+    private static bool HasFrameworkNamePrefix(string name)
+        => name.StartsWith("System.", StringComparison.Ordinal)
+            || name.StartsWith("Microsoft.", StringComparison.Ordinal);
+
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Assembly.GetReferencedAssemblies is reflection-based but safe for checking references")]
     private static bool ShouldScanAssembly(Assembly assembly)
     {
@@ -214,21 +389,13 @@ internal sealed class ReflectionHookDiscoveryService
             return false;
         }
 
-        var name = assembly.GetName().Name;
-        if (name == null)
+        var assemblyName = assembly.GetName();
+        if (IsFrameworkAssembly(assemblyName))
         {
             return false;
         }
 
-        // Skip system and framework assemblies
-        if (name.StartsWith("System.") ||
-            name.StartsWith("Microsoft.") ||
-            name == "mscorlib" ||
-            name == "netstandard" ||
-            name == "testhost")
-        {
-            return false;
-        }
+        var name = assemblyName.Name;
 
         // Skip TUnit framework assemblies (but not test projects)
         if (name == "TUnit" ||
