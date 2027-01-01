@@ -151,7 +151,8 @@ internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerReso
 /// A test with several keys that waits for one of them claims the others: a test ranked after
 /// it cannot take them meanwhile, or it could be overtaken again and again (#7088 order).
 /// Waiters look again in rank order when the key is given back, and claim again if they park
-/// again.
+/// again. A claim does not hold back a test added by a running test: the claimant may wait for
+/// that running test, which may wait for the test it added.
 /// </remarks>
 internal sealed class KeyResource(string key, ParallelismActivity activity) : SchedulerResource
 {
@@ -161,7 +162,7 @@ internal sealed class KeyResource(string key, ParallelismActivity activity) : Sc
     public override string ReportName => ConstraintReport.KeyName(key);
 
     public override bool IsFreeFor(SchedulerNode node)
-        => _holder is null && (_claimant is null || !_claimant.StartsBefore(node));
+        => _holder is null && (_claimant is null || !_claimant.StartsBefore(node) || node.AddedByRunningTest);
 
     public override bool TryTake(SchedulerNode node)
     {

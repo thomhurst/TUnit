@@ -126,6 +126,26 @@ internal sealed class SchedulerNode
     }
 
     /// <summary>
+    /// Whether a running test added this dynamic test, directly or through tests it added. That
+    /// test may be waiting for it.
+    /// </summary>
+    public bool AddedByRunningTest
+    {
+        get
+        {
+            for (var adder = Adder; adder is not null; adder = adder.Adder)
+            {
+                if (adder.State == NodeState.Running)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Whether this dynamic test may use a mode that <paramref name="holders"/> hold: they all
     /// wait for tests they added, one of them for this one. Holders that wait for each other's
     /// dynamic tests would otherwise block for good.

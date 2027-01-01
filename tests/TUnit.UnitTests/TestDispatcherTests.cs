@@ -247,6 +247,40 @@ public class TestDispatcherTests
         await Assert.That(harness.Coordinator.Overlapped(both, b3)).IsFalse();
     }
 
+    // A test waiting for key A claims its other key B. The test holding A adds a test that needs
+    // B and waits for it: the claim must not hold that test back, or the three wait for each
+    // other for good. Also when the claimant is in a ParallelGroup, whose phase cannot run yet.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ClaimOnAKey_DoesNotHoldBackATestThatTheKeyHolderAwaits(bool grouped)
+    {
+        var harness = new DispatcherHarness();
+        var holdsA = CreateTest("holds-a", constraints: KeyedInOrder(1, "A"));
+        var needsBoth = grouped
+            ? CreateTest("needs-a-and-b", constraints: [Group("G"), KeyedInOrder(2, "A", "B")])
+            : CreateTest("needs-a-and-b", constraints: KeyedInOrder(2, "A", "B"));
+        AbstractExecutableTest? added = null;
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, holdsA))
+            {
+                added = grouped
+                    ? CreateTest("added-needs-b", addedBy: holdsA, constraints: [Group("H"), Keyed("B")])
+                    : CreateTest("added-needs-b", addedBy: holdsA, constraints: Keyed("B"));
+                harness.Queue.Enqueue(added);
+                harness.Coordinator.SetExecutionTask(holdsA, harness.Coordinator.Started(added));
+            }
+        };
+
+        await harness.RunAsync([needsBoth, holdsA]);
+
+        await Assert.That(added!.State).IsEqualTo(TestState.Passed);
+        await Assert.That(needsBoth.State).IsEqualTo(TestState.Passed);
+        await Assert.That(harness.Coordinator.Overlapped(holdsA, needsBoth)).IsFalse();
+        await Assert.That(harness.Coordinator.Overlapped(added, needsBoth)).IsFalse();
+    }
+
     // #7088: tests sharing a key start by [ExecutionPriority], then ascending Order.
     [Test]
     public async Task KeyedTests_StartByPriorityThenOrder()
