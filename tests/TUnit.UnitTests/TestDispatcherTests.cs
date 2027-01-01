@@ -1162,6 +1162,23 @@ public class TestDispatcherTests
         await Assert.That(harness.Budget.AvailableSlots).IsEqualTo(1);
     }
 
+    // The Cancel signal waits in the mailbox behind the first pass: the token itself must stop it.
+    [Test]
+    public async Task RunCancelledBeforeItStarts_StartsNothing()
+    {
+        var harness = new DispatcherHarness();
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        var first = CreateTest("first");
+        var second = CreateTest("second");
+
+        await harness.RunAsync([first, second], cancellation.Token);
+
+        await Assert.That(harness.Coordinator.GetCallCount(first)).IsEqualTo(0);
+        await Assert.That(harness.Coordinator.GetCallCount(second)).IsEqualTo(0);
+        await Assert.That(first.State).IsEqualTo(TestState.NotStarted);
+    }
+
     private sealed class LimitOfOne : IParallelLimit
     {
         public int Limit => 1;

@@ -27,6 +27,23 @@ public class TestRunnerTests
         await Assert.That(test.State).IsEqualTo(TestState.Passed);
     }
 
+    // The dispatcher can start a test just before the run is cancelled: it must not begin, so
+    // the scheduler reports it with the tests the run left unstarted (#7119).
+    [Test]
+    public async Task ExecuteTestAsync_WithCancelledToken_DoesNotStartTheTest()
+    {
+        var runner = CreateRunner(out var coordinator);
+        var test = CreateTest("cancelled-before-start");
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        await runner.ExecuteTestAsync(test, cancellation.Token);
+
+        await Assert.That(coordinator.GetCallCount(test)).IsEqualTo(0);
+        await Assert.That(test.HasStartedExecution).IsFalse();
+        await Assert.That(test.State).IsEqualTo(TestState.NotStarted);
+    }
+
     [Test]
     public async Task DetectCircularDependencies_WithCancelledToken_Throws()
     {

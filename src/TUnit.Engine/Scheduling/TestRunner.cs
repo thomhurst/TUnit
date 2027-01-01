@@ -56,6 +56,8 @@ public sealed class TestRunner
         var limiter = node.HoldsResources && !node.OnlyReportsSkip ? node.Limiter : null;
         try
         {
+            // Cancelled after the dispatcher started it, before it began: it did not start.
+            cancellationToken.ThrowIfCancellationRequested();
             if (!test.TryStartExecution())
             {
                 return;

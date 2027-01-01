@@ -132,7 +132,7 @@ internal sealed class TestDispatcher
                 {
                     if (_cancelled)
                     {
-                        StoppedWithTestsLeft = _ready.Count + _parked + _waiting + _dynamicQueue.PendingCount > 0;
+                        StoppedWithTestsLeft |= _ready.Count + _parked + _waiting + _dynamicQueue.PendingCount > 0;
                         break;
                     }
 
@@ -393,6 +393,9 @@ internal sealed class TestDispatcher
 
     private void StartWhatCanStart()
     {
+        // The token, not only the Cancel signal: that is posted after the token is cancelled and
+        // may still wait in the mailbox, also before the first pass.
+        _cancelled |= _cancellationToken.IsCancellationRequested;
         if (_cancelled)
         {
             return;
@@ -546,6 +549,13 @@ internal sealed class TestDispatcher
     {
         node.State = NodeState.Done;
         _running--;
+
+        // Started, but the run was cancelled before the test began: it is left too.
+        if (!node.Test.HasStartedExecution)
+        {
+            StoppedWithTestsLeft = true;
+        }
+
         ChangePendingAddedTests(node, -1);
         foreach (var resource in node.Resources)
         {
