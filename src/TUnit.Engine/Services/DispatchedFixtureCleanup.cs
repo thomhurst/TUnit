@@ -11,8 +11,6 @@ internal sealed class DispatchedFixtureCleanup
     // its parallel constraints when another request in the same process begins.
     private static readonly Lock DetachedLock = new();
     private static AbstractExecutableTest[] s_detached = [];
-    private static readonly Dictionary<Type, int> LimitedExecutions = new();
-    private static TaskCompletionSource<bool>? s_capacityChanged;
     private readonly Lock _lock = new();
     private readonly Dictionary<AbstractExecutableTest, FixtureOwner> _owners = new();
     private Task? _pending;
@@ -52,8 +50,9 @@ internal sealed class DispatchedFixtureCleanup
             lock (DetachedLock)
             {
                 Volatile.Write(ref s_detached, s_detached.Where(t => !ReferenceEquals(t, test)).ToArray());
-                SignalCapacityChange();
             }
+
+            DetachedChanged?.Invoke();
         }
     }
 
@@ -100,71 +99,27 @@ internal sealed class DispatchedFixtureCleanup
         return false;
     }
 
-    internal enum LimiterAdmission
-    {
-        Entered,
-        Full,
-        Never,
-    }
-
-    // A scheduler releases its local permit when reporting cancellation. Account for the physical
-    // occupants across requests, while allowing healthy tests to use the rest of the limit.
-    // Called by the scheduler after it took a place in the limiter itself; on Full it waits for
-    // capacityChanged (or a resize of the limiter) and tries again. capacityChanged is taken
-    // under the same lock as the decision, so a cleanup ending right after it still wakes the
-    // waiter.
-    internal static LimiterAdmission TryEnterLimiter(ParallelLimitLock limiter) => TryEnterLimiter(limiter, out _);
-
-    internal static LimiterAdmission TryEnterLimiter(ParallelLimitLock limiter, out Task? capacityChanged)
-    {
-        capacityChanged = null;
-        lock (DetachedLock)
-        {
-            var detached = 0;
-            foreach (var owner in s_detached)
-            {
-                if (owner.Context.ParallelLimiter?.GetType() == limiter.LimitType) detached++;
-            }
-            var capacity = limiter.CurrentLimit;
-            if (detached >= capacity) return LimiterAdmission.Never;
-            LimitedExecutions.TryGetValue(limiter.LimitType, out var running);
-            if (detached == 0 || running + detached < capacity)
-            {
-                LimitedExecutions[limiter.LimitType] = running + 1;
-                return LimiterAdmission.Entered;
-            }
-            capacityChanged = (s_capacityChanged ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
-            return LimiterAdmission.Full;
-        }
-    }
+    /// <summary>
+    /// Raised after a cancelled fixture starts or stops occupying its test's parallel constraints.
+    /// </summary>
+    internal static event Action? DetachedChanged;
 
     /// <summary>
-    /// Completes the next time the capacity left by cancelled fixtures changes.
+    /// The places of a [ParallelLimiter] of <paramref name="limitType"/> that cancelled fixtures
+    /// still occupy, in this request or an earlier one.
     /// </summary>
-    internal static Task CapacityChanged
+    internal static int OccupiedPlaces(Type limitType)
     {
-        get
+        var occupied = 0;
+        foreach (var owner in Volatile.Read(ref s_detached))
         {
-            lock (DetachedLock)
+            if (owner.Context.ParallelLimiter?.GetType() == limitType)
             {
-                return (s_capacityChanged ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+                occupied++;
             }
         }
-    }
 
-    internal static void ExitLimiter(ParallelLimitLock limiter)
-    {
-        lock (DetachedLock)
-        {
-            if (--LimitedExecutions[limiter.LimitType] == 0) LimitedExecutions.Remove(limiter.LimitType);
-            SignalCapacityChange();
-        }
-    }
-
-    private static void SignalCapacityChange()
-    {
-        s_capacityChanged?.TrySetResult(true);
-        s_capacityChanged = null;
+        return occupied;
     }
 
     internal bool HasPending => Volatile.Read(ref _pending) is { IsCompleted: false };
@@ -174,8 +129,9 @@ internal sealed class DispatchedFixtureCleanup
         lock (DetachedLock)
         {
             Volatile.Write(ref s_detached, [.. s_detached, test]);
-            SignalCapacityChange();
         }
+
+        DetachedChanged?.Invoke();
         Retain(execution);
     }
 

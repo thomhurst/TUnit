@@ -200,8 +200,6 @@ internal sealed class SchedulerNode
     /// <summary>Dynamic tests this test added that have not completed yet.</summary>
     public int PendingAddedTests { get; set; }
 
-    public bool HoldsDetachedLimiterPlace { get; set; }
-
     // Set by the worker before it posts the completion; read by the dispatcher after.
     public bool LimiterFailed { get; set; }
 

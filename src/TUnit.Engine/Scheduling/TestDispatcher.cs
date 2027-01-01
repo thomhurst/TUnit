@@ -114,7 +114,10 @@ internal sealed class TestDispatcher
         _cancellationToken = cancellationToken;
         AddNodes(nodes);
 
+        // A limit that changes, or a cancelled fixture that stops occupying a limiter's place,
+        // lets the tests waiting for a limiter look again.
         _global.LimitChanged += _kick;
+        DispatchedFixtureCleanup.DetachedChanged += _kick;
         using var pumpCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var pump = PumpDynamicQueueAsync(pumpCancellation.Token);
         var registration = cancellationToken.Register(static state => ((TestDispatcher) state!).Post(new Signal(SignalKind.Cancel)), this);
@@ -185,6 +188,7 @@ internal sealed class TestDispatcher
             registration.Dispose();
 #endif
             _global.LimitChanged -= _kick;
+            DispatchedFixtureCleanup.DetachedChanged -= _kick;
             foreach (var limiter in _limiters.Keys)
             {
                 limiter.LimitChanged -= _kick;
@@ -262,7 +266,6 @@ internal sealed class TestDispatcher
             case SignalKind.Kick:
                 foreach (var limiter in _limiters.Values)
                 {
-                    limiter.CapacityMayHaveChanged();
                     Wake(limiter);
                 }
 
@@ -430,7 +433,7 @@ internal sealed class TestDispatcher
             {
                 if (!_limiters.TryGetValue(limiter, out var resource))
                 {
-                    _limiters.Add(limiter, resource = new LimiterResource(limiter, _kick));
+                    _limiters.Add(limiter, resource = new LimiterResource(limiter));
                     limiter.LimitChanged += _kick;
                 }
 

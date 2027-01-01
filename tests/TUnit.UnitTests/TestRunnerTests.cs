@@ -137,8 +137,7 @@ public class TestRunnerTests
         }
     }
 
-    // Cancelled fixtures are counted per limiter type in static state shared by these tests.
-    [Test, NotInParallel("DispatchedFixtureCleanup limiter capacity")]
+    [Test]
     public async Task RaisingLimiterCapacityAdmitsAWaiterWhileCancelledFixtureIsStillRunning()
     {
         var cleanup = new DispatchedFixtureCleanup();
@@ -152,61 +151,27 @@ public class TestRunnerTests
 
         var limiter = ParallelLimitLock.Create(limit, fixedLimitIsCeiling: true);
         limiter.SetLimit(2);
-        var running = DispatchedFixtureCleanup.TryEnterLimiter(limiter);
-        var waiting = DispatchedFixtureCleanup.TryEnterLimiter(limiter);
-        var retried = DispatchedFixtureCleanup.LimiterAdmission.Full;
+        var resource = new LimiterResource(limiter);
+        var running = new SchedulerNode(CreateTest("running"));
+        var waiting = new SchedulerNode(CreateTest("waiting"));
+        var taken = false;
         try
         {
-            await Assert.That(running).IsEqualTo(DispatchedFixtureCleanup.LimiterAdmission.Entered);
-            await Assert.That(waiting).IsEqualTo(DispatchedFixtureCleanup.LimiterAdmission.Full);
+            await Assert.That(resource.IsFreeFor(running)).IsTrue();
+            taken = resource.TryTake(running);
+            await Assert.That(taken).IsTrue();
+            await Assert.That(resource.IsFreeFor(waiting)).IsFalse();
             limiter.SetLimit(3);
-            retried = DispatchedFixtureCleanup.TryEnterLimiter(limiter);
-            await Assert.That(retried).IsEqualTo(DispatchedFixtureCleanup.LimiterAdmission.Entered);
+            await Assert.That(resource.IsFreeFor(waiting)).IsTrue();
         }
         finally
         {
             cleanup.End(owner);
             release.TrySetResult();
-            if (running == DispatchedFixtureCleanup.LimiterAdmission.Entered) DispatchedFixtureCleanup.ExitLimiter(limiter);
-            if (retried == DispatchedFixtureCleanup.LimiterAdmission.Entered) DispatchedFixtureCleanup.ExitLimiter(limiter);
-        }
-    }
-
-    // The cleanup can finish between "the limiter is full" and subscribing to the change: the
-    // waiter must still hear of it, or it stays parked.
-    // Cancelled fixtures are counted per limiter type in static state shared by these tests.
-    [Test, NotInParallel("DispatchedFixtureCleanup limiter capacity")]
-    public async Task LimiterFullBecauseOfACancelledFixture_HearsOfTheCleanupEndingRightAfter()
-    {
-        var cleanup = new DispatchedFixtureCleanup();
-        var owner = CreateTest("detached-for-wake-up");
-        var limit = new ResizableLimitOfThree();
-        owner.Context.ParallelLimiter = limit;
-        owner.Context.FixtureInitializationCancelled = new();
-        owner.Context.FixtureInitializationCancelled.SetResult(true);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        cleanup.Retain(owner, release.Task);
-
-        var limiter = ParallelLimitLock.Create(limit, fixedLimitIsCeiling: true);
-        limiter.SetLimit(2);
-        var running = DispatchedFixtureCleanup.TryEnterLimiter(limiter);
-        try
-        {
-            var waiting = DispatchedFixtureCleanup.TryEnterLimiter(limiter, out var capacityChanged);
-            await Assert.That(waiting).IsEqualTo(DispatchedFixtureCleanup.LimiterAdmission.Full);
-
-            // The cleanup ends before the waiter subscribes to the change it was handed.
-            cleanup.End(owner);
-            var changed = capacityChanged!;
-
-            var heard = await Task.WhenAny(changed, Task.Delay(TimeSpan.FromSeconds(5))) == changed;
-            await Assert.That(heard).IsTrue();
-        }
-        finally
-        {
-            cleanup.End(owner);
-            release.TrySetResult();
-            if (running == DispatchedFixtureCleanup.LimiterAdmission.Entered) DispatchedFixtureCleanup.ExitLimiter(limiter);
+            if (taken)
+            {
+                resource.Release(running);
+            }
         }
     }
 

@@ -444,6 +444,43 @@ public class TestDispatcherTests
         await Assert.That(harness.Budget.AvailableSlots).IsEqualTo(2);
     }
 
+    // The cleanup of a cancelled fixture can end at any moment: a test waiting for the place it
+    // occupied must hear of it, even while the limiter's other test keeps running.
+    [Test]
+    public async Task TestWaitingForACancelledFixturesPlace_StartsWhenTheCleanupEnds()
+    {
+        var harness = new DispatcherHarness(maxParallelTests: 4);
+        var cleanup = new DispatchedFixtureCleanup();
+        var owner = CreateTest("detached-for-wake-up");
+        owner.Context.ParallelLimiter = new OtherLimitOfTwo();
+        owner.Context.FixtureInitializationCancelled = new();
+        owner.Context.FixtureInitializationCancelled.SetResult(true);
+        var detachedRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cleanup.Retain(owner, detachedRelease.Task);
+
+        var running = CreateTest("running");
+        var waiting = CreateTest("waiting");
+        running.Context.ParallelLimiter = waiting.Context.ParallelLimiter = new OtherLimitOfTwo();
+
+        // The running test ends only once the waiting one has started beside it.
+        harness.Coordinator.SetExecutionTask(running, harness.Coordinator.Started(waiting));
+        var run = harness.RunAsync([running, waiting]);
+        try
+        {
+            await harness.Coordinator.Started(running).WaitAsync(HangTimeout);
+            await Assert.That(harness.Coordinator.GetCallCount(waiting)).IsEqualTo(0);
+            cleanup.End(owner);
+            await run;
+        }
+        finally
+        {
+            cleanup.End(owner);
+            detachedRelease.TrySetResult();
+        }
+
+        await Assert.That(harness.Coordinator.Overlapped(running, waiting)).IsTrue();
+    }
+
     // ---------------------------------------------------------------- dynamic tests
 
     // #8223 / #8095: a running test that waits for a dynamic test it added must not block it,
@@ -1022,6 +1059,11 @@ public class TestDispatcherTests
     }
 
     private sealed class LimitOfTwo : IParallelLimit
+    {
+        public int Limit => 2;
+    }
+
+    private sealed class OtherLimitOfTwo : IParallelLimit
     {
         public int Limit => 2;
     }

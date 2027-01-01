@@ -98,17 +98,25 @@ internal sealed class SessionSlots(MaxParallelismLimiter global) : SchedulerReso
 
 /// <summary>
 /// A [ParallelLimiter]: its places, less those that cancelled fixtures still occupy (see
-/// <see cref="DispatchedFixtureCleanup"/>).
+/// <see cref="DispatchedFixtureCleanup"/>). When they occupy every place, a test runs only to
+/// report a skip, rather than wait for a fixture that may never finish.
 /// </summary>
-internal sealed class LimiterResource(ParallelLimitLock limiter, Action kick) : SchedulerResource
+internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerResource
 {
-    private bool _awaitingCapacityChange;
-
     public ParallelLimitLock Limiter => limiter;
 
     public override string ReportName => ConstraintReport.LimiterName(limiter);
 
-    public override bool IsFreeFor(SchedulerNode node) => !limiter.IsFull;
+    public override bool IsFreeFor(SchedulerNode node)
+    {
+        if (limiter.IsFull)
+        {
+            return false;
+        }
+
+        var occupied = DispatchedFixtureCleanup.OccupiedPlaces(limiter.LimitType);
+        return occupied == 0 || occupied >= limiter.CurrentLimit || limiter.HeldPlaces + occupied < limiter.CurrentLimit;
+    }
 
     public override bool TryTake(SchedulerNode node)
     {
@@ -117,69 +125,29 @@ internal sealed class LimiterResource(ParallelLimitLock limiter, Action kick) : 
             return false;
         }
 
-        switch (DispatchedFixtureCleanup.TryEnterLimiter(limiter, out var capacityChanged))
+        if (DispatchedFixtureCleanup.OccupiedPlaces(limiter.LimitType) >= limiter.CurrentLimit)
         {
-            case DispatchedFixtureCleanup.LimiterAdmission.Entered:
-                node.HoldsDetachedLimiterPlace = true;
-                return true;
-            case DispatchedFixtureCleanup.LimiterAdmission.Never:
-                node.Test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
-                return true;
-            default:
-                limiter.ReleaseUnused();
-                if (!_awaitingCapacityChange)
-                {
-                    _awaitingCapacityChange = true;
-                    _ = capacityChanged!.ContinueWith(
-                        static (_, state) => ((Action) state!)(),
-                        kick,
-                        CancellationToken.None,
-                        TaskContinuationOptions.ExecuteSynchronously,
-                        TaskScheduler.Default);
-                }
-
-                return false;
-        }
-    }
-
-    public override void Untake(SchedulerNode node)
-    {
-        ExitDetachedPlace(node);
-        limiter.ReleaseUnused();
-    }
-
-    public override bool Release(SchedulerNode node)
-    {
-        try
-        {
-            ExitDetachedPlace(node);
-        }
-        finally
-        {
-            // An adaptive limiter counts failures: a raise of its limit that is followed by
-            // failing tests is put back.
-            limiter.Exit(testFailed: node.LimiterFailed, isContentionFailure: node.LimiterContention);
+            node.Test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
         }
 
         return true;
     }
 
-    public void CapacityMayHaveChanged() => _awaitingCapacityChange = false;
+    public override void Untake(SchedulerNode node) => limiter.ReleaseUnused();
+
+    // An adaptive limiter counts failures: a raise of its limit that is followed by failing
+    // tests is put back.
+    public override bool Release(SchedulerNode node)
+    {
+        limiter.Exit(testFailed: node.LimiterFailed, isContentionFailure: node.LimiterContention);
+        return true;
+    }
 
     // Counted as held back by the limiter, which is how adaptive parallelism knows that this
     // limit holds tests back.
     protected override void OnParked(SchedulerNode node) => limiter.AddBacklog(1);
 
     protected override void OnWaking(List<SchedulerNode> waiters) => limiter.AddBacklog(-waiters.Count);
-
-    private void ExitDetachedPlace(SchedulerNode node)
-    {
-        if (node.HoldsDetachedLimiterPlace)
-        {
-            node.HoldsDetachedLimiterPlace = false;
-            DispatchedFixtureCleanup.ExitLimiter(limiter);
-        }
-    }
 }
 
 /// <summary>A [NotInParallel] key: one test at a time.</summary>
