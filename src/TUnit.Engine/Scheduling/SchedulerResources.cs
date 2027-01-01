@@ -29,7 +29,8 @@ internal abstract class SchedulerResource
 
     /// <summary>
     /// Takes the resource for <paramref name="node"/>, after <see cref="IsFreeFor"/> said it
-    /// may. Only a limit lowered meanwhile can still make it fail.
+    /// may. Only a limit lowered meanwhile, or places that cancelled fixtures or other requests
+    /// took meanwhile, can still make it fail.
     /// </summary>
     public virtual bool TryTake(SchedulerNode node) => true;
 
@@ -95,9 +96,10 @@ internal sealed class SessionSlots(MaxParallelismLimiter global) : SchedulerReso
 }
 
 /// <summary>
-/// A [ParallelLimiter]: its places, less those that cancelled fixtures still occupy (see
-/// <see cref="DispatchedFixtureCleanup"/>). When they occupy every place, a test runs only to
-/// report a skip, rather than wait for a fixture that may never finish.
+/// A [ParallelLimiter]: its places, less those that cancelled fixtures still occupy and, while
+/// they occupy some, those that tests of other requests in the process hold (see
+/// <see cref="DispatchedFixtureCleanup"/>). When the fixtures occupy every place, a test runs
+/// only to report a skip, rather than wait for a fixture that may never finish.
 /// </summary>
 internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerResource
 {
@@ -106,16 +108,9 @@ internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerReso
     public override string ReportName => ConstraintReport.LimiterName(limiter);
 
     public override bool IsFreeFor(SchedulerNode node)
-    {
-        if (limiter.IsFull)
-        {
-            return false;
-        }
+        => !limiter.IsFull && DispatchedFixtureCleanup.TryEnterLimiter(limiter, enter: false, out _);
 
-        var occupied = DispatchedFixtureCleanup.OccupiedPlaces(limiter.LimitType);
-        return occupied == 0 || occupied >= limiter.CurrentLimit || limiter.HeldPlaces + occupied < limiter.CurrentLimit;
-    }
-
+    // Decides again, at once: the limit or the fixtures may have changed since IsFreeFor.
     public override bool TryTake(SchedulerNode node)
     {
         if (!limiter.TryEnter())
@@ -123,8 +118,13 @@ internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerReso
             return false;
         }
 
-        if (DispatchedFixtureCleanup.OccupiedPlaces(limiter.LimitType) >= limiter.CurrentLimit
-            && string.IsNullOrEmpty(node.Test.Context.SkipReason))
+        if (!DispatchedFixtureCleanup.TryEnterLimiter(limiter, enter: true, out var onlySkip))
+        {
+            limiter.ReleaseUnused();
+            return false;
+        }
+
+        if (onlySkip && string.IsNullOrEmpty(node.Test.Context.SkipReason))
         {
             node.Test.Context.SkipReason = OccupiedSkipReason;
         }
@@ -140,6 +140,7 @@ internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerReso
             node.Test.Context.SkipReason = null;
         }
 
+        DispatchedFixtureCleanup.ExitLimiter(limiter);
         limiter.ReleaseUnused();
     }
 
@@ -147,6 +148,7 @@ internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerReso
     // tests is put back.
     public override bool Release(SchedulerNode node)
     {
+        DispatchedFixtureCleanup.ExitLimiter(limiter);
         limiter.Exit(testFailed: node.LimiterFailed, isContentionFailure: node.LimiterContention);
         return true;
     }

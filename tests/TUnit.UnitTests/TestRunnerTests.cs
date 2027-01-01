@@ -192,6 +192,63 @@ public class TestRunnerTests
         }
     }
 
+    // Each request in a process has its own limiter, but a cancelled fixture occupies a place of
+    // every request's: together they stay within the limit. And the decision is made again when
+    // the place is taken, so a limit lowered after the check is kept too.
+    [Test]
+    public async Task LimiterPlacesBesideACancelledFixture_AreCountedAcrossRequests_WhenTaken()
+    {
+        var cleanup = new DispatchedFixtureCleanup();
+        var limit = new SharedLimitOfThree();
+        var owner = CreateTest("detached-shared");
+        owner.Context.ParallelLimiter = limit;
+        owner.Context.FixtureInitializationCancelled = new();
+        owner.Context.FixtureInitializationCancelled.SetResult(true);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cleanup.Retain(owner, release.Task);
+
+        var first = new LimiterResource(ParallelLimitLock.Create(limit, fixedLimitIsCeiling: true));
+        var secondLimiter = ParallelLimitLock.Create(limit, fixedLimitIsCeiling: true);
+        var second = new LimiterResource(secondLimiter);
+        var held = new List<(LimiterResource Resource, SchedulerNode Node)>();
+        try
+        {
+            var a = new SchedulerNode(CreateTest("first-request-a"));
+            await Assert.That(first.TryTake(a)).IsTrue();
+            held.Add((first, a));
+
+            // One place held, one occupied, one free: the other request may take it, but not
+            // once its limit has come down after it looked.
+            var b = new SchedulerNode(CreateTest("second-request-b"));
+            await Assert.That(second.IsFreeFor(b)).IsTrue();
+            secondLimiter.SetLimit(2);
+            await Assert.That(second.TryTake(b)).IsFalse();
+            secondLimiter.SetLimit(3);
+            await Assert.That(second.TryTake(b)).IsTrue();
+            held.Add((second, b));
+
+            // Every place is held or occupied now, although neither request's limiter is full.
+            var c = new SchedulerNode(CreateTest("first-request-c"));
+            await Assert.That(first.IsFreeFor(c)).IsFalse();
+            await Assert.That(first.TryTake(c)).IsFalse();
+
+            second.Release(b);
+            held.Remove((second, b));
+            await Assert.That(first.TryTake(c)).IsTrue();
+            held.Add((first, c));
+        }
+        finally
+        {
+            foreach (var (resource, node) in held)
+            {
+                resource.Release(node);
+            }
+
+            cleanup.End(owner);
+            release.TrySetResult();
+        }
+    }
+
     // A place taken while cancelled fixtures occupy every other one only lets the test report a
     // skip. Given back because the test did not start after all (its session slot was refused),
     // it takes that skip reason back, and only that one.
@@ -284,6 +341,11 @@ public class TestRunnerTests
     }
 
     private sealed class ResizableLimitOfThree : TUnit.Core.Interfaces.IParallelLimit
+    {
+        public int Limit => 3;
+    }
+
+    private sealed class SharedLimitOfThree : TUnit.Core.Interfaces.IParallelLimit
     {
         public int Limit => 3;
     }

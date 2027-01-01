@@ -11,6 +11,11 @@ internal sealed class DispatchedFixtureCleanup
     // its parallel constraints when another request in the same process begins.
     private static readonly Lock DetachedLock = new();
     private static AbstractExecutableTest[] s_detached = [];
+
+    // The tests of each [ParallelLimiter] type that hold one of its places, in any request of
+    // the process: each request has its own limiter, but a cancelled fixture occupies a place
+    // of every request's.
+    private static readonly Dictionary<Type, int> LimitedExecutions = new();
     private readonly Lock _lock = new();
     private readonly Dictionary<AbstractExecutableTest, FixtureOwner> _owners = new();
     private Task? _pending;
@@ -100,26 +105,67 @@ internal sealed class DispatchedFixtureCleanup
     }
 
     /// <summary>
-    /// Raised after a cancelled fixture starts or stops occupying its test's parallel constraints.
+    /// Raised after a cancelled fixture starts or stops occupying its test's parallel constraints,
+    /// and after a test leaves a [ParallelLimiter] while cancelled fixtures occupy places.
     /// </summary>
     internal static event Action? DetachedChanged;
 
     /// <summary>
-    /// The places of a [ParallelLimiter] of <paramref name="limitType"/> that cancelled fixtures
-    /// still occupy, in this request or an earlier one.
+    /// Whether a test may hold a place of <paramref name="limiter"/> beside the cancelled fixtures
+    /// that occupy some, in this request or an earlier one, and the tests of every request that
+    /// hold the others. Takes the place when <paramref name="enter"/> (leave it with
+    /// <see cref="ExitLimiter"/>). When the fixtures occupy every place the test is let in only
+    /// to report a skip (<paramref name="onlySkip"/>), rather than wait for a fixture that may
+    /// never finish.
     /// </summary>
-    internal static int OccupiedPlaces(Type limitType)
+    internal static bool TryEnterLimiter(ParallelLimitLock limiter, bool enter, out bool onlySkip)
     {
-        var occupied = 0;
-        foreach (var owner in Volatile.Read(ref s_detached))
+        lock (DetachedLock)
         {
-            if (owner.Context.ParallelLimiter?.GetType() == limitType)
+            var occupied = 0;
+            foreach (var owner in s_detached)
             {
-                occupied++;
+                if (owner.Context.ParallelLimiter?.GetType() == limiter.LimitType)
+                {
+                    occupied++;
+                }
             }
+
+            var limit = limiter.CurrentLimit;
+            LimitedExecutions.TryGetValue(limiter.LimitType, out var held);
+            onlySkip = occupied >= limit;
+            if (!onlySkip && occupied > 0 && held + occupied >= limit)
+            {
+                return false;
+            }
+
+            if (enter)
+            {
+                LimitedExecutions[limiter.LimitType] = held + 1;
+            }
+
+            return true;
+        }
+    }
+
+    internal static void ExitLimiter(ParallelLimitLock limiter)
+    {
+        bool occupied;
+        lock (DetachedLock)
+        {
+            if (--LimitedExecutions[limiter.LimitType] == 0)
+            {
+                LimitedExecutions.Remove(limiter.LimitType);
+            }
+
+            occupied = s_detached.Length > 0;
         }
 
-        return occupied;
+        // A test of another request may be waiting for this place beside the fixtures.
+        if (occupied)
+        {
+            DetachedChanged?.Invoke();
+        }
     }
 
     internal bool HasPending => Volatile.Read(ref _pending) is { IsCompleted: false };

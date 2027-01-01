@@ -468,7 +468,7 @@ internal sealed class TestDispatcher
         }
 
         // Taken last to first: only the limiter place and the session slot, which come last, can
-        // still be refused (a limit lowered meanwhile), and nothing else is taken by then.
+        // still be refused (see SchedulerResource.TryTake), and nothing else is taken by then.
         for (var i = resources.Count - 1; i >= 0; i--)
         {
             if (!resources[i].TryTake(node))
