@@ -17,12 +17,12 @@ public class BeforeHookTaskCacheTests
         var cache = new BeforeHookTaskCache();
         var hooks = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        await Assert.That(cache.Opening(SomeAssembly)).IsNull();
+        await Assert.That(cache.Opening(SomeAssembly) is null).IsTrue();
         var ended = cache.WhenOpeningEnds(SomeAssembly);
 
         var run = cache.GetOrCreateBeforeAssemblyTask(SomeAssembly, (_, _) => new ValueTask(hooks.Task), CancellationToken.None);
 
-        await Assert.That(cache.Opening(SomeAssembly)).IsNotNull();
+        await Assert.That(cache.Opening(SomeAssembly) is not null).IsTrue();
         await Assert.That(ended.IsCompleted).IsFalse();
 
         hooks.SetResult();

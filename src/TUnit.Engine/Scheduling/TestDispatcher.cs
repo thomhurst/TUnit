@@ -60,14 +60,9 @@ internal sealed class TestDispatcher
     // --- Owned by the dispatcher loop ---
     private readonly Dictionary<AbstractExecutableTest, SchedulerNode> _nodes = new(TUnit.Core.Helpers.ReferenceEqualityComparer<AbstractExecutableTest>.Instance);
     private readonly SortedSet<SchedulerNode> _ready = new(SchedulerNode.ReadyOrder);
-    private readonly IScopeOpenings _scopes;
-    private readonly SessionSlots _slots;
-    private readonly ModeResource _mode;
-    private readonly Dictionary<string, KeyResource> _keys = new(StringComparer.Ordinal);
-    private readonly Dictionary<ParallelLimitLock, LimiterResource> _limiters = [];
-    private readonly Dictionary<object, ScopeResource> _scopeResources = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
-    private readonly Action<ScopeResource> _scopeOpeningEnded;
     private readonly CancellationTokenSource _runEnded = new();
+    private readonly RunResources _resources;
+    private readonly ModeResource _mode;
     private readonly List<SchedulerNode> _scratch = [];
     private readonly List<SchedulerNode> _starting = [];
 
@@ -87,7 +82,6 @@ internal sealed class TestDispatcher
         TUnitFrameworkLogger logger,
         IScopeOpenings? scopes = null)
     {
-        _scopes = scopes ?? FixtureOpenings.Instance;
         _runner = runner;
         _global = global;
         _dynamicQueue = dynamicQueue;
@@ -95,9 +89,13 @@ internal sealed class TestDispatcher
         _reportUnschedulable = reportUnschedulable;
         _logger = logger;
         _kick = () => Post(new Signal(SignalKind.Kick));
-        _scopeOpeningEnded = scope => Post(new Signal(SignalKind.ScopeOpened, Scope: scope));
-        _slots = new SessionSlots(global);
-        _mode = new ModeResource(global.Activity);
+        _resources = new RunResources(
+            global,
+            scopes ?? FixtureOpenings.Instance,
+            _kick,
+            scope => Post(new Signal(SignalKind.ScopeOpened, Scope: scope)),
+            _runEnded.Token);
+        _mode = _resources.Mode;
     }
 
     /// <summary>
@@ -190,10 +188,7 @@ internal sealed class TestDispatcher
 #endif
             _global.LimitChanged -= _kick;
             DispatchedFixtureCleanup.DetachedChanged -= _kick;
-            foreach (var limiter in _limiters.Keys)
-            {
-                limiter.LimitChanged -= _kick;
-            }
+            _resources.StopListening();
 
             pumpCancellation.Cancel();
             await pump.ConfigureAwait(false);
@@ -266,7 +261,7 @@ internal sealed class TestDispatcher
 
                 break;
             case SignalKind.Kick:
-                foreach (var limiter in _limiters.Values)
+                foreach (var limiter in _resources.Limiters)
                 {
                     Wake(limiter);
                 }
@@ -390,60 +385,10 @@ internal sealed class TestDispatcher
             }
         }
 
-        node.Resources = ResourcesOf(node);
+        node.Resources = _resources.For(node);
         node.State = NodeState.Ready;
         _mode.Readied(node);
         _ready.Add(node);
-    }
-
-    /// <summary>
-    /// What the node takes, in the order it asks for them. A test that only reports a skip takes
-    /// its keys and mode, because its teardown can run After(Class/Assembly) hooks and dispose
-    /// fixtures, but no slot, limiter place or scope.
-    /// </summary>
-    private List<SchedulerResource> ResourcesOf(SchedulerNode node)
-    {
-        var resources = new List<SchedulerResource>(node.Scopes.Count + node.Keys.Count + 3);
-        if (!node.OnlyReportsSkip)
-        {
-            foreach (var scope in node.Scopes)
-            {
-                if (!_scopeResources.TryGetValue(scope, out var resource))
-                {
-                    _scopeResources.Add(scope, resource = new ScopeResource(scope, _scopes, _scopeOpeningEnded, _runEnded.Token));
-                }
-
-                resources.Add(resource);
-            }
-        }
-
-        foreach (var key in node.Keys)
-        {
-            if (!_keys.TryGetValue(key, out var resource))
-            {
-                _keys.Add(key, resource = new KeyResource(key, _global.Activity));
-            }
-
-            resources.Add(resource);
-        }
-
-        resources.Add(_mode);
-        if (!node.OnlyReportsSkip)
-        {
-            resources.Add(_slots);
-            if (node.Limiter is { } limiter)
-            {
-                if (!_limiters.TryGetValue(limiter, out var resource))
-                {
-                    _limiters.Add(limiter, resource = new LimiterResource(limiter));
-                    limiter.LimitChanged += _kick;
-                }
-
-                resources.Add(resource);
-            }
-        }
-
-        return resources;
     }
 
     private void StartWhatCanStart()
@@ -553,20 +498,9 @@ internal sealed class TestDispatcher
     // another request still occupy can hold a test back. Every parked test looks once more.
     private void WakeAll()
     {
-        foreach (var limiter in _limiters.Values)
+        foreach (var resource in _resources.All())
         {
-            Wake(limiter);
-        }
-
-        foreach (var key in _keys.Values)
-        {
-            Wake(key);
-        }
-
-        Wake(_mode);
-        foreach (var scope in _scopeResources.Values)
-        {
-            Wake(scope);
+            Wake(resource);
         }
     }
 

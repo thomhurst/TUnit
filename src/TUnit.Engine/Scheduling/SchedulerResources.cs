@@ -15,8 +15,6 @@ internal abstract class SchedulerResource
 {
     private readonly List<SchedulerNode> _waiters = [];
 
-    public IReadOnlyList<SchedulerNode> Waiters => _waiters;
-
     /// <summary>
     /// Whether a test that cannot take the resource waits on it. A test that gets no session
     /// slot stays ready instead: every test needs one, so no later test can start either.
@@ -103,8 +101,6 @@ internal sealed class SessionSlots(MaxParallelismLimiter global) : SchedulerReso
 /// </summary>
 internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerResource
 {
-    public ParallelLimitLock Limiter => limiter;
-
     public override string ReportName => ConstraintReport.LimiterName(limiter);
 
     public override bool IsFreeFor(SchedulerNode node)
@@ -408,5 +404,103 @@ internal sealed class ModeResource(ParallelismActivity activity) : SchedulerReso
         }
 
         return false;
+    }
+}
+
+/// <summary>
+/// The resources of one run, made as its tests first ask for them. Only the dispatcher loop
+/// uses them.
+/// </summary>
+internal sealed class RunResources(
+    MaxParallelismLimiter global,
+    IScopeOpenings openings,
+    Action limitChanged,
+    Action<ScopeResource> openingEnded,
+    CancellationToken runEnded)
+{
+    private readonly SessionSlots _slots = new(global);
+    private readonly Dictionary<string, KeyResource> _keys = new(StringComparer.Ordinal);
+    private readonly Dictionary<ParallelLimitLock, LimiterResource> _limiters = [];
+    private readonly Dictionary<object, ScopeResource> _scopes = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
+
+    public ModeResource Mode { get; } = new(global.Activity);
+
+    public IEnumerable<LimiterResource> Limiters => _limiters.Values;
+
+    public IEnumerable<SchedulerResource> All()
+    {
+        foreach (var limiter in _limiters.Values)
+        {
+            yield return limiter;
+        }
+
+        foreach (var key in _keys.Values)
+        {
+            yield return key;
+        }
+
+        yield return Mode;
+        foreach (var scope in _scopes.Values)
+        {
+            yield return scope;
+        }
+    }
+
+    /// <summary>
+    /// What the node takes, in the order it asks for them. A test that only reports a skip takes
+    /// its keys and mode, because its teardown can run After(Class/Assembly) hooks and dispose
+    /// fixtures, but no slot, limiter place or scope.
+    /// </summary>
+    public List<SchedulerResource> For(SchedulerNode node)
+    {
+        var resources = new List<SchedulerResource>(node.Scopes.Count + node.Keys.Count + 3);
+        if (!node.OnlyReportsSkip)
+        {
+            foreach (var scope in node.Scopes)
+            {
+                if (!_scopes.TryGetValue(scope, out var resource))
+                {
+                    _scopes.Add(scope, resource = new ScopeResource(scope, openings, openingEnded, runEnded));
+                }
+
+                resources.Add(resource);
+            }
+        }
+
+        foreach (var key in node.Keys)
+        {
+            if (!_keys.TryGetValue(key, out var resource))
+            {
+                _keys.Add(key, resource = new KeyResource(key, global.Activity));
+            }
+
+            resources.Add(resource);
+        }
+
+        resources.Add(Mode);
+        if (!node.OnlyReportsSkip)
+        {
+            resources.Add(_slots);
+            if (node.Limiter is { } limiter)
+            {
+                if (!_limiters.TryGetValue(limiter, out var resource))
+                {
+                    _limiters.Add(limiter, resource = new LimiterResource(limiter));
+                    limiter.LimitChanged += limitChanged;
+                }
+
+                resources.Add(resource);
+            }
+        }
+
+        return resources;
+    }
+
+    public void StopListening()
+    {
+        foreach (var limiter in _limiters.Keys)
+        {
+            limiter.LimitChanged -= limitChanged;
+        }
     }
 }
