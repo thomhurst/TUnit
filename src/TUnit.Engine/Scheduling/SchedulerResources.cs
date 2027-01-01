@@ -24,6 +24,13 @@ internal abstract class SchedulerResource
     /// </summary>
     public virtual bool ParksWaiters => true;
 
+    /// <summary>
+    /// Whether no test at all can take the resource now, asked when a test parks on it. A test
+    /// woken ahead of the other waiters that parks on it again then leaves them parked: the
+    /// test that took it wakes the next when it gives it back.
+    /// </summary>
+    public virtual bool IsTakenForAll => false;
+
     /// <summary>The name of the wait in the --parallel-constraint-report, if it is reported.</summary>
     public virtual string? ReportName => null;
 
@@ -164,6 +171,10 @@ internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerReso
 
     public override string ReportName => ConstraintReport.LimiterName(limiter);
 
+    // Whether a place is free does not depend on the test that asks. Places that free other
+    // than by a test leaving come with the dispatcher's Kick signal.
+    public override bool IsTakenForAll => true;
+
     public override bool IsFreeFor(SchedulerNode node)
         => !limiter.IsFull && DispatchedFixtureCleanup.TryEnterLimiter(limiter, enter: false, out _);
 
@@ -236,6 +247,9 @@ internal sealed class KeyResource(string key, ParallelismActivity activity) : Sc
     private SchedulerNode? _claimant;
 
     public override string ReportName => ConstraintReport.KeyName(key);
+
+    // A claim holds back only some tests.
+    public override bool IsTakenForAll => _holder is not null;
 
     public override bool IsFreeFor(SchedulerNode node)
         => _holder is null && (_claimant is null || !_claimant.StartsBefore(node) || node.AddedByRunningTest);

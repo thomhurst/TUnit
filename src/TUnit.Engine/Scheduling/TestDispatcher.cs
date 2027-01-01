@@ -529,7 +529,13 @@ internal sealed class TestDispatcher
         if (node.WokenAhead is { } wokenFrom)
         {
             node.WokenAhead = null;
-            _wakeRest.Add(wokenFrom);
+
+            // Not when a test ranked before it took that resource meanwhile (a test that has just
+            // become ready, say): the others could not take it either.
+            if (!ReferenceEquals(wokenFrom, resource) || !resource.IsTakenForAll)
+            {
+                _wakeRest.Add(wokenFrom);
+            }
         }
 
         if (node.ParkedOn is null)
