@@ -103,7 +103,7 @@ public class MergedParallelConstraintsTests
 
         var planned = await Plan(test);
 
-        var keys = planned.Grouped.Single(n => n.Group == "G").Keys;
+        var keys = planned.Grouped.Single(n => n.Group == ConstrainedLaneOf("G")).Keys;
         await Assert.That(keys.Count).IsEqualTo(2);
         await Assert.That(keys).IsEquivalentTo([ConstraintReport.ParallelGroupKey("G"), "A"]);
     }
@@ -115,7 +115,7 @@ public class MergedParallelConstraintsTests
 
         var planned = await Plan(test);
 
-        var keys = planned.Grouped.Single(n => n.Group == "G").Keys;
+        var keys = planned.Grouped.Single(n => n.Group == ConstrainedLaneOf("G")).Keys;
         await Assert.That(keys.Count).IsEqualTo(2);
         await Assert.That(keys).IsEquivalentTo(["A", "B"]);
     }
@@ -182,7 +182,7 @@ public class MergedParallelConstraintsTests
         var planned = await Plan(test);
 
         await Assert.That(planned.Grouped.Count).IsEqualTo(1);
-        var keys = planned.Grouped.Single(n => n.Group == "G").Keys;
+        var keys = planned.Grouped.Single(n => n.Group == ConstrainedLaneOf("G")).Keys;
         await Assert.That(keys).Contains("A");
         await Assert.That(keys).Contains(ConstraintReport.ParallelGroupKey("G"));
     }
@@ -194,7 +194,7 @@ public class MergedParallelConstraintsTests
 
         var planned = await Plan(test);
 
-        var keys = planned.Grouped.Single(n => n.Group == "G").Keys;
+        var keys = planned.Grouped.Single(n => n.Group == ConstrainedLaneOf("G")).Keys;
         await Assert.That(keys).IsEquivalentTo(["A", "B"]);
     }
 
@@ -230,6 +230,9 @@ public class MergedParallelConstraintsTests
         await Assert.That(filtered.Length).IsEqualTo(1);
         await Assert.That(((NotInParallelAttribute)filtered[0]).ConstraintKeys).IsEquivalentTo(["Method"]);
     }
+
+    // A group's [NotInParallel] tests run in a group of their own, apart from its other tests.
+    private static string ConstrainedLaneOf(string group) => ConstraintReport.ParallelGroupKey(group);
 
     private static NotInParallelConstraint NotInParallel(params string[] keys)
         => new(keys);
