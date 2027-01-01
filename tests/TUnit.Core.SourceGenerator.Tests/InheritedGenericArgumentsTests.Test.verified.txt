@@ -36,7 +36,7 @@ internal static class TUnit_TestProject_Bugs__7490_InheritedArguments_T_Test_Tes
         try
         {
             instance.Test();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -85,7 +85,7 @@ internal static class TUnit_TestProject_Bugs__7490_InheritedArguments_T_Test_Tes
         try
         {
             instance.Test();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -134,7 +134,7 @@ internal static class TUnit_TestProject_Bugs__7490_InheritedArguments_T_Test_Tes
         try
         {
             instance.Test();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -232,7 +232,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
                 try
                 {
                     instance.GenericMethod<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {
@@ -244,7 +244,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
                 try
                 {
                     instance.GenericMethod<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {
@@ -345,7 +345,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
                 try
                 {
                     instance.GenericMethod<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {
@@ -357,7 +357,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
                 try
                 {
                     instance.GenericMethod<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {
@@ -458,7 +458,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
                 try
                 {
                     instance.GenericMethod<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {
@@ -470,7 +470,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
                 try
                 {
                     instance.GenericMethod<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {
@@ -609,7 +609,7 @@ internal static class TUnit_TestProject_Bugs__7490_InheritedOnlyArguments_T_Test
         try
         {
             instance.Test();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -657,7 +657,7 @@ internal static class TUnit_TestProject_Bugs__7490_InheritedOnlyArguments_T_Test
         try
         {
             instance.Test();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -746,7 +746,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
         try
         {
             instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -827,7 +827,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         try
         {
             instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {

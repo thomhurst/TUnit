@@ -21,22 +21,8 @@ internal static class TUnit_TestProject_Bugs__1821_Tests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.MethodDataSource(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0])));
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.MatrixDataSource(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.MethodDataSource(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0])));
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.MatrixDataSource(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -93,33 +79,16 @@ internal static class TUnit_TestProject_Bugs__1821_Tests__TestSource
                 new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._1821.MyData>(),
             },
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._1821.Tests>[]
         {
-            __builder.Create(
-                methodName: "MethodDataSource",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._1821.Tests.MethodDataSource",
-                lineNumber: 9,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.InstanceMethodDataSourceAttribute("DataSource")
+            __builder.CreateData("MethodDataSource", "TUnit.TestProject.Bugs._1821.Tests.MethodDataSource", 9, 0, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.InstanceMethodDataSourceAttribute("DataSource")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._1821.Tests)instance).DataSource() ?? global::System.Array.Empty<object>()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1821.Tests), "MethodDataSource", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "MatrixDataSource",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._1821.Tests.MatrixDataSource",
-                lineNumber: 16,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1821.Tests), "MatrixDataSource", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+    }),
+            __builder.CreateData("MatrixDataSource", "TUnit.TestProject.Bugs._1821.Tests.MatrixDataSource", 16, 1, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.MatrixDataSourceAttribute()),
         };
     }
 }

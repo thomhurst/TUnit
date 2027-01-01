@@ -17,14 +17,8 @@ internal static class TUnit_TestProject_AfterTests_CleanupTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Test1());
-                }
-                case 1:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Test2());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Test1());
+                case 1: return new global::System.Threading.Tasks.ValueTask(instance.Test2());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

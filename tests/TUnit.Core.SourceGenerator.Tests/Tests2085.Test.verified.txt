@@ -17,22 +17,8 @@ internal static class TUnit_TestProject_Bugs__2085_Tests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Double_SpecialConsts(global::TUnit.Core.Helpers.CastHelper.Cast<double>(args[0])));
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Float_SpecialConsts(global::TUnit.Core.Helpers.CastHelper.Cast<float>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Double_SpecialConsts(global::TUnit.Core.Helpers.CastHelper.Cast<double>(args[0])));
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Float_SpecialConsts(global::TUnit.Core.Helpers.CastHelper.Cast<float>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -77,36 +63,19 @@ internal static class TUnit_TestProject_Bugs__2085_Tests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._2085.Tests>[]
         {
-            __builder.Create(
-                methodName: "Double_SpecialConsts",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._2085.Tests.Double_SpecialConsts",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._2085.Tests), "Double_SpecialConsts", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(double), "d", new global::TUnit.Core.ConcreteType(typeof(double)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Float_SpecialConsts",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._2085.Tests.Float_SpecialConsts",
-                lineNumber: 15,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MatrixDataSourceAttribute(),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._2085.Tests), "Float_SpecialConsts", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(float), "d", new global::TUnit.Core.ConcreteType(typeof(float)), false)
-                }),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Double_SpecialConsts", "TUnit.TestProject.Bugs._2085.Tests.Double_SpecialConsts", 8, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(double), "d", new global::TUnit.Core.ConcreteType(typeof(double)), false)
+            },
+                new global::TUnit.Core.MatrixDataSourceAttribute()),
+            __builder.CreateData("Float_SpecialConsts", "TUnit.TestProject.Bugs._2085.Tests.Float_SpecialConsts", 15, 1, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(float), "d", new global::TUnit.Core.ConcreteType(typeof(float)), false)
+            },
+                new global::TUnit.Core.MatrixDataSourceAttribute()),
         };
     }
 }

@@ -132,4 +132,33 @@ public readonly struct TestEntryBuilder<
             repeatCount: repeatCount, categories: categories, properties: properties, dependsOn: dependsOn,
             dependencies: dependencies, testDataSources: testDataSources, classDataSources: classDataSources);
     }
+
+    /// <summary>
+    /// Creates an entry whose only additions to a plain one are method data sources, parameters or a
+    /// return type. Generated code calls this with positional arguments.
+    /// </summary>
+    /// <param name="returnType">The method's return type, or <c>null</c> for <see cref="Task"/>, as in <see cref="Create"/>.</param>
+    /// <param name="parameterSignature">
+    /// The parameters of the public instance method <paramref name="methodName"/>, declared on
+    /// <typeparamref name="T"/>, or <c>null</c> when it has none. This method attaches the reflection lookup
+    /// to the elements, so the array and its elements must be new for every entry.
+    /// </param>
+    public TestEntry<T> CreateData(
+        string methodName,
+        string fullyQualifiedName,
+        int lineNumber,
+        int methodIndex,
+        int attributeGroupIndex,
+        int startColumnNumber,
+        int endLineNumber,
+        int endColumnNumber,
+        Type? returnType,
+        ParameterMetadata[]? parameterSignature,
+        params IDataSourceAttribute[] testDataSources) =>
+        Create(methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex,
+            startColumnNumber, endLineNumber, endColumnNumber, returnType,
+            parameterSignature is null
+                ? null
+                : ParameterMetadataFactory.ForMethod(typeof(T), methodName, isStatic: false, parameterSignature),
+            testDataSources: testDataSources);
 }

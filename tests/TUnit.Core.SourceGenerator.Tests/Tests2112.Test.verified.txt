@@ -24,37 +24,37 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
                         case 1:
                             {
                                 instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::System.Array.Empty<long>());
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 2:
                             {
                                 instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args[1] is null ? null : args[1] is long[] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<long>(args[1])));
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 3:
                             {
                                 instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), new long[] { global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[2]) });
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 4:
                             {
                                 instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), new long[] { global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[3]) });
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 5:
                             {
                                 instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), new long[] { global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[4]) });
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 6:
                             {
                                 instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), new long[] { global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[5]) });
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 7:
                             {
                                 instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), new long[] { global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[5]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[6]) });
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         default:
                             if (args.Length < 1)
@@ -62,7 +62,7 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
                                 throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[i]))) : global::System.Array.Empty<long>()));
-                            return default(global::System.Threading.Tasks.ValueTask);
+                            return default;
                     }
                 }
                 case 1:
@@ -72,37 +72,37 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
                         case 1:
                             {
                                 instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::System.Array.Empty<long>());
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 2:
                             {
                                 instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args[1] is null ? null : args[1] is long[] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<long>(args[1])));
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 3:
                             {
                                 instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), new long[] { global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[2]) });
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 4:
                             {
                                 instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), new long[] { global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[3]) });
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 5:
                             {
                                 instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), new long[] { global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[4]) });
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 6:
                             {
                                 instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), new long[] { global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[5]) });
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         case 7:
                             {
                                 instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), new long[] { global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[5]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[6]) });
-                                return default(global::System.Threading.Tasks.ValueTask);
+                                return default;
                             }
                         default:
                             if (args.Length < 1)
@@ -110,7 +110,7 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
                                 throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCountAtLeast(1, args.Length);
                             }
                             instance.Test2(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[i]))) : global::System.Array.Empty<long>()));
-                            return default(global::System.Threading.Tasks.ValueTask);
+                            return default;
                     }
                 }
                 default:
@@ -162,34 +162,15 @@ internal static class TUnit_TestProject_Bugs__2112_Tests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._2112.Tests>[]
         {
-            __builder.Create(
-                methodName: "Test",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._2112.Tests.Test",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(0, 1L),
-    new global::TUnit.Core.ArgumentsAttribute(0, 1L),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._2112.Tests), "Test", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Test2",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._2112.Tests.Test2",
-                lineNumber: 15,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(0, 1L, 2L, 3L),
-    new global::TUnit.Core.ArgumentsAttribute(0, 1L, 2L, 3L),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._2112.Tests), "Test2", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Test", "TUnit.TestProject.Bugs._2112.Tests.Test", 8, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(0, 1L),
+    new global::TUnit.Core.ArgumentsAttribute(0, 1L)),
+            __builder.CreateData("Test2", "TUnit.TestProject.Bugs._2112.Tests.Test2", 15, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(0, 1L, 2L, 3L),
+    new global::TUnit.Core.ArgumentsAttribute(0, 1L, 2L, 3L)),
         };
     }
 }

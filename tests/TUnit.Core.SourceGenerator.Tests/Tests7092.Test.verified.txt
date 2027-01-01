@@ -17,15 +17,7 @@ internal static class TUnit_TestProject_Bugs__7092_SkipIfEmptyMethodDataSourceTe
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Empty_Source_With_SkipIfEmpty_Is_Skipped(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Empty_Source_With_SkipIfEmpty_Is_Skipped(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0])); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -70,27 +62,18 @@ internal static class TUnit_TestProject_Bugs__7092_SkipIfEmptyMethodDataSourceTe
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7092.SkipIfEmptyMethodDataSourceTests>[]
         {
-            __builder.Create(
-                methodName: "Empty_Source_With_SkipIfEmpty_Is_Skipped",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7092.SkipIfEmptyMethodDataSourceTests.Empty_Source_With_SkipIfEmpty_Is_Skipped",
-                lineNumber: 11,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NoRows")
+            __builder.CreateData("Empty_Source_With_SkipIfEmpty_Is_Skipped", "TUnit.TestProject.Bugs._7092.SkipIfEmptyMethodDataSourceTests.Empty_Source_With_SkipIfEmpty_Is_Skipped", 11, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("NoRows")
     {
         SkipIfEmpty = true,
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7092.SkipIfEmptyMethodDataSourceTests.NoRows()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7092.SkipIfEmptyMethodDataSourceTests), "Empty_Source_With_SkipIfEmpty_Is_Skipped", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "value", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

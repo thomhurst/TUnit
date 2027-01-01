@@ -40,10 +40,7 @@ internal static class TUnit_TestProject_PropertySetterTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Test());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Test());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

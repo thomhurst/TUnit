@@ -1484,14 +1484,7 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstructorArgumentTes
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1548,22 +1541,14 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstructorArgumentTes
                 new global::TUnit.Core.ArgumentsAttribute(2147483647),
             },
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7440.DecimalConstructorArgumentTests>[]
         {
-            __builder.Create(
-                methodName: "Run",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7440.DecimalConstructorArgumentTests.Run",
-                lineNumber: 32,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(4),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7440.DecimalConstructorArgumentTests), "Run", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "number", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Run", "TUnit.TestProject.Bugs._7440.DecimalConstructorArgumentTests.Run", 32, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "number", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(4)),
         };
     }
 }
@@ -1598,14 +1583,7 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstantConstructorArg
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1660,23 +1638,15 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstantConstructorArg
                 new global::TUnit.Core.ArgumentsAttribute(0.100000001f),
             },
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7440.DecimalConstantConstructorArgumentTests>[]
         {
-            __builder.Create(
-                methodName: "Run",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7440.DecimalConstantConstructorArgumentTests.Run",
-                lineNumber: 53,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(0.10000000000000001d),
-    new global::TUnit.Core.ArgumentsAttribute(0.100000001f),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7440.DecimalConstantConstructorArgumentTests), "Run", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "number", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Run", "TUnit.TestProject.Bugs._7440.DecimalConstantConstructorArgumentTests.Run", 53, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "number", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(0.10000000000000001d),
+    new global::TUnit.Core.ArgumentsAttribute(0.100000001f)),
         };
     }
 }
@@ -1711,14 +1681,7 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalStringConstantConstruc
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Run(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1771,22 +1734,14 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalStringConstantConstruc
                 new global::TUnit.Core.ArgumentsAttribute("3\n"),
             },
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7440.DecimalStringConstantConstructorArgumentTests>[]
         {
-            __builder.Create(
-                methodName: "Run",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7440.DecimalStringConstantConstructorArgumentTests.Run",
-                lineNumber: 67,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("3\n"),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7440.DecimalStringConstantConstructorArgumentTests), "Run", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "number", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Run", "TUnit.TestProject.Bugs._7440.DecimalStringConstantConstructorArgumentTests.Run", 67, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "number", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute("3\n")),
         };
     }
 }
@@ -1817,10 +1772,7 @@ internal static class TUnit_TestProject_Bugs__7440_OptionalOnlyArrayConstructorA
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Run());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1907,10 +1859,7 @@ internal static class TUnit_TestProject_Bugs__7440_ConvertedArrayConstructorArgu
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Run());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -2001,10 +1950,7 @@ internal static class TUnit_TestProject_Bugs__7440_GenericAttributeDecimalConstr
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Run());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -2098,10 +2044,7 @@ internal static class TUnit_TestProject_Bugs__7440_KeywordRequiredFieldTests__Te
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Run());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Run());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

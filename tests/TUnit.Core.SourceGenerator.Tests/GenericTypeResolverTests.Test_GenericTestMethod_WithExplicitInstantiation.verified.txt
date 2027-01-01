@@ -33,7 +33,7 @@ internal static class TUnit_TestProject_TestClass_GenericTestMethod_TestSource
                 try
                 {
                     instance.GenericTestMethod<int>();
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {
@@ -45,7 +45,7 @@ internal static class TUnit_TestProject_TestClass_GenericTestMethod_TestSource
                 try
                 {
                     instance.GenericTestMethod<string>();
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {

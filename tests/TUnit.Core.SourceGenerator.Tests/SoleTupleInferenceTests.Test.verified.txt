@@ -36,13 +36,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.NarrowNumericElement<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<short>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.NarrowNumericElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, short> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, short>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<short>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, short>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -131,16 +131,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.NarrowNumericReferenceElement<int>(new global::System.Tuple<int, short>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<short>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.NarrowNumericReferenceElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, short> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, short>)new global::System.Tuple<int, short>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<short>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, short>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -226,13 +223,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.EnumElement<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.DayOfWeek>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.EnumElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, global::System.DayOfWeek> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, global::System.DayOfWeek>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.DayOfWeek>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, global::System.DayOfWeek>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -321,16 +318,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.EnumReferenceElement<int>(new global::System.Tuple<int, global::System.DayOfWeek>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.DayOfWeek>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.EnumReferenceElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, global::System.DayOfWeek> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, global::System.DayOfWeek>)new global::System.Tuple<int, global::System.DayOfWeek>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.DayOfWeek>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, global::System.DayOfWeek>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -416,13 +410,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.ConvertibleElement<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.ConvertibleElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -511,16 +505,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.ConvertibleReferenceElement<int>(new global::System.Tuple<int, bool?>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<bool?>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.ConvertibleReferenceElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, bool?> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, bool?>)new global::System.Tuple<int, bool?>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<bool?>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, bool?>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -606,13 +597,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.StringElement<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.StringElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -701,16 +692,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.StringReferenceElement<int>(new global::System.Tuple<int, decimal?>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal?>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.StringReferenceElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, decimal?> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, decimal?>)new global::System.Tuple<int, decimal?>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal?>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, decimal?>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -796,13 +784,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.OperatorElement<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.OperatorElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -891,16 +879,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.OperatorReferenceElement<int>(new global::System.Tuple<int, global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.OperatorReferenceElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination>)new global::System.Tuple<int, global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Destination>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -986,13 +971,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.BaseElement<int>((global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.BaseElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -1081,16 +1066,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.BaseReferenceElement<int>(new global::System.Tuple<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.BaseReferenceElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>, int>)new global::System.Tuple<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<global::TUnit.TestProject.Bugs._7639.SingleTupleElementConversionTests.Base<int>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -1176,13 +1158,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.InterfaceElement<int>((global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<int>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.InterfaceElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::System.Collections.Generic.IEnumerable<int>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<global::System.Collections.Generic.IEnumerable<int>, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<int>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::System.Collections.Generic.IEnumerable<int>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -1271,16 +1253,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.InterfaceReferenceElement<int>(new global::System.Tuple<global::System.Collections.Generic.IEnumerable<int>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<int>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.InterfaceReferenceElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<global::System.Collections.Generic.IEnumerable<int>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<global::System.Collections.Generic.IEnumerable<int>, int>)new global::System.Tuple<global::System.Collections.Generic.IEnumerable<int>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<int>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<global::System.Collections.Generic.IEnumerable<int>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -1366,13 +1345,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.NullableElement<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int?>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.NullableElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, int?> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, int?>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int?>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, int?>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -1462,13 +1441,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.OpenNullableElement<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int?>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.OpenNullableElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int?, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int?, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int?>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int?, string>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -1557,16 +1536,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.OpenNullableReferenceElement<int>(new global::System.Tuple<int?, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int?>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.OpenNullableReferenceElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int?, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int?, string>)new global::System.Tuple<int?, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int?>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int?, string>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -1652,13 +1628,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.NumericElement<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.NumericElement<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, long> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, long>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, long>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -1748,13 +1724,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -1843,16 +1819,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<int>(new global::System.Tuple<int, int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, int>)new global::System.Tuple<int, int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -1938,13 +1911,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<string>((global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<string>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<string>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<string, global::System.Collections.Generic.IEnumerable<string>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<string, global::System.Collections.Generic.IEnumerable<string>>)(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<string>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<string, global::System.Collections.Generic.IEnumerable<string>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -2033,16 +2006,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<string>(new global::System.Tuple<string, global::System.Collections.Generic.IEnumerable<string>>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<string>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<string>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<string, global::System.Collections.Generic.IEnumerable<string>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<string, global::System.Collections.Generic.IEnumerable<string>>)new global::System.Tuple<string, global::System.Collections.Generic.IEnumerable<string>>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<string>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<string, global::System.Collections.Generic.IEnumerable<string>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -2272,13 +2242,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<long>((global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<long, long> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<long, long>)(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<long, long>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -2367,16 +2337,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<long>(new global::System.Tuple<long, long>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<long, long> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<long, long>)new global::System.Tuple<long, long>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<long, long>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -2462,13 +2429,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<long>((global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long?>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<long, long?> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<long, long?>)(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long?>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<long, long?>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -2562,16 +2529,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<long>(new global::System.Tuple<long, long?>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long?>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<long, long?> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<long, long?>)new global::System.Tuple<long, long?>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long?>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<long, long?>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -2662,13 +2626,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<long>((global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<long>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<long, global::System.Collections.Generic.List<long>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<long, global::System.Collections.Generic.List<long>>)(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<long>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<long, global::System.Collections.Generic.List<long>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -2757,16 +2721,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<long>(new global::System.Tuple<long, global::System.Collections.Generic.List<long>>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<long>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<long, global::System.Collections.Generic.List<long>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<long, global::System.Collections.Generic.List<long>>)new global::System.Tuple<long, global::System.Collections.Generic.List<long>>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<long>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<long, global::System.Collections.Generic.List<long>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -2852,13 +2813,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Array<long>((global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), (args[1] switch { long[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(long[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<long>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<long[]>(__arrayOther0) })));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Array<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<long, long[]> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<long, long[]>)(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), (__tupleInput0[1] switch { long[] __array1 => __array1, global::System.Array { Rank: 1 } __arraySource1 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource1.GetType(), typeof(long[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<long>(__arraySource1), var __arrayOther1 => global::TUnit.Core.Helpers.CastHelper.Cast<long[]>(__arrayOther1) })), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<long, long[]>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -3020,13 +2981,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<int>((global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -3115,16 +3076,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<int>(new global::System.Tuple<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>, int>)new global::System.Tuple<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<global::System.Collections.Generic.IEnumerable<global::TUnit.TestProject.Bugs._7639.TupleNestedInterfaceBaseTests.Base<int>>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -3210,13 +3168,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<string, long>((global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<string, long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>>)(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -3305,16 +3263,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<string, long>(new global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<string, long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>>)new global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.TupleMultiParameterCandidateTests.IPair<long, string>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -3473,13 +3428,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<string, long>((global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<string, long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>>)(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -3568,16 +3523,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<string, long>(new global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<string, long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>>)new global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.TupleClosedCandidateArgumentTests.IPair<long, int>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -3736,13 +3688,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<int>((global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -3831,16 +3783,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<int>(new global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>, int>)new global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IPair<int, object>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -3926,13 +3875,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.ContravariantValue<int>((global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.ContravariantValue<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -4021,16 +3970,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.ContravariantReference<int>(new global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.ContravariantReference<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>, int>)new global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleVariantCandidateTests.IConsumer<int, string>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -4116,13 +4062,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<long>((global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -4211,16 +4157,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<long>(new global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>, int>)new global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.IBox<global::TUnit.TestProject.Bugs._7639.TupleInvariantBaseCandidateTests.Base<long, object>>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -4306,13 +4249,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo>((global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -4401,16 +4344,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo>(new global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>, int>)new global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IPair<global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.Foo, global::TUnit.TestProject.Bugs._7639.TupleConstrainedCandidateTests.IFoo>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -4496,13 +4436,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.ReferenceToValue<int>(new global::System.ValueTuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.ReferenceToValue<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.ValueTuple<int>)new global::System.ValueTuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -4591,22 +4531,19 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 1 && args[0] is not global::System.Tuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(args[0]) is [null])
             {
                 instance.ValueToReference<int>(new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(null)));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             if (args.Length == 1 && args[0] is not null && args[0] is not global::System.Tuple<int>)
             {
                 instance.ValueToReference<int>(new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.ValueToReference<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<int>)new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -4692,13 +4629,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.ValueToValue<int>(new global::System.ValueTuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.ValueToValue<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.ValueTuple<int>)new global::System.ValueTuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -4788,13 +4725,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, global::System.Collections.Generic.List<int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, global::System.Collections.Generic.List<int>>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, global::System.Collections.Generic.List<int>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -4883,16 +4820,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<int>(new global::System.Tuple<int, global::System.Collections.Generic.List<int>>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, global::System.Collections.Generic.List<int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, global::System.Collections.Generic.List<int>>)new global::System.Tuple<int, global::System.Collections.Generic.List<int>>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, global::System.Collections.Generic.List<int>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -4978,13 +4912,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Reversed<int>((global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Reversed<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::System.Collections.Generic.List<int>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<global::System.Collections.Generic.List<int>, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::System.Collections.Generic.List<int>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -5074,13 +5008,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Interface<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Interface<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, global::System.Collections.Generic.List<int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, global::System.Collections.Generic.List<int>>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, global::System.Collections.Generic.List<int>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -5169,16 +5103,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.ReferenceInterface<int>(new global::System.Tuple<int, global::System.Collections.Generic.List<int>>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.ReferenceInterface<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, global::System.Collections.Generic.List<int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, global::System.Collections.Generic.List<int>>)new global::System.Tuple<int, global::System.Collections.Generic.List<int>>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, global::System.Collections.Generic.List<int>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -5264,13 +5195,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.ReversedInterface<int>((global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.ReversedInterface<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::System.Collections.Generic.List<int>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<global::System.Collections.Generic.List<int>, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<int>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::System.Collections.Generic.List<int>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -5360,13 +5291,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.BaseCast<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.OpenTupleRuntimeCastTests.Derived<int>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.BaseCast<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, global::TUnit.TestProject.Bugs._7639.OpenTupleRuntimeCastTests.Derived<int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, global::TUnit.TestProject.Bugs._7639.OpenTupleRuntimeCastTests.Derived<int>>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.OpenTupleRuntimeCastTests.Derived<int>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, global::TUnit.TestProject.Bugs._7639.OpenTupleRuntimeCastTests.Derived<int>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -5455,22 +5386,19 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 1 && args[0] is not global::System.Tuple<global::System.Tuple<int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(args[0]) is [null])
             {
                 instance.ReferenceOuter<int>(new global::System.Tuple<global::System.Tuple<int>>(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(null)));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             if (args.Length == 1 && args[0] is not null && args[0] is not global::System.Tuple<global::System.Tuple<int>>)
             {
                 instance.ReferenceOuter<int>(new global::System.Tuple<global::System.Tuple<int>>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<int>)new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(__tupleFallback0) })));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.ReferenceOuter<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<global::System.Tuple<int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<global::System.Tuple<int>>)new global::System.Tuple<global::System.Tuple<int>>((__tupleInput0[0] switch { var __tupleValue1 when __tupleValue1 is not global::System.Tuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue1) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue1) is { Length: 1 } __tupleInput1 => (global::System.Tuple<int>)new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput1[0])), var __tupleFallback1 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(__tupleFallback1) })), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<global::System.Tuple<int>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -5556,13 +5484,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.ValueOuter<int>(new global::System.ValueTuple<global::System.ValueTuple<int>>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.ValueTuple<int>)new global::System.ValueTuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int>>(__tupleFallback0) })));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.ValueOuter<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::System.ValueTuple<int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.ValueTuple<global::System.ValueTuple<int>>)new global::System.ValueTuple<global::System.ValueTuple<int>>((__tupleInput0[0] switch { var __tupleValue1 when __tupleValue1 is not global::System.ValueTuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue1) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue1) is { Length: 1 } __tupleInput1 => (global::System.ValueTuple<int>)new global::System.ValueTuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput1[0])), var __tupleFallback1 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int>>(__tupleFallback1) })), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::System.ValueTuple<int>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -5652,13 +5580,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args[1] switch { int[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther0) })));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, int[]> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, int[]>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), (__tupleInput0[1] switch { int[] __array1 => __array1, global::System.Array { Rank: 1 } __arraySource1 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource1.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource1), var __arrayOther1 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther1) })), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, int[]>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -5747,16 +5675,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<int>(new global::System.Tuple<int, int[]>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args[1] switch { int[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther0) })));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, int[]> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, int[]>)new global::System.Tuple<int, int[]>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), (__tupleInput0[1] switch { int[] __array1 => __array1, global::System.Array { Rank: 1 } __arraySource1 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource1.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource1), var __arrayOther1 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther1) })), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, int[]>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -5842,13 +5767,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Interface<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args[1] switch { int[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther0) })));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Interface<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, int[]> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, int[]>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), (__tupleInput0[1] switch { int[] __array1 => __array1, global::System.Array { Rank: 1 } __arraySource1 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource1.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource1), var __arrayOther1 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther1) })), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, int[]>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -5938,13 +5863,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Reversed<int>(((args[0] switch { int[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther0) }), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Reversed<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int[], int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int[], int>)((__tupleInput0[0] switch { int[] __array1 => __array1, global::System.Array { Rank: 1 } __arraySource1 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource1.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource1), var __arrayOther1 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther1) }), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int[], int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -6034,13 +5959,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<string, long>((global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<string, long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>>)(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -6129,16 +6054,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<string, long>(new global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<string, long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>>)new global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.ValueTuple<long, string>>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -6224,13 +6146,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.NestedValue<string, long>((global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.NestedValue<string, long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>>)(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -6319,16 +6241,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.NestedReference<string, long>(new global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.NestedReference<string, long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>>)new global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<string, global::TUnit.TestProject.Bugs._7639.NestedTupleCandidateBindingTests.IBox<global::System.Tuple<global::System.ValueTuple<long, string>>>>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -6414,13 +6333,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.ReferenceToValue<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.ReferenceToValue<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -6509,16 +6428,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.ValueToReference<int>(new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.ValueToReference<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -6604,13 +6520,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.WrappedReferenceToValue<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.WrappedReferenceToValue<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -6700,13 +6616,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.GenericNestedInterface<int>((global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.ContainingGenericTypeInferenceTests.Outer<int>.IBox<string>>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.GenericNestedInterface<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.ContainingGenericTypeInferenceTests.Outer<int>.IBox<string>, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.ContainingGenericTypeInferenceTests.Outer<int>.IBox<string>, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.ContainingGenericTypeInferenceTests.Outer<int>.IBox<string>>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.ContainingGenericTypeInferenceTests.Outer<int>.IBox<string>, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -6796,13 +6712,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.NonGenericNestedInterface<int>((global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.ContainingGenericTypeInferenceTests.Outer<int>.IBox>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.NonGenericNestedInterface<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.ContainingGenericTypeInferenceTests.Outer<int>.IBox, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.ContainingGenericTypeInferenceTests.Outer<int>.IBox, int>)(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7639.ContainingGenericTypeInferenceTests.Outer<int>.IBox>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7639.ContainingGenericTypeInferenceTests.Outer<int>.IBox, int>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -6895,16 +6811,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
                     if (args.Length == 2)
                     {
                         instance.ValueToReference<int>(new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else
                     {
-                        if (args.Length != 1)
-                        {
-                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                        }
+                        global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                         instance.ValueToReference<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                 }
                 catch (global::System.Exception ex)
@@ -6920,16 +6833,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
                     if (args.Length == 2)
                     {
                         instance.ValueToReference<long>(new global::System.Tuple<long, string>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else
                     {
-                        if (args.Length != 1)
-                        {
-                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                        }
+                        global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                         instance.ValueToReference<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<long, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<long, string>)new global::System.Tuple<long, string>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<long, string>>(__tupleFallback0) }));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                 }
                 catch (global::System.Exception ex)
@@ -7063,13 +6973,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threadi
                     {
                         // Arguments are unwrapped tuple elements, reconstruct the tuple
                         instance.ReferenceToValue<int>((global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])), cancellationToken);
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
                     {
                         // Rare case: tuple is wrapped as a single argument
                         instance.ReferenceToValue<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }), cancellationToken);
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else
                     {
@@ -7091,13 +7001,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threadi
                     {
                         // Arguments are unwrapped tuple elements, reconstruct the tuple
                         instance.ReferenceToValue<long>((global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])), cancellationToken);
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
                     {
                         // Rare case: tuple is wrapped as a single argument
                         instance.ReferenceToValue<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<long, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<long, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<long, string>>(__tupleFallback0) }), cancellationToken);
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else
                     {
@@ -7233,13 +7143,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
                     {
                         // Arguments are unwrapped tuple elements, reconstruct the tuple
                         instance.Repeated<long>((global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1])));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
                     {
                         // Rare case: tuple is wrapped as a single argument
                         instance.Repeated<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<long, long> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<long, long>)(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<long, long>>(__tupleFallback0) }));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else
                     {
@@ -7260,13 +7170,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
                     {
                         // Arguments are unwrapped tuple elements, reconstruct the tuple
                         instance.Repeated<short>((global::TUnit.Core.Helpers.CastHelper.Cast<short>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<short>(args[1])));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
                     {
                         // Rare case: tuple is wrapped as a single argument
                         instance.Repeated<short>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<short, short> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<short, short>)(global::TUnit.Core.Helpers.CastHelper.Cast<short>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<short>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<short, short>>(__tupleFallback0) }));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else
                     {
@@ -7397,16 +7307,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Duplicate<int>(new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Duplicate<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<int, string>)new global::System.Tuple<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int, string>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -7493,13 +7400,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             {
                 // Arguments are unwrapped tuple elements, reconstruct the tuple
                 instance.Value<long>((global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), (args[1] switch { long[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(long[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<long>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<long[]>(__arrayOther0) })));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
             {
                 // Rare case: tuple is wrapped as a single argument
                 instance.Value<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<long, long[]> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<long, long[]>)(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), (__tupleInput0[1] switch { long[] __array1 => __array1, global::System.Array { Rank: 1 } __arraySource1 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource1.GetType(), typeof(long[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<long>(__arraySource1), var __arrayOther1 => global::TUnit.Core.Helpers.CastHelper.Cast<long[]>(__arrayOther1) })), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<long, long[]>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
@@ -7589,16 +7496,13 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             if (args.Length == 2)
             {
                 instance.Reference<long>(new global::System.Tuple<long, long[]>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), (args[1] switch { long[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(long[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<long>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<long[]>(__arrayOther0) })));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 instance.Reference<long>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<long, long[]> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<long, long[]>)new global::System.Tuple<long, long[]>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(__tupleInput0[0]), (__tupleInput0[1] switch { long[] __array1 => __array1, global::System.Array { Rank: 1 } __arraySource1 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource1.GetType(), typeof(long[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<long>(__arraySource1), var __arrayOther1 => global::TUnit.Core.Helpers.CastHelper.Cast<long[]>(__arrayOther1) })), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<long, long[]>>(__tupleFallback0) }));
-                return default(global::System.Threading.Tasks.ValueTask);
+                return default;
             }
         }
         catch (global::System.Exception ex)
@@ -7672,22 +7576,19 @@ internal static class TUnit_TestProject_Bugs__7639_NestedSingletonBoundaryTests_
                     if (args.Length == 1 && args[0] is not global::System.Tuple<global::System.Tuple<int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(args[0]) is [null])
                     {
                         instance.ReferenceOuter(new global::System.Tuple<global::System.Tuple<int>>(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(null)));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else
                     if (args.Length == 1 && args[0] is not null && args[0] is not global::System.Tuple<global::System.Tuple<int>>)
                     {
                         instance.ReferenceOuter(new global::System.Tuple<global::System.Tuple<int>>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<int>)new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(__tupleFallback0) })));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else
                     {
-                        if (args.Length != 1)
-                        {
-                            throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                        }
+                        global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                         instance.ReferenceOuter((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<global::System.Tuple<int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<global::System.Tuple<int>>)new global::System.Tuple<global::System.Tuple<int>>((__tupleInput0[0] switch { var __tupleValue1 when __tupleValue1 is not global::System.Tuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue1) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue1) is { Length: 1 } __tupleInput1 => (global::System.Tuple<int>)new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput1[0])), var __tupleFallback1 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(__tupleFallback1) })), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<global::System.Tuple<int>>>(__tupleFallback0) }));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                 }
                 case 1:
@@ -7697,13 +7598,13 @@ internal static class TUnit_TestProject_Bugs__7639_NestedSingletonBoundaryTests_
                     {
                         // Arguments are unwrapped tuple elements, reconstruct the tuple
                         instance.ValueOuter(new global::System.ValueTuple<global::System.Tuple<int>>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<int>)new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(__tupleFallback0) })));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else if (args.Length == 1 && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(args[0]))
                     {
                         // Rare case: tuple is wrapped as a single argument
                         instance.ValueOuter((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<global::System.Tuple<int>> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.ValueTuple<global::System.Tuple<int>>)new global::System.ValueTuple<global::System.Tuple<int>>((__tupleInput0[0] switch { var __tupleValue1 when __tupleValue1 is not global::System.Tuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue1) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue1) is { Length: 1 } __tupleInput1 => (global::System.Tuple<int>)new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput1[0])), var __tupleFallback1 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(__tupleFallback1) })), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<global::System.Tuple<int>>>(__tupleFallback0) }));
-                        return default(global::System.Threading.Tasks.ValueTask);
+                        return default;
                     }
                     else
                     {
@@ -7753,44 +7654,25 @@ internal static class TUnit_TestProject_Bugs__7639_NestedSingletonBoundaryTests_
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests>[]
         {
-            __builder.Create(
-                methodName: "ReferenceOuter",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.ReferenceOuter",
-                lineNumber: 640,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("Rows")
+            __builder.CreateData("ReferenceOuter", "TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.ReferenceOuter", 640, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::System.Tuple<int>>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::System.Tuple<int>>)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("Rows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.Rows()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests), "ReferenceOuter", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::System.Tuple<int>>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::System.Tuple<int>>)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "ValueOuter",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.ValueOuter",
-                lineNumber: 648,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("Rows")
+    }),
+            __builder.CreateData("ValueOuter", "TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.ValueOuter", 648, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.Tuple<int>>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.Tuple<int>>)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("Rows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests.Rows()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7639.NestedSingletonBoundaryTests), "ValueOuter", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.Tuple<int>>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.Tuple<int>>)), false)
-                }),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

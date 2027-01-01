@@ -653,6 +653,7 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests>[11];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -660,64 +661,32 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
     }
     private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests>[] entries)
     {
-        entries[0] = __builder.Create(
-            methodName: "Reference_Tuple_And_Array",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Reference_Tuple_And_Array",
-            lineNumber: 53,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ReferenceRows")
+        entries[0] = __builder.CreateData("Reference_Tuple_And_Array", "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Reference_Tuple_And_Array", 53, 0, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.MethodDataSourceAttribute("ReferenceRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.ReferenceRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Reference_Tuple_And_Array", false, __Sig0()),
-            methodIndex: 0,
-            attributeGroupIndex: 0);
-        entries[1] = __builder.Create(
-            methodName: "Wrapped_Reference_Tuple_And_Array",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Wrapped_Reference_Tuple_And_Array",
-            lineNumber: 64,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("WrappedReferenceRows")
+    });
+        entries[1] = __builder.CreateData("Wrapped_Reference_Tuple_And_Array", "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Wrapped_Reference_Tuple_And_Array", 64, 1, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.MethodDataSourceAttribute("WrappedReferenceRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.WrappedReferenceRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Wrapped_Reference_Tuple_And_Array", false, __Sig0()),
-            methodIndex: 1,
-            attributeGroupIndex: 0);
-        entries[2] = __builder.Create(
-            methodName: "Tuple_And_Array",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Array",
-            lineNumber: 84,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TypedTupleRows")
+    });
+        entries[2] = __builder.CreateData("Tuple_And_Array", "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Array", 84, 2, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("TypedTupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.TypedTupleRows()),
     },
     new global::TUnit.Core.MethodDataSourceAttribute("WrappedTupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.WrappedTupleRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Tuple_And_Array", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
-            }),
-            methodIndex: 2,
-            attributeGroupIndex: 0);
-        entries[3] = __builder.Create(
-            methodName: "Tuple_And_Optional",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Optional",
-            lineNumber: 92,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
+    });
+        entries[3] = __builder.CreateData("Tuple_And_Optional", "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Optional", 92, 3, 0, Columns_Scrubbed, null, __Sig1(),
+            new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.TupleRows()),
     },
@@ -744,18 +713,14 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
     new global::TUnit.Core.InstanceMethodDataSourceAttribute("InstanceTupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => ((global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests)instance).InstanceTupleRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Tuple_And_Optional", false, __Sig1()),
-            methodIndex: 3,
-            attributeGroupIndex: 0);
-        entries[4] = __builder.Create(
-            methodName: "Tuple_And_Two_Optionals",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Two_Optionals",
-            lineNumber: 106,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
+    });
+        entries[4] = __builder.CreateData("Tuple_And_Two_Optionals", "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Two_Optionals", 106, 4, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "name", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.TupleRows()),
     },
@@ -766,23 +731,14 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
     new global::TUnit.Core.MethodDataSourceAttribute("WrappedTupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.WrappedTupleRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Tuple_And_Two_Optionals", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "name", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-            }),
-            methodIndex: 4,
-            attributeGroupIndex: 0);
-        entries[5] = __builder.Create(
-            methodName: "Tuple_Optional_And_Token",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_Optional_And_Token",
-            lineNumber: 117,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
+    });
+        entries[5] = __builder.CreateData("Tuple_Optional_And_Token", "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_Optional_And_Token", 117, 5, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.TupleRows()),
     },
@@ -793,23 +749,14 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
     new global::TUnit.Core.MethodDataSourceAttribute("WrappedTupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.WrappedTupleRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Tuple_Optional_And_Token", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
-            }),
-            methodIndex: 5,
-            attributeGroupIndex: 0);
-        entries[6] = __builder.Create(
-            methodName: "Token_Tuple_And_Optional",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Token_Tuple_And_Optional",
-            lineNumber: 128,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
+    });
+        entries[6] = __builder.CreateData("Token_Tuple_And_Optional", "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Token_Tuple_And_Optional", 128, 6, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.TupleRows()),
     },
@@ -820,23 +767,13 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
     new global::TUnit.Core.MethodDataSourceAttribute("WrappedTupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.WrappedTupleRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Token_Tuple_And_Optional", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
-            methodIndex: 6,
-            attributeGroupIndex: 0);
-        entries[7] = __builder.Create(
-            methodName: "Tuple_And_Params",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Params",
-            lineNumber: 139,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
+    });
+        entries[7] = __builder.CreateData("Tuple_And_Params", "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Params", 139, 7, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.TupleRows()),
     },
@@ -847,22 +784,13 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
     new global::TUnit.Core.MethodDataSourceAttribute("WrappedTupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.WrappedTupleRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Tuple_And_Params", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
-            }),
-            methodIndex: 7,
-            attributeGroupIndex: 0);
-        entries[8] = __builder.Create(
-            methodName: "Tuple_And_Params_Collection",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Params_Collection",
-            lineNumber: 149,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
+    });
+        entries[8] = __builder.CreateData("Tuple_And_Params_Collection", "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Params_Collection", 149, 8, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Collections.Generic.IEnumerable<int>), "rest", new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.IEnumerable<int>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("TupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.TupleRows()),
     },
@@ -873,46 +801,20 @@ internal static class TUnit_TestProject_Bugs__7212_TupleParameterWithOptionalPar
     new global::TUnit.Core.MethodDataSourceAttribute("WrappedTupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.WrappedTupleRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Tuple_And_Params_Collection", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Collections.Generic.IEnumerable<int>), "rest", new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.IEnumerable<int>)), false)
-            }),
-            methodIndex: 8,
-            attributeGroupIndex: 0);
-        entries[9] = __builder.Create(
-            methodName: "Tuple_And_Supplied_Optional",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Supplied_Optional",
-            lineNumber: 159,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TupleAndValueRows")
+    });
+        entries[9] = __builder.CreateData("Tuple_And_Supplied_Optional", "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Tuple_And_Supplied_Optional", 159, 9, 0, Columns_Scrubbed, null, __Sig1(),
+            new global::TUnit.Core.MethodDataSourceAttribute("TupleAndValueRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.TupleAndValueRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Tuple_And_Supplied_Optional", false, __Sig1()),
-            methodIndex: 9,
-            attributeGroupIndex: 0);
+    });
     }
     private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests>[] entries)
     {
-        entries[10] = __builder.Create(
-            methodName: "Nested_Tuple_Row_Is_Spread",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Nested_Tuple_Row_Is_Spread",
-            lineNumber: 167,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NestedTupleRows")
+        entries[10] = __builder.CreateData("Nested_Tuple_Row_Is_Spread", "TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.Nested_Tuple_Row_Is_Spread", 167, 10, 0, Columns_Scrubbed, null, __Sig1(),
+            new global::TUnit.Core.MethodDataSourceAttribute("NestedTupleRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests.NestedTupleRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.TupleParameterWithOptionalParameterTests), "Nested_Tuple_Row_Is_Spread", false, __Sig1()),
-            methodIndex: 10,
-            attributeGroupIndex: 0);
+    });
     }
 }
 internal static partial class TUnit_TestRegistration
@@ -1244,14 +1146,7 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
                         throw new global::System.ArgumentException($"Expected 2 unwrapped elements or 1 wrapped tuple, but got {args.Length} arguments");
                     }
                 }
-                case 11:
-                {
-                    if (args.Length != 2)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(2, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Spread_Mutable_Tuple_Object_Target(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
-                }
+                case 11: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 2); return new global::System.Threading.Tasks.ValueTask(instance.Spread_Mutable_Tuple_Object_Target(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1])));
                 case 12:
                 {
                     switch (args.Length)
@@ -1475,6 +1370,7 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests>[19];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -1482,13 +1378,12 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
     }
     private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests>[] entries)
     {
-        entries[0] = __builder.Create(
-            methodName: "Mutable_Tuple_And_Optional",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Tuple_And_Optional",
-            lineNumber: 198,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ValueRow")
+        entries[0] = __builder.CreateData("Mutable_Tuple_And_Optional", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Tuple_And_Optional", 198, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("ValueRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ValueRow()),
     },
@@ -1499,322 +1394,152 @@ internal static class TUnit_TestProject_Bugs__7212_MutableTupleWithOptionalParam
     new global::TUnit.Core.MethodDataSourceAttribute("ArrayRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ArrayRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Mutable_Tuple_And_Optional", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
-            methodIndex: 0,
-            attributeGroupIndex: 0);
-        entries[1] = __builder.Create(
-            methodName: "Mutable_Tuple_And_Params",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Tuple_And_Params",
-            lineNumber: 205,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ValueRow")
+    });
+        entries[1] = __builder.CreateData("Mutable_Tuple_And_Params", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Tuple_And_Params", 205, 1, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("ValueRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ValueRow()),
     },
     new global::TUnit.Core.MethodDataSourceAttribute("WrappedRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.WrappedRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Mutable_Tuple_And_Params", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "rest", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
-            }),
-            methodIndex: 1,
-            attributeGroupIndex: 0);
-        entries[2] = __builder.Create(
-            methodName: "Token_Mutable_Tuple_And_Optional",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Token_Mutable_Tuple_And_Optional",
-            lineNumber: 212,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ValueRow")
+    });
+        entries[2] = __builder.CreateData("Token_Mutable_Tuple_And_Optional", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Token_Mutable_Tuple_And_Optional", 212, 2, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("ValueRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ValueRow()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Token_Mutable_Tuple_And_Optional", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
-            methodIndex: 2,
-            attributeGroupIndex: 0);
-        entries[3] = __builder.Create(
-            methodName: "Mutable_Tuple_Optional_And_Token",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Tuple_Optional_And_Token",
-            lineNumber: 220,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ValueRow")
+    });
+        entries[3] = __builder.CreateData("Mutable_Tuple_Optional_And_Token", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Tuple_Optional_And_Token", 220, 3, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("ValueRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ValueRow()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Mutable_Tuple_Optional_And_Token", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threading.CancellationToken), "token", new global::TUnit.Core.ConcreteType(typeof(global::System.Threading.CancellationToken)), false)
-            }),
-            methodIndex: 3,
-            attributeGroupIndex: 0);
-        entries[4] = __builder.Create(
-            methodName: "Mutable_Reference_Tuple_And_Optional",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Reference_Tuple_And_Optional",
-            lineNumber: 228,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ReferenceRow")
+    });
+        entries[4] = __builder.CreateData("Mutable_Reference_Tuple_And_Optional", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Reference_Tuple_And_Optional", 228, 4, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("ReferenceRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ReferenceRow()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Mutable_Reference_Tuple_And_Optional", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
-            methodIndex: 4,
-            attributeGroupIndex: 0);
-        entries[5] = __builder.Create(
-            methodName: "Mutable_Reference_Tuple_And_Params",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Reference_Tuple_And_Params",
-            lineNumber: 235,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ReferenceRow")
+    });
+        entries[5] = __builder.CreateData("Mutable_Reference_Tuple_And_Params", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Reference_Tuple_And_Params", 235, 5, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.MethodDataSourceAttribute("ReferenceRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ReferenceRow()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Mutable_Reference_Tuple_And_Params", false, __Sig0()),
-            methodIndex: 5,
-            attributeGroupIndex: 0);
-        entries[6] = __builder.Create(
-            methodName: "Mutable_Reference_Tuple_And_Array",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Reference_Tuple_And_Array",
-            lineNumber: 242,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ReferenceRow")
+    });
+        entries[6] = __builder.CreateData("Mutable_Reference_Tuple_And_Array", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Mutable_Reference_Tuple_And_Array", 242, 6, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.MethodDataSourceAttribute("ReferenceRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ReferenceRow()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Mutable_Reference_Tuple_And_Array", false, __Sig0()),
-            methodIndex: 6,
-            attributeGroupIndex: 0);
-        entries[7] = __builder.Create(
-            methodName: "Nested_Mutable_Tuple_And_Optional",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Tuple_And_Optional",
-            lineNumber: 252,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NestedValueRow")
+    });
+        entries[7] = __builder.CreateData("Nested_Mutable_Tuple_And_Optional", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Tuple_And_Optional", 252, 7, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("NestedValueRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.NestedValueRow()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Nested_Mutable_Tuple_And_Optional", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
-            methodIndex: 7,
-            attributeGroupIndex: 0);
-        entries[8] = __builder.Create(
-            methodName: "Nested_Mutable_Reference_Tuple_And_Optional",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Reference_Tuple_And_Optional",
-            lineNumber: 260,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NestedReferenceRow")
+    });
+        entries[8] = __builder.CreateData("Nested_Mutable_Reference_Tuple_And_Optional", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Reference_Tuple_And_Optional", 260, 8, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("NestedReferenceRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.NestedReferenceRow()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Nested_Mutable_Reference_Tuple_And_Optional", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Tuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.Tuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
-            methodIndex: 8,
-            attributeGroupIndex: 0);
-        entries[9] = __builder.Create(
-            methodName: "Nested_Inner_Reference_Tuple_And_Optional",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Inner_Reference_Tuple_And_Optional",
-            lineNumber: 270,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NestedInnerReferenceRow")
+    });
+        entries[9] = __builder.CreateData("Nested_Inner_Reference_Tuple_And_Optional", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Inner_Reference_Tuple_And_Optional", 270, 9, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("NestedInnerReferenceRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.NestedInnerReferenceRow()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Nested_Inner_Reference_Tuple_And_Optional", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.Tuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture, int>, int>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
-            methodIndex: 9,
-            attributeGroupIndex: 0);
+    });
     }
     private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests>[] entries)
     {
-        entries[10] = __builder.Create(
-            methodName: "Nested_Mutable_Tuple_Object_Target",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Tuple_Object_Target",
-            lineNumber: 283,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ErasedNestedRows")
+        entries[10] = __builder.CreateData("Nested_Mutable_Tuple_Object_Target", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Tuple_Object_Target", 283, 10, 0, Columns_Scrubbed, null, __Sig1(),
+            new global::TUnit.Core.MethodDataSourceAttribute("ErasedNestedRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ErasedNestedRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Nested_Mutable_Tuple_Object_Target", false, __Sig1()),
-            methodIndex: 10,
-            attributeGroupIndex: 0);
-        entries[11] = __builder.Create(
-            methodName: "Spread_Mutable_Tuple_Object_Target",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Spread_Mutable_Tuple_Object_Target",
-            lineNumber: 291,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ErasedNestedRows")
+    });
+        entries[11] = __builder.CreateData("Spread_Mutable_Tuple_Object_Target", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Spread_Mutable_Tuple_Object_Target", 291, 11, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "nested", new global::TUnit.Core.ConcreteType(typeof(object)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("ErasedNestedRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ErasedNestedRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Spread_Mutable_Tuple_Object_Target", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "nested", new global::TUnit.Core.ConcreteType(typeof(object)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
-            methodIndex: 11,
-            attributeGroupIndex: 0);
-        entries[12] = __builder.Create(
-            methodName: "Spread_Mutable_Tuple_Object_Before_Params",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Spread_Mutable_Tuple_Object_Before_Params",
-            lineNumber: 299,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ErasedNestedRows")
+    });
+        entries[12] = __builder.CreateData("Spread_Mutable_Tuple_Object_Before_Params", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Spread_Mutable_Tuple_Object_Before_Params", 299, 12, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "nested", new global::TUnit.Core.ConcreteType(typeof(object)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "values", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("ErasedNestedRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ErasedNestedRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Spread_Mutable_Tuple_Object_Before_Params", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "nested", new global::TUnit.Core.ConcreteType(typeof(object)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "values", new global::TUnit.Core.ConcreteType(typeof(int[])), false)
-            }),
-            methodIndex: 12,
-            attributeGroupIndex: 0);
-        entries[13] = __builder.Create(
-            methodName: "Spread_Mutable_Tuple_Params_Elements",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Spread_Mutable_Tuple_Params_Elements",
-            lineNumber: 314,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ErasedParamsRows")
+    });
+        entries[13] = __builder.CreateData("Spread_Mutable_Tuple_Params_Elements", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Spread_Mutable_Tuple_Params_Elements", 314, 13, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "first", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object[]), "values", new global::TUnit.Core.ConcreteType(typeof(object[])), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("ErasedParamsRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ErasedParamsRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Spread_Mutable_Tuple_Params_Elements", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "first", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object[]), "values", new global::TUnit.Core.ConcreteType(typeof(object[])), false)
-            }),
-            methodIndex: 13,
-            attributeGroupIndex: 0);
-        entries[14] = __builder.Create(
-            methodName: "Nested_Mutable_Singleton_Tuple",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Singleton_Tuple",
-            lineNumber: 329,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("NestedSingletonRow")
+    });
+        entries[14] = __builder.CreateData("Nested_Mutable_Singleton_Tuple", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Singleton_Tuple", 329, 14, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture>>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture>>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("NestedSingletonRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.NestedSingletonRow()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Nested_Mutable_Singleton_Tuple", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture>>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.ValueTuple<global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Fixture>>)), false)
-            }),
-            methodIndex: 14,
-            attributeGroupIndex: 0);
-        entries[15] = __builder.Create(
-            methodName: "Nested_Mutable_Reference_Object_Target",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Reference_Object_Target",
-            lineNumber: 340,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ErasedReferenceRows")
+    });
+        entries[15] = __builder.CreateData("Nested_Mutable_Reference_Object_Target", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Reference_Object_Target", 340, 15, 0, Columns_Scrubbed, null, __Sig1(),
+            new global::TUnit.Core.MethodDataSourceAttribute("ErasedReferenceRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ErasedReferenceRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Nested_Mutable_Reference_Object_Target", false, __Sig1()),
-            methodIndex: 15,
-            attributeGroupIndex: 0);
-        entries[16] = __builder.Create(
-            methodName: "Nested_Mutable_Tuple_Interface_Target",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Tuple_Interface_Target",
-            lineNumber: 348,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ErasedNestedRows")
+    });
+        entries[16] = __builder.CreateData("Nested_Mutable_Tuple_Interface_Target", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Nested_Mutable_Tuple_Interface_Target", 348, 16, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.Runtime.CompilerServices.ITuple, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.Runtime.CompilerServices.ITuple, int>)), false)
+        },
+            new global::TUnit.Core.MethodDataSourceAttribute("ErasedNestedRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.ErasedNestedRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Nested_Mutable_Tuple_Interface_Target", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<global::System.Runtime.CompilerServices.ITuple, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<global::System.Runtime.CompilerServices.ITuple, int>)), false)
-            }),
-            methodIndex: 16,
-            attributeGroupIndex: 0);
-        entries[17] = __builder.Create(
-            methodName: "Private_Mutable_Tuple_Object_Target",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Private_Mutable_Tuple_Object_Target",
-            lineNumber: 361,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("HiddenRows")
+    });
+        entries[17] = __builder.CreateData("Private_Mutable_Tuple_Object_Target", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Private_Mutable_Tuple_Object_Target", 361, 17, 0, Columns_Scrubbed, null, __Sig1(),
+            new global::TUnit.Core.MethodDataSourceAttribute("HiddenRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.HiddenRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Private_Mutable_Tuple_Object_Target", false, __Sig1()),
-            methodIndex: 17,
-            attributeGroupIndex: 0);
-        entries[18] = __builder.Create(
-            methodName: "Long_Mutable_Tuple_Object_Target",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Long_Mutable_Tuple_Object_Target",
-            lineNumber: 377,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("LongErasedRows")
+    });
+        entries[18] = __builder.CreateData("Long_Mutable_Tuple_Object_Target", "TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.Long_Mutable_Tuple_Object_Target", 377, 18, 0, Columns_Scrubbed, null, __Sig1(),
+            new global::TUnit.Core.MethodDataSourceAttribute("LongErasedRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests.LongErasedRows()),
-    },
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.MutableTupleWithOptionalParameterTests), "Long_Mutable_Tuple_Object_Target", false, __Sig1()),
-            methodIndex: 18,
-            attributeGroupIndex: 0);
+    });
     }
 }
 internal static partial class TUnit_TestRegistration
@@ -1909,26 +1634,18 @@ internal static class TUnit_TestProject_Bugs__7212_ConvertedAndGenericTupleOptio
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7212.ConvertedAndGenericTupleOptionalTests>[]
         {
-            __builder.Create(
-                methodName: "Convertible_List_And_Optional",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7212.ConvertedAndGenericTupleOptionalTests.Convertible_List_And_Optional",
-                lineNumber: 441,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("ConvertedRows")
+            __builder.CreateData("Convertible_List_And_Optional", "TUnit.TestProject.Bugs._7212.ConvertedAndGenericTupleOptionalTests.Convertible_List_And_Optional", 441, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("ConvertedRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7212.ConvertedAndGenericTupleOptionalTests.ConvertedRows()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7212.ConvertedAndGenericTupleOptionalTests), "Convertible_List_And_Optional", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, int>), "pair", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, int>)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "extra", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

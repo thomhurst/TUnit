@@ -810,7 +810,7 @@ internal static class TUnit_TestProject_Bugs__7222_ClassRowsGenerateGenericTestA
                 try
                 {
                     instance.MixedArity<string>();
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {
@@ -1376,7 +1376,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.Test<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1461,7 +1461,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         try
         {
             instance.Test<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -1513,7 +1513,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
                 try
                 {
                     instance.Test<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {
@@ -1525,7 +1525,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
                 try
                 {
                     instance.Test<object>(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
+                    return default;
                 }
                 catch (global::System.Exception ex)
                 {
@@ -1827,7 +1827,7 @@ internal static class TUnit_TestProject_Bugs__7222_PointerClassTypeArgumentGener
         try
         {
             instance.GenericMethod<string>();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {

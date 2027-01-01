@@ -17,14 +17,7 @@ internal static class TUnit_TestProject_Bugs__6365_Tests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Typed_MethodDataSource_Uses_Provider_Instance(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._6365.Tests.TestCase>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Typed_MethodDataSource_Uses_Provider_Instance(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._6365.Tests.TestCase>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -69,25 +62,17 @@ internal static class TUnit_TestProject_Bugs__6365_Tests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._6365.Tests>[]
         {
-            __builder.Create(
-                methodName: "Typed_MethodDataSource_Uses_Provider_Instance",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._6365.Tests.Typed_MethodDataSource_Uses_Provider_Instance",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute(typeof(global::TUnit.TestProject.Bugs._6365.Tests.Provider), "GetTestCases")
+            __builder.CreateData("Typed_MethodDataSource_Uses_Provider_Instance", "TUnit.TestProject.Bugs._6365.Tests.Typed_MethodDataSource_Uses_Provider_Instance", 8, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.Bugs._6365.Tests.TestCase), "testCase", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._6365.Tests.TestCase)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute(typeof(global::TUnit.TestProject.Bugs._6365.Tests.Provider), "GetTestCases")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => new global::TUnit.TestProject.Bugs._6365.Tests.Provider().GetTestCases()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._6365.Tests), "Typed_MethodDataSource_Uses_Provider_Instance", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.Bugs._6365.Tests.TestCase), "testCase", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._6365.Tests.TestCase)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

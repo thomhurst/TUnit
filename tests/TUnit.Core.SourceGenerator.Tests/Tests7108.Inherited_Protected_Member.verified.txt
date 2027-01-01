@@ -179,14 +179,7 @@ internal static class TUnit_TestProject_Bugs__7108_InheritedProtectedMemberDataS
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Inherited_Protected_Object_Field_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Inherited_Protected_Object_Field_Yields_A_Row_Per_Element(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -231,25 +224,17 @@ internal static class TUnit_TestProject_Bugs__7108_InheritedProtectedMemberDataS
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7108.InheritedProtectedMemberDataSourceTests>[]
         {
-            __builder.Create(
-                methodName: "Inherited_Protected_Object_Field_Yields_A_Row_Per_Element",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7108.InheritedProtectedMemberDataSourceTests.Inherited_Protected_Object_Field_Yields_A_Row_Per_Element",
-                lineNumber: 38,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("BaseObjectFieldRows")
+            __builder.CreateData("Inherited_Protected_Object_Field_Yields_A_Row_Per_Element", "TUnit.TestProject.Bugs._7108.InheritedProtectedMemberDataSourceTests.Inherited_Protected_Object_Field_Yields_A_Row_Per_Element", 38, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("BaseObjectFieldRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue(dataGeneratorMetadata, static () => typeof(global::TUnit.TestProject.Bugs._7108.InheritedProtectedMemberDataSourceBase).GetField("BaseObjectFieldRows", global::System.Reflection.BindingFlags.Static | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.DeclaredOnly)!.GetValue(null)),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7108.InheritedProtectedMemberDataSourceTests), "Inherited_Protected_Object_Field_Yields_A_Row_Per_Element", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

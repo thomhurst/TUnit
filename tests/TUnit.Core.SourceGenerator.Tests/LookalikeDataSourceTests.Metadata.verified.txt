@@ -755,10 +755,7 @@ internal static class TUnit_TestProject_LookalikeDataSourceTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Custom_property_source_is_used());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Custom_property_source_is_used());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

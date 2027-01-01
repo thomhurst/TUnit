@@ -114,7 +114,7 @@ internal static class TUnit_TestProject_Bugs__7355_ExplicitClassSource_T_Test_Te
         try
         {
             instance.Test();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -212,7 +212,7 @@ internal static class TUnit_TestProject_Bugs__7355_ArgumentsClassSource_T_Test_T
         try
         {
             instance.Test();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {

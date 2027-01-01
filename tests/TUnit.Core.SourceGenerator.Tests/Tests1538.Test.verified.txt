@@ -17,24 +17,8 @@ internal static class TUnit_TestProject_Bugs__1538_Tests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 8)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(8, args.Length);
-                    }
-                    instance.Eight_Args(global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[5]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[6]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[7]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    if (args.Length != 16)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(16, args.Length);
-                    }
-                    instance.SixteenArgs(global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[5]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[6]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[7]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[8]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[9]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[10]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[11]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[12]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[13]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[14]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[15]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 8); instance.Eight_Args(global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[5]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[6]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[7])); return default;
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 16); instance.SixteenArgs(global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[5]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[6]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[7]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[8]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[9]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[10]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[11]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[12]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[13]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[14]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[15])); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -79,66 +63,47 @@ internal static class TUnit_TestProject_Bugs__1538_Tests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._1538.Tests>[]
         {
-            __builder.Create(
-                methodName: "Eight_Args",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._1538.Tests.Eight_Args",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("EightItems")
+            __builder.CreateData("Eight_Args", "TUnit.TestProject.Bugs._1538.Tests.Eight_Args", 8, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "expectedSuccess", new global::TUnit.Core.ConcreteType(typeof(bool)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedError", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT0", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT1", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT2", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT3", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT4", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT5", new global::TUnit.Core.ConcreteType(typeof(string)), true)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("EightItems")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._1538.Tests.EightItems()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1538.Tests), "Eight_Args", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "expectedSuccess", new global::TUnit.Core.ConcreteType(typeof(bool)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedError", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT0", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT1", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT2", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT3", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT4", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "expectedT5", new global::TUnit.Core.ConcreteType(typeof(string)), true)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "SixteenArgs",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._1538.Tests.SixteenArgs",
-                lineNumber: 16,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("SixteenItems")
+    }),
+            __builder.CreateData("SixteenArgs", "TUnit.TestProject.Bugs._1538.Tests.SixteenArgs", 16, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "expectedSuccess", new global::TUnit.Core.ConcreteType(typeof(bool)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item1", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item2", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item3", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item4", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item5", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item6", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item7", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item8", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item9", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item10", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item11", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item12", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item13", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item14", new global::TUnit.Core.ConcreteType(typeof(string)), true),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item15", new global::TUnit.Core.ConcreteType(typeof(string)), true)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("SixteenItems")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._1538.Tests.SixteenItems()),
-    },
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1538.Tests), "SixteenArgs", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "expectedSuccess", new global::TUnit.Core.ConcreteType(typeof(bool)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item1", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item2", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item3", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item4", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item5", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item6", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item7", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item8", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item9", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item10", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item11", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item12", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item13", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item14", new global::TUnit.Core.ConcreteType(typeof(string)), true),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "item15", new global::TUnit.Core.ConcreteType(typeof(string)), true)
-                }),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

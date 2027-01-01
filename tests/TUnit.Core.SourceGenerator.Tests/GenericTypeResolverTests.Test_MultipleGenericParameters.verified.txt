@@ -29,7 +29,7 @@ internal static class TUnit_TestProject_MultiGenericTestClass_T1_T2_TestMethod_T
         try
         {
             instance.TestMethod();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {
@@ -68,7 +68,7 @@ internal static class TUnit_TestProject_MultiGenericTestClass_T1_T2_TestMethod_T
         try
         {
             instance.TestMethod();
-            return default(global::System.Threading.Tasks.ValueTask);
+            return default;
         }
         catch (global::System.Exception ex)
         {

@@ -86,10 +86,7 @@ internal static class TUnit_TestProject_ValueTaskResultTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.GenericValueTaskResult().AsTask());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.GenericValueTaskResult().AsTask());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -133,15 +130,10 @@ internal static class TUnit_TestProject_ValueTaskResultTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.ValueTaskResultTests>[]
         {
-            __builder.Create(
-                methodName: "GenericValueTaskResult",
-                fullyQualifiedName: "TUnit.TestProject.ValueTaskResultTests.GenericValueTaskResult",
-                lineNumber: 5,
-                returnType: typeof(global::System.Threading.Tasks.ValueTask<int>),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+            __builder.CreateData("GenericValueTaskResult", "TUnit.TestProject.ValueTaskResultTests.GenericValueTaskResult", 5, 0, 0, Columns_Scrubbed, typeof(global::System.Threading.Tasks.ValueTask<int>), null),
         };
     }
 }

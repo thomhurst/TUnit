@@ -17,104 +17,18 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 2)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(2, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Transfer(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[1])));
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.SimpleDecimal(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
-                case 2:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.SmallDecimal(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
-                case 3:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.MaxDecimal(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
-                case 4:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.MinDecimal(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
-                case 5:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.ExplicitDecimalValue(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
-                case 6:
-                {
-                    if (args.Length != 3)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(3, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.MultipleDecimals(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[2])));
-                }
-                case 7:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 8:
-                {
-                    if (args.Length != 6)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(6, args.Length);
-                    }
-                    instance.TransactionDiscountCalculations(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[5]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 9:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Equality3(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
-                case 10:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Equality4(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
-                case 11:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.TestMethod(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 2); return new global::System.Threading.Tasks.ValueTask(instance.Transfer(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[1])));
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.SimpleDecimal(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
+                case 2: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.SmallDecimal(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
+                case 3: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.MaxDecimal(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
+                case 4: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.MinDecimal(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
+                case 5: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.ExplicitDecimalValue(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
+                case 6: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 3); return new global::System.Threading.Tasks.ValueTask(instance.MultipleDecimals(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[2])));
+                case 7: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])); return default;
+                case 8: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 6); instance.TransactionDiscountCalculations(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[2]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[3]), global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[4]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[5])); return default;
+                case 9: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Equality3(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
+                case 10: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Equality4(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
+                case 11: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.TestMethod(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -167,6 +81,7 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[12];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -174,172 +89,62 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
     }
     private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.DecimalArgumentTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[] entries)
     {
-        entries[0] = __builder.Create(
-            methodName: "Transfer",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.Transfer",
-            lineNumber: 9,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(2_000m, 123_999.00000000000000001m),
+        entries[0] = __builder.CreateData("Transfer", "TUnit.TestProject.DecimalArgumentTests.Transfer", 9, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "debit", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "credit", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
+        },
+            new global::TUnit.Core.ArgumentsAttribute(2_000m, 123_999.00000000000000001m),
     new global::TUnit.Core.ArgumentsAttribute(2_000.00000000000000001m, 123_999m),
-    new global::TUnit.Core.ArgumentsAttribute(2_000.00000000000000001m, 123_999.00000000000000001m),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Transfer", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "debit", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "credit", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-            }),
-            methodIndex: 0,
-            attributeGroupIndex: 0);
-        entries[1] = __builder.Create(
-            methodName: "SimpleDecimal",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.SimpleDecimal",
-            lineNumber: 29,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(123.456m),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "SimpleDecimal", false, __Sig0()),
-            methodIndex: 1,
-            attributeGroupIndex: 0);
-        entries[2] = __builder.Create(
-            methodName: "SmallDecimal",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.SmallDecimal",
-            lineNumber: 36,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(0.00000000000000001m),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "SmallDecimal", false, __Sig0()),
-            methodIndex: 2,
-            attributeGroupIndex: 0);
-        entries[3] = __builder.Create(
-            methodName: "MaxDecimal",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.MaxDecimal",
-            lineNumber: 43,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("79228162514264337593543950335"),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "MaxDecimal", false, __Sig0()),
-            methodIndex: 3,
-            attributeGroupIndex: 0);
-        entries[4] = __builder.Create(
-            methodName: "MinDecimal",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.MinDecimal",
-            lineNumber: 50,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("-79228162514264337593543950335"),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "MinDecimal", false, __Sig0()),
-            methodIndex: 4,
-            attributeGroupIndex: 0);
-        entries[5] = __builder.Create(
-            methodName: "ExplicitDecimalValue",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.ExplicitDecimalValue",
-            lineNumber: 57,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("123.456"),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "ExplicitDecimalValue", false, __Sig0()),
-            methodIndex: 5,
-            attributeGroupIndex: 0);
-        entries[6] = __builder.Create(
-            methodName: "MultipleDecimals",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.MultipleDecimals",
-            lineNumber: 64,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1.1m, 2.2m, 3.3m),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "MultipleDecimals", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "a", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "b", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "c", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-            }),
-            methodIndex: 6,
-            attributeGroupIndex: 0);
-        entries[7] = __builder.Create(
-            methodName: "Test",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.Test",
-            lineNumber: 73,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(0.5m),
+    new global::TUnit.Core.ArgumentsAttribute(2_000.00000000000000001m, 123_999.00000000000000001m));
+        entries[1] = __builder.CreateData("SimpleDecimal", "TUnit.TestProject.DecimalArgumentTests.SimpleDecimal", 29, 1, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(123.456m));
+        entries[2] = __builder.CreateData("SmallDecimal", "TUnit.TestProject.DecimalArgumentTests.SmallDecimal", 36, 2, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(0.00000000000000001m));
+        entries[3] = __builder.CreateData("MaxDecimal", "TUnit.TestProject.DecimalArgumentTests.MaxDecimal", 43, 3, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute("79228162514264337593543950335"));
+        entries[4] = __builder.CreateData("MinDecimal", "TUnit.TestProject.DecimalArgumentTests.MinDecimal", 50, 4, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute("-79228162514264337593543950335"));
+        entries[5] = __builder.CreateData("ExplicitDecimalValue", "TUnit.TestProject.DecimalArgumentTests.ExplicitDecimalValue", 57, 5, 0, Columns_Scrubbed, null, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute("123.456"));
+        entries[6] = __builder.CreateData("MultipleDecimals", "TUnit.TestProject.DecimalArgumentTests.MultipleDecimals", 64, 6, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "a", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "b", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "c", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
+        },
+            new global::TUnit.Core.ArgumentsAttribute(1.1m, 2.2m, 3.3m));
+        entries[7] = __builder.CreateData("Test", "TUnit.TestProject.DecimalArgumentTests.Test", 73, 7, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "test", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
+        },
+            new global::TUnit.Core.ArgumentsAttribute(0.5m),
     new global::TUnit.Core.ArgumentsAttribute(0.75m),
-    new global::TUnit.Core.ArgumentsAttribute(1m),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Test", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "test", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-            }),
-            methodIndex: 7,
-            attributeGroupIndex: 0);
-        entries[8] = __builder.Create(
-            methodName: "TransactionDiscountCalculations",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.TransactionDiscountCalculations",
-            lineNumber: 82,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(50m, 75m, 70m, 5m, 0m, true),
+    new global::TUnit.Core.ArgumentsAttribute(1m));
+        entries[8] = __builder.CreateData("TransactionDiscountCalculations", "TUnit.TestProject.DecimalArgumentTests.TransactionDiscountCalculations", 82, 8, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "amountPaying", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "invoiceBalance", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "invoiceBalanceDue", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "discountAmount", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "appliedDiscountAmount", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "discountAllowedForUser", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
+        },
+            new global::TUnit.Core.ArgumentsAttribute(50m, 75m, 70m, 5m, 0m, true),
     new global::TUnit.Core.ArgumentsAttribute(70m, 75m, 70m, 5m, 5m, true),
-    new global::TUnit.Core.ArgumentsAttribute(70m, 75m, 70m, 5m, 0m, false),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "TransactionDiscountCalculations", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "amountPaying", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "invoiceBalance", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "invoiceBalanceDue", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "discountAmount", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "appliedDiscountAmount", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "discountAllowedForUser", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
-            }),
-            methodIndex: 8,
-            attributeGroupIndex: 0);
-        entries[9] = __builder.Create(
-            methodName: "Equality3",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.Equality3",
-            lineNumber: 91,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(2_000.00000000000000001m),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Equality3", false, __Sig1()),
-            methodIndex: 9,
-            attributeGroupIndex: 0);
+    new global::TUnit.Core.ArgumentsAttribute(70m, 75m, 70m, 5m, 0m, false));
+        entries[9] = __builder.CreateData("Equality3", "TUnit.TestProject.DecimalArgumentTests.Equality3", 91, 9, 0, Columns_Scrubbed, null, __Sig1(),
+            new global::TUnit.Core.ArgumentsAttribute(2_000.00000000000000001m));
     }
     private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.DecimalArgumentTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[] entries)
     {
-        entries[10] = __builder.Create(
-            methodName: "Equality4",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.Equality4",
-            lineNumber: 104,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(123_999.00000000000000001m),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Equality4", false, __Sig1()),
-            methodIndex: 10,
-            attributeGroupIndex: 0);
-        entries[11] = __builder.Create(
-            methodName: "TestMethod",
-            fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.TestMethod",
-            lineNumber: 119,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(42),
-},
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "TestMethod", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "batchingSize", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
-            }),
-            methodIndex: 11,
-            attributeGroupIndex: 0);
+        entries[10] = __builder.CreateData("Equality4", "TUnit.TestProject.DecimalArgumentTests.Equality4", 104, 10, 0, Columns_Scrubbed, null, __Sig1(),
+            new global::TUnit.Core.ArgumentsAttribute(123_999.00000000000000001m));
+        entries[11] = __builder.CreateData("TestMethod", "TUnit.TestProject.DecimalArgumentTests.TestMethod", 119, 11, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+        {
+        global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "batchingSize", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
+        },
+            new global::TUnit.Core.ArgumentsAttribute(42));
     }
 }
 internal static partial class TUnit_TestRegistration

@@ -17,96 +17,16 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data00(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data01(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 2:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data02(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 3:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data03(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 4:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data04(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 5:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data05(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 6:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data06(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 7:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data07(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 8:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data08(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 9:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data09(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data00(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data01(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 2: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data02(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 3: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data03(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 4: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data04(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 5: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data05(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 6: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data06(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 7: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data07(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 8: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data08(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 9: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data09(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -155,128 +75,29 @@ internal static class TUnit_TestProject_EntryChunking_TenDataDrivenEntryTests__T
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests>[]
         {
-            __builder.Create(
-                methodName: "Data00",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data00",
-                lineNumber: 13,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data00", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data01",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data01",
-                lineNumber: 19,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data01", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data02",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data02",
-                lineNumber: 25,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data02", false, __Sig0()),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data03",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data03",
-                lineNumber: 31,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data03", false, __Sig0()),
-                methodIndex: 3,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data04",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data04",
-                lineNumber: 37,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data04", false, __Sig0()),
-                methodIndex: 4,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data05",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data05",
-                lineNumber: 43,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data05", false, __Sig0()),
-                methodIndex: 5,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data06",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data06",
-                lineNumber: 49,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data06", false, __Sig0()),
-                methodIndex: 6,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data07",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data07",
-                lineNumber: 55,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data07", false, __Sig0()),
-                methodIndex: 7,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data08",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data08",
-                lineNumber: 61,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data08", false, __Sig0()),
-                methodIndex: 8,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Data09",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data09",
-                lineNumber: 67,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests), "Data09", false, __Sig0()),
-                methodIndex: 9,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Data00", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data00", 13, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data01", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data01", 19, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data02", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data02", 25, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data03", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data03", 31, 3, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data04", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data04", 37, 4, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data05", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data05", 43, 5, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data06", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data06", 49, 6, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data07", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data07", 55, 7, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data08", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data08", 61, 8, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
+            __builder.CreateData("Data09", "TUnit.TestProject.EntryChunking.TenDataDrivenEntryTests.Data09", 67, 9, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(1)),
         };
     }
 }
@@ -307,105 +128,17 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data00(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data01(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 2:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data02(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 3:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data03(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 4:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data04(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 5:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data05(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 6:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data06(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 7:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data07(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 8:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data08(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 9:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data09(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 10:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data10(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data00(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data01(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 2: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data02(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 3: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data03(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 4: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data04(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 5: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data05(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 6: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data06(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 7: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data07(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 8: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data08(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 9: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data09(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 10: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data10(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -454,6 +187,7 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests>[11];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -461,141 +195,31 @@ internal static class TUnit_TestProject_EntryChunking_ElevenDataDrivenEntryTests
     }
     private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests>[] entries)
     {
-        entries[0] = __builder.Create(
-            methodName: "Data00",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data00",
-            lineNumber: 78,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data00", false, __Sig0()),
-            methodIndex: 0,
-            attributeGroupIndex: 0);
-        entries[1] = __builder.Create(
-            methodName: "Data01",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data01",
-            lineNumber: 84,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data01", false, __Sig0()),
-            methodIndex: 1,
-            attributeGroupIndex: 0);
-        entries[2] = __builder.Create(
-            methodName: "Data02",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data02",
-            lineNumber: 90,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data02", false, __Sig0()),
-            methodIndex: 2,
-            attributeGroupIndex: 0);
-        entries[3] = __builder.Create(
-            methodName: "Data03",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data03",
-            lineNumber: 96,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data03", false, __Sig0()),
-            methodIndex: 3,
-            attributeGroupIndex: 0);
-        entries[4] = __builder.Create(
-            methodName: "Data04",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data04",
-            lineNumber: 102,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data04", false, __Sig0()),
-            methodIndex: 4,
-            attributeGroupIndex: 0);
-        entries[5] = __builder.Create(
-            methodName: "Data05",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data05",
-            lineNumber: 108,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data05", false, __Sig0()),
-            methodIndex: 5,
-            attributeGroupIndex: 0);
-        entries[6] = __builder.Create(
-            methodName: "Data06",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data06",
-            lineNumber: 114,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data06", false, __Sig0()),
-            methodIndex: 6,
-            attributeGroupIndex: 0);
-        entries[7] = __builder.Create(
-            methodName: "Data07",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data07",
-            lineNumber: 120,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data07", false, __Sig0()),
-            methodIndex: 7,
-            attributeGroupIndex: 0);
-        entries[8] = __builder.Create(
-            methodName: "Data08",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data08",
-            lineNumber: 126,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data08", false, __Sig0()),
-            methodIndex: 8,
-            attributeGroupIndex: 0);
-        entries[9] = __builder.Create(
-            methodName: "Data09",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data09",
-            lineNumber: 132,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data09", false, __Sig0()),
-            methodIndex: 9,
-            attributeGroupIndex: 0);
+        entries[0] = __builder.CreateData("Data00", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data00", 78, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[1] = __builder.CreateData("Data01", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data01", 84, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[2] = __builder.CreateData("Data02", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data02", 90, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[3] = __builder.CreateData("Data03", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data03", 96, 3, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[4] = __builder.CreateData("Data04", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data04", 102, 4, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[5] = __builder.CreateData("Data05", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data05", 108, 5, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[6] = __builder.CreateData("Data06", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data06", 114, 6, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[7] = __builder.CreateData("Data07", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data07", 120, 7, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[8] = __builder.CreateData("Data08", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data08", 126, 8, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[9] = __builder.CreateData("Data09", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data09", 132, 9, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
     }
     private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests>[] entries)
     {
-        entries[10] = __builder.Create(
-            methodName: "Data10",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data10",
-            lineNumber: 138,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests), "Data10", false, __Sig0()),
-            methodIndex: 10,
-            attributeGroupIndex: 0);
+        entries[10] = __builder.CreateData("Data10", "TUnit.TestProject.EntryChunking.ElevenDataDrivenEntryTests.Data10", 138, 10, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
     }
 }
 internal static partial class TUnit_TestRegistration
@@ -625,61 +249,17 @@ internal static class TUnit_TestProject_EntryChunking_ElevenPlainEntryTests__Tes
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.Plain00();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    instance.Plain01();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 2:
-                {
-                    instance.Plain02();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 3:
-                {
-                    instance.Plain03();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 4:
-                {
-                    instance.Plain04();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 5:
-                {
-                    instance.Plain05();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 6:
-                {
-                    instance.Plain06();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 7:
-                {
-                    instance.Plain07();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 8:
-                {
-                    instance.Plain08();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 9:
-                {
-                    instance.Plain09();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 10:
-                {
-                    instance.Plain10();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.Plain00(); return default;
+                case 1: instance.Plain01(); return default;
+                case 2: instance.Plain02(); return default;
+                case 3: instance.Plain03(); return default;
+                case 4: instance.Plain04(); return default;
+                case 5: instance.Plain05(); return default;
+                case 6: instance.Plain06(); return default;
+                case 7: instance.Plain07(); return default;
+                case 8: instance.Plain08(); return default;
+                case 9: instance.Plain09(); return default;
+                case 10: instance.Plain10(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -768,135 +348,31 @@ internal static class TUnit_TestProject_EntryChunking_ManyPlainOneDataDrivenEntr
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.Plain00();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    instance.Plain01();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 2:
-                {
-                    instance.Plain02();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 3:
-                {
-                    instance.Plain03();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 4:
-                {
-                    instance.Plain04();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 5:
-                {
-                    instance.Plain05();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 6:
-                {
-                    instance.Plain06();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 7:
-                {
-                    instance.Plain07();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 8:
-                {
-                    instance.Plain08();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 9:
-                {
-                    instance.Plain09();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 10:
-                {
-                    instance.Plain10();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 11:
-                {
-                    instance.Plain11();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 12:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data12(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 13:
-                {
-                    instance.Plain13();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 14:
-                {
-                    instance.Plain14();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 15:
-                {
-                    instance.Plain15();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 16:
-                {
-                    instance.Plain16();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 17:
-                {
-                    instance.Plain17();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 18:
-                {
-                    instance.Plain18();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 19:
-                {
-                    instance.Plain19();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 20:
-                {
-                    instance.Plain20();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 21:
-                {
-                    instance.Plain21();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 22:
-                {
-                    instance.Plain22();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 23:
-                {
-                    instance.Plain23();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 24:
-                {
-                    instance.Plain24();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.Plain00(); return default;
+                case 1: instance.Plain01(); return default;
+                case 2: instance.Plain02(); return default;
+                case 3: instance.Plain03(); return default;
+                case 4: instance.Plain04(); return default;
+                case 5: instance.Plain05(); return default;
+                case 6: instance.Plain06(); return default;
+                case 7: instance.Plain07(); return default;
+                case 8: instance.Plain08(); return default;
+                case 9: instance.Plain09(); return default;
+                case 10: instance.Plain10(); return default;
+                case 11: instance.Plain11(); return default;
+                case 12: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data12(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 13: instance.Plain13(); return default;
+                case 14: instance.Plain14(); return default;
+                case 15: instance.Plain15(); return default;
+                case 16: instance.Plain16(); return default;
+                case 17: instance.Plain17(); return default;
+                case 18: instance.Plain18(); return default;
+                case 19: instance.Plain19(); return default;
+                case 20: instance.Plain20(); return default;
+                case 21: instance.Plain21(); return default;
+                case 22: instance.Plain22(); return default;
+                case 23: instance.Plain23(); return default;
+                case 24: instance.Plain24(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -942,6 +418,7 @@ internal static class TUnit_TestProject_EntryChunking_ManyPlainOneDataDrivenEntr
             createAttributes: __Attributes,
             filePath: "");
         // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests>[]
         {
             __builder.CreateVoid("Plain00", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain00", 209, 0, 0, Columns_Scrubbed),
@@ -956,21 +433,11 @@ internal static class TUnit_TestProject_EntryChunking_ManyPlainOneDataDrivenEntr
             __builder.CreateVoid("Plain09", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain09", 254, 9, 0, Columns_Scrubbed),
             __builder.CreateVoid("Plain10", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain10", 259, 10, 0, Columns_Scrubbed),
             __builder.CreateVoid("Plain11", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain11", 264, 11, 0, Columns_Scrubbed),
-            __builder.Create(
-                methodName: "Data12",
-                fullyQualifiedName: "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Data12",
-                lineNumber: 269,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-                returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests), "Data12", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-                }),
-                methodIndex: 12,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Data12", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Data12", 269, 12, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1)),
             __builder.CreateVoid("Plain13", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain13", 275, 13, 0, Columns_Scrubbed),
             __builder.CreateVoid("Plain14", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain14", 280, 14, 0, Columns_Scrubbed),
             __builder.CreateVoid("Plain15", "TUnit.TestProject.EntryChunking.ManyPlainOneDataDrivenEntryTests.Plain15", 285, 15, 0, Columns_Scrubbed),
@@ -1013,154 +480,26 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.Plain00();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    instance.Plain01();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 2:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data02(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 3:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data03(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 4:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data04(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 5:
-                {
-                    instance.Plain05();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 6:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data06(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 7:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data07(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 8:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data08(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 9:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data09(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 10:
-                {
-                    instance.Plain10();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 11:
-                {
-                    instance.Plain11();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 12:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data12(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 13:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data13(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 14:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data14(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 15:
-                {
-                    instance.Plain15();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 16:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data16(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 17:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data17(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 18:
-                {
-                    instance.Plain18();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 19:
-                {
-                    instance.Plain19();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.Plain00(); return default;
+                case 1: instance.Plain01(); return default;
+                case 2: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data02(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 3: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data03(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 4: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data04(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 5: instance.Plain05(); return default;
+                case 6: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data06(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 7: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data07(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 8: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data08(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 9: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data09(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 10: instance.Plain10(); return default;
+                case 11: instance.Plain11(); return default;
+                case 12: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data12(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 13: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data13(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 14: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data14(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 15: instance.Plain15(); return default;
+                case 16: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data16(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 17: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data17(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 18: instance.Plain18(); return default;
+                case 19: instance.Plain19(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -1210,6 +549,7 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
             createAttributes: __Attributes,
             filePath: "");
         // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests>[20];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -1219,157 +559,37 @@ internal static class TUnit_TestProject_EntryChunking_InterleavedEntryTests__Tes
     {
         entries[0] = __builder.CreateVoid("Plain00", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain00", 340, 0, 0, Columns_Scrubbed);
         entries[1] = __builder.CreateVoid("Plain01", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain01", 345, 1, 0, Columns_Scrubbed);
-        entries[2] = __builder.Create(
-            methodName: "Data02",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data02",
-            lineNumber: 350,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data02", false, __Sig0()),
-            methodIndex: 2,
-            attributeGroupIndex: 0);
-        entries[3] = __builder.Create(
-            methodName: "Data03",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data03",
-            lineNumber: 356,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data03", false, __Sig0()),
-            methodIndex: 3,
-            attributeGroupIndex: 0);
-        entries[4] = __builder.Create(
-            methodName: "Data04",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data04",
-            lineNumber: 362,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data04", false, __Sig0()),
-            methodIndex: 4,
-            attributeGroupIndex: 0);
+        entries[2] = __builder.CreateData("Data02", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data02", 350, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[3] = __builder.CreateData("Data03", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data03", 356, 3, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[4] = __builder.CreateData("Data04", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data04", 362, 4, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
         entries[5] = __builder.CreateVoid("Plain05", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain05", 368, 5, 0, Columns_Scrubbed);
-        entries[6] = __builder.Create(
-            methodName: "Data06",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data06",
-            lineNumber: 373,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data06", false, __Sig0()),
-            methodIndex: 6,
-            attributeGroupIndex: 0);
-        entries[7] = __builder.Create(
-            methodName: "Data07",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data07",
-            lineNumber: 379,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data07", false, __Sig0()),
-            methodIndex: 7,
-            attributeGroupIndex: 0);
-        entries[8] = __builder.Create(
-            methodName: "Data08",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data08",
-            lineNumber: 385,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data08", false, __Sig0()),
-            methodIndex: 8,
-            attributeGroupIndex: 0);
-        entries[9] = __builder.Create(
-            methodName: "Data09",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data09",
-            lineNumber: 391,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data09", false, __Sig0()),
-            methodIndex: 9,
-            attributeGroupIndex: 0);
+        entries[6] = __builder.CreateData("Data06", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data06", 373, 6, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[7] = __builder.CreateData("Data07", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data07", 379, 7, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[8] = __builder.CreateData("Data08", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data08", 385, 8, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[9] = __builder.CreateData("Data09", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data09", 391, 9, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
         entries[10] = __builder.CreateVoid("Plain10", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain10", 397, 10, 0, Columns_Scrubbed);
         entries[11] = __builder.CreateVoid("Plain11", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain11", 402, 11, 0, Columns_Scrubbed);
-        entries[12] = __builder.Create(
-            methodName: "Data12",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data12",
-            lineNumber: 407,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data12", false, __Sig0()),
-            methodIndex: 12,
-            attributeGroupIndex: 0);
-        entries[13] = __builder.Create(
-            methodName: "Data13",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data13",
-            lineNumber: 413,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data13", false, __Sig0()),
-            methodIndex: 13,
-            attributeGroupIndex: 0);
-        entries[14] = __builder.Create(
-            methodName: "Data14",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data14",
-            lineNumber: 419,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data14", false, __Sig0()),
-            methodIndex: 14,
-            attributeGroupIndex: 0);
+        entries[12] = __builder.CreateData("Data12", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data12", 407, 12, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[13] = __builder.CreateData("Data13", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data13", 413, 13, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[14] = __builder.CreateData("Data14", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data14", 419, 14, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
         entries[15] = __builder.CreateVoid("Plain15", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain15", 425, 15, 0, Columns_Scrubbed);
     }
     private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.InterleavedEntryTests>[] entries)
     {
-        entries[16] = __builder.Create(
-            methodName: "Data16",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data16",
-            lineNumber: 430,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data16", false, __Sig0()),
-            methodIndex: 16,
-            attributeGroupIndex: 0);
-        entries[17] = __builder.Create(
-            methodName: "Data17",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data17",
-            lineNumber: 436,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.InterleavedEntryTests), "Data17", false, __Sig0()),
-            methodIndex: 17,
-            attributeGroupIndex: 0);
+        entries[16] = __builder.CreateData("Data16", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data16", 430, 16, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[17] = __builder.CreateData("Data17", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Data17", 436, 17, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
         entries[18] = __builder.CreateVoid("Plain18", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain18", 442, 18, 0, Columns_Scrubbed);
         entries[19] = __builder.CreateVoid("Plain19", "TUnit.TestProject.EntryChunking.InterleavedEntryTests.Plain19", 447, 19, 0, Columns_Scrubbed);
     }
@@ -1401,605 +621,117 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data000(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data001(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 2:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data002(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 3:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data003(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 4:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data004(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 5:
-                {
-                    instance.Plain005();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 6:
-                {
-                    instance.Plain006();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 7:
-                {
-                    instance.Plain007();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 8:
-                {
-                    instance.Plain008();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 9:
-                {
-                    instance.Plain009();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 10:
-                {
-                    instance.Plain010();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 11:
-                {
-                    instance.Plain011();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 12:
-                {
-                    instance.Plain012();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 13:
-                {
-                    instance.Plain013();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 14:
-                {
-                    instance.Plain014();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 15:
-                {
-                    instance.Plain015();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 16:
-                {
-                    instance.Plain016();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 17:
-                {
-                    instance.Plain017();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 18:
-                {
-                    instance.Plain018();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 19:
-                {
-                    instance.Plain019();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 20:
-                {
-                    instance.Plain020();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 21:
-                {
-                    instance.Plain021();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 22:
-                {
-                    instance.Plain022();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 23:
-                {
-                    instance.Plain023();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 24:
-                {
-                    instance.Plain024();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 25:
-                {
-                    instance.Plain025();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 26:
-                {
-                    instance.Plain026();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 27:
-                {
-                    instance.Plain027();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 28:
-                {
-                    instance.Plain028();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 29:
-                {
-                    instance.Plain029();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 30:
-                {
-                    instance.Plain030();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 31:
-                {
-                    instance.Plain031();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 32:
-                {
-                    instance.Plain032();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 33:
-                {
-                    instance.Plain033();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 34:
-                {
-                    instance.Plain034();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 35:
-                {
-                    instance.Plain035();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 36:
-                {
-                    instance.Plain036();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 37:
-                {
-                    instance.Plain037();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 38:
-                {
-                    instance.Plain038();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 39:
-                {
-                    instance.Plain039();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 40:
-                {
-                    instance.Plain040();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 41:
-                {
-                    instance.Plain041();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 42:
-                {
-                    instance.Plain042();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 43:
-                {
-                    instance.Plain043();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 44:
-                {
-                    instance.Plain044();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 45:
-                {
-                    instance.Plain045();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 46:
-                {
-                    instance.Plain046();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 47:
-                {
-                    instance.Plain047();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 48:
-                {
-                    instance.Plain048();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 49:
-                {
-                    instance.Plain049();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 50:
-                {
-                    instance.Plain050();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 51:
-                {
-                    instance.Plain051();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 52:
-                {
-                    instance.Plain052();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 53:
-                {
-                    instance.Plain053();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 54:
-                {
-                    instance.Plain054();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 55:
-                {
-                    instance.Plain055();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 56:
-                {
-                    instance.Plain056();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 57:
-                {
-                    instance.Plain057();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 58:
-                {
-                    instance.Plain058();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 59:
-                {
-                    instance.Plain059();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 60:
-                {
-                    instance.Plain060();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 61:
-                {
-                    instance.Plain061();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 62:
-                {
-                    instance.Plain062();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 63:
-                {
-                    instance.Plain063();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 64:
-                {
-                    instance.Plain064();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 65:
-                {
-                    instance.Plain065();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 66:
-                {
-                    instance.Plain066();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 67:
-                {
-                    instance.Plain067();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 68:
-                {
-                    instance.Plain068();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 69:
-                {
-                    instance.Plain069();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 70:
-                {
-                    instance.Plain070();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 71:
-                {
-                    instance.Plain071();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 72:
-                {
-                    instance.Plain072();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 73:
-                {
-                    instance.Plain073();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 74:
-                {
-                    instance.Plain074();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 75:
-                {
-                    instance.Plain075();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 76:
-                {
-                    instance.Plain076();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 77:
-                {
-                    instance.Plain077();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 78:
-                {
-                    instance.Plain078();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 79:
-                {
-                    instance.Plain079();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 80:
-                {
-                    instance.Plain080();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 81:
-                {
-                    instance.Plain081();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 82:
-                {
-                    instance.Plain082();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 83:
-                {
-                    instance.Plain083();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 84:
-                {
-                    instance.Plain084();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 85:
-                {
-                    instance.Plain085();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 86:
-                {
-                    instance.Plain086();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 87:
-                {
-                    instance.Plain087();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 88:
-                {
-                    instance.Plain088();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 89:
-                {
-                    instance.Plain089();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 90:
-                {
-                    instance.Plain090();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 91:
-                {
-                    instance.Plain091();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 92:
-                {
-                    instance.Plain092();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 93:
-                {
-                    instance.Plain093();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 94:
-                {
-                    instance.Plain094();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 95:
-                {
-                    instance.Plain095();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 96:
-                {
-                    instance.Plain096();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 97:
-                {
-                    instance.Plain097();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 98:
-                {
-                    instance.Plain098();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 99:
-                {
-                    instance.Plain099();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 100:
-                {
-                    instance.Plain100();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 101:
-                {
-                    instance.Plain101();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 102:
-                {
-                    instance.Plain102();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 103:
-                {
-                    instance.Plain103();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 104:
-                {
-                    instance.Plain104();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 105:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data105(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 106:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data106(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 107:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data107(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 108:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data108(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 109:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data109(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 110:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    instance.Data110(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data000(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data001(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 2: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data002(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 3: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data003(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 4: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data004(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 5: instance.Plain005(); return default;
+                case 6: instance.Plain006(); return default;
+                case 7: instance.Plain007(); return default;
+                case 8: instance.Plain008(); return default;
+                case 9: instance.Plain009(); return default;
+                case 10: instance.Plain010(); return default;
+                case 11: instance.Plain011(); return default;
+                case 12: instance.Plain012(); return default;
+                case 13: instance.Plain013(); return default;
+                case 14: instance.Plain014(); return default;
+                case 15: instance.Plain015(); return default;
+                case 16: instance.Plain016(); return default;
+                case 17: instance.Plain017(); return default;
+                case 18: instance.Plain018(); return default;
+                case 19: instance.Plain019(); return default;
+                case 20: instance.Plain020(); return default;
+                case 21: instance.Plain021(); return default;
+                case 22: instance.Plain022(); return default;
+                case 23: instance.Plain023(); return default;
+                case 24: instance.Plain024(); return default;
+                case 25: instance.Plain025(); return default;
+                case 26: instance.Plain026(); return default;
+                case 27: instance.Plain027(); return default;
+                case 28: instance.Plain028(); return default;
+                case 29: instance.Plain029(); return default;
+                case 30: instance.Plain030(); return default;
+                case 31: instance.Plain031(); return default;
+                case 32: instance.Plain032(); return default;
+                case 33: instance.Plain033(); return default;
+                case 34: instance.Plain034(); return default;
+                case 35: instance.Plain035(); return default;
+                case 36: instance.Plain036(); return default;
+                case 37: instance.Plain037(); return default;
+                case 38: instance.Plain038(); return default;
+                case 39: instance.Plain039(); return default;
+                case 40: instance.Plain040(); return default;
+                case 41: instance.Plain041(); return default;
+                case 42: instance.Plain042(); return default;
+                case 43: instance.Plain043(); return default;
+                case 44: instance.Plain044(); return default;
+                case 45: instance.Plain045(); return default;
+                case 46: instance.Plain046(); return default;
+                case 47: instance.Plain047(); return default;
+                case 48: instance.Plain048(); return default;
+                case 49: instance.Plain049(); return default;
+                case 50: instance.Plain050(); return default;
+                case 51: instance.Plain051(); return default;
+                case 52: instance.Plain052(); return default;
+                case 53: instance.Plain053(); return default;
+                case 54: instance.Plain054(); return default;
+                case 55: instance.Plain055(); return default;
+                case 56: instance.Plain056(); return default;
+                case 57: instance.Plain057(); return default;
+                case 58: instance.Plain058(); return default;
+                case 59: instance.Plain059(); return default;
+                case 60: instance.Plain060(); return default;
+                case 61: instance.Plain061(); return default;
+                case 62: instance.Plain062(); return default;
+                case 63: instance.Plain063(); return default;
+                case 64: instance.Plain064(); return default;
+                case 65: instance.Plain065(); return default;
+                case 66: instance.Plain066(); return default;
+                case 67: instance.Plain067(); return default;
+                case 68: instance.Plain068(); return default;
+                case 69: instance.Plain069(); return default;
+                case 70: instance.Plain070(); return default;
+                case 71: instance.Plain071(); return default;
+                case 72: instance.Plain072(); return default;
+                case 73: instance.Plain073(); return default;
+                case 74: instance.Plain074(); return default;
+                case 75: instance.Plain075(); return default;
+                case 76: instance.Plain076(); return default;
+                case 77: instance.Plain077(); return default;
+                case 78: instance.Plain078(); return default;
+                case 79: instance.Plain079(); return default;
+                case 80: instance.Plain080(); return default;
+                case 81: instance.Plain081(); return default;
+                case 82: instance.Plain082(); return default;
+                case 83: instance.Plain083(); return default;
+                case 84: instance.Plain084(); return default;
+                case 85: instance.Plain085(); return default;
+                case 86: instance.Plain086(); return default;
+                case 87: instance.Plain087(); return default;
+                case 88: instance.Plain088(); return default;
+                case 89: instance.Plain089(); return default;
+                case 90: instance.Plain090(); return default;
+                case 91: instance.Plain091(); return default;
+                case 92: instance.Plain092(); return default;
+                case 93: instance.Plain093(); return default;
+                case 94: instance.Plain094(); return default;
+                case 95: instance.Plain095(); return default;
+                case 96: instance.Plain096(); return default;
+                case 97: instance.Plain097(); return default;
+                case 98: instance.Plain098(); return default;
+                case 99: instance.Plain099(); return default;
+                case 100: instance.Plain100(); return default;
+                case 101: instance.Plain101(); return default;
+                case 102: instance.Plain102(); return default;
+                case 103: instance.Plain103(); return default;
+                case 104: instance.Plain104(); return default;
+                case 105: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data105(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 106: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data106(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 107: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data107(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 108: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data108(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 109: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data109(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
+                case 110: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); instance.Data110(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -2049,6 +781,7 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
             createAttributes: __Attributes,
             filePath: "");
         // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests>[111];
         __FillEntries0(in __builder, entries);
         __FillEntries1(in __builder, entries);
@@ -2056,66 +789,16 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
     }
     private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests>[] entries)
     {
-        entries[0] = __builder.Create(
-            methodName: "Data000",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data000",
-            lineNumber: 458,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data000", false, __Sig0()),
-            methodIndex: 0,
-            attributeGroupIndex: 0);
-        entries[1] = __builder.Create(
-            methodName: "Data001",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data001",
-            lineNumber: 464,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data001", false, __Sig0()),
-            methodIndex: 1,
-            attributeGroupIndex: 0);
-        entries[2] = __builder.Create(
-            methodName: "Data002",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data002",
-            lineNumber: 470,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data002", false, __Sig0()),
-            methodIndex: 2,
-            attributeGroupIndex: 0);
-        entries[3] = __builder.Create(
-            methodName: "Data003",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data003",
-            lineNumber: 476,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data003", false, __Sig0()),
-            methodIndex: 3,
-            attributeGroupIndex: 0);
-        entries[4] = __builder.Create(
-            methodName: "Data004",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data004",
-            lineNumber: 482,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data004", false, __Sig0()),
-            methodIndex: 4,
-            attributeGroupIndex: 0);
+        entries[0] = __builder.CreateData("Data000", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data000", 458, 0, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[1] = __builder.CreateData("Data001", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data001", 464, 1, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[2] = __builder.CreateData("Data002", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data002", 470, 2, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[3] = __builder.CreateData("Data003", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data003", 476, 3, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[4] = __builder.CreateData("Data004", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data004", 482, 4, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
         entries[5] = __builder.CreateVoid("Plain005", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain005", 488, 5, 0, Columns_Scrubbed);
         entries[6] = __builder.CreateVoid("Plain006", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain006", 493, 6, 0, Columns_Scrubbed);
         entries[7] = __builder.CreateVoid("Plain007", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain007", 498, 7, 0, Columns_Scrubbed);
@@ -2219,78 +902,18 @@ internal static class TUnit_TestProject_EntryChunking_LongPlainRunEntryTests__Te
         entries[102] = __builder.CreateVoid("Plain102", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain102", 973, 102, 0, Columns_Scrubbed);
         entries[103] = __builder.CreateVoid("Plain103", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain103", 978, 103, 0, Columns_Scrubbed);
         entries[104] = __builder.CreateVoid("Plain104", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Plain104", 983, 104, 0, Columns_Scrubbed);
-        entries[105] = __builder.Create(
-            methodName: "Data105",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data105",
-            lineNumber: 988,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data105", false, __Sig0()),
-            methodIndex: 105,
-            attributeGroupIndex: 0);
-        entries[106] = __builder.Create(
-            methodName: "Data106",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data106",
-            lineNumber: 994,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data106", false, __Sig0()),
-            methodIndex: 106,
-            attributeGroupIndex: 0);
-        entries[107] = __builder.Create(
-            methodName: "Data107",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data107",
-            lineNumber: 1000,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data107", false, __Sig0()),
-            methodIndex: 107,
-            attributeGroupIndex: 0);
-        entries[108] = __builder.Create(
-            methodName: "Data108",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data108",
-            lineNumber: 1006,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data108", false, __Sig0()),
-            methodIndex: 108,
-            attributeGroupIndex: 0);
-        entries[109] = __builder.Create(
-            methodName: "Data109",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data109",
-            lineNumber: 1012,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data109", false, __Sig0()),
-            methodIndex: 109,
-            attributeGroupIndex: 0);
-        entries[110] = __builder.Create(
-            methodName: "Data110",
-            fullyQualifiedName: "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data110",
-            lineNumber: 1018,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1),
-},
-            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.EntryChunking.LongPlainRunEntryTests), "Data110", false, __Sig0()),
-            methodIndex: 110,
-            attributeGroupIndex: 0);
+        entries[105] = __builder.CreateData("Data105", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data105", 988, 105, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[106] = __builder.CreateData("Data106", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data106", 994, 106, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[107] = __builder.CreateData("Data107", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data107", 1000, 107, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[108] = __builder.CreateData("Data108", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data108", 1006, 108, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[109] = __builder.CreateData("Data109", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data109", 1012, 109, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
+        entries[110] = __builder.CreateData("Data110", "TUnit.TestProject.EntryChunking.LongPlainRunEntryTests.Data110", 1018, 110, 0, Columns_Scrubbed, global::TUnit.Core.TestEntryFactory.VoidReturnType, __Sig0(),
+            new global::TUnit.Core.ArgumentsAttribute(1));
     }
 }
 internal static partial class TUnit_TestRegistration
@@ -2320,50 +943,17 @@ internal static class TUnit_TestProject_EntryChunking_ElevenAsyncTaskEntryTests_
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Plain00());
-                }
-                case 1:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Plain01());
-                }
-                case 2:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Plain02());
-                }
-                case 3:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Plain03());
-                }
-                case 4:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Plain04());
-                }
-                case 5:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Plain05());
-                }
-                case 6:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Plain06());
-                }
-                case 7:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Plain07());
-                }
-                case 8:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Plain08());
-                }
-                case 9:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Plain09());
-                }
-                case 10:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Plain10());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.Plain00());
+                case 1: return new global::System.Threading.Tasks.ValueTask(instance.Plain01());
+                case 2: return new global::System.Threading.Tasks.ValueTask(instance.Plain02());
+                case 3: return new global::System.Threading.Tasks.ValueTask(instance.Plain03());
+                case 4: return new global::System.Threading.Tasks.ValueTask(instance.Plain04());
+                case 5: return new global::System.Threading.Tasks.ValueTask(instance.Plain05());
+                case 6: return new global::System.Threading.Tasks.ValueTask(instance.Plain06());
+                case 7: return new global::System.Threading.Tasks.ValueTask(instance.Plain07());
+                case 8: return new global::System.Threading.Tasks.ValueTask(instance.Plain08());
+                case 9: return new global::System.Threading.Tasks.ValueTask(instance.Plain09());
+                case 10: return new global::System.Threading.Tasks.ValueTask(instance.Plain10());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -2452,50 +1042,17 @@ internal static class TUnit_TestProject_EntryChunking_ElevenAsyncValueTaskEntryT
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return instance.Plain00();
-                }
-                case 1:
-                {
-                    return instance.Plain01();
-                }
-                case 2:
-                {
-                    return instance.Plain02();
-                }
-                case 3:
-                {
-                    return instance.Plain03();
-                }
-                case 4:
-                {
-                    return instance.Plain04();
-                }
-                case 5:
-                {
-                    return instance.Plain05();
-                }
-                case 6:
-                {
-                    return instance.Plain06();
-                }
-                case 7:
-                {
-                    return instance.Plain07();
-                }
-                case 8:
-                {
-                    return instance.Plain08();
-                }
-                case 9:
-                {
-                    return instance.Plain09();
-                }
-                case 10:
-                {
-                    return instance.Plain10();
-                }
+                case 0: return instance.Plain00();
+                case 1: return instance.Plain01();
+                case 2: return instance.Plain02();
+                case 3: return instance.Plain03();
+                case 4: return instance.Plain04();
+                case 5: return instance.Plain05();
+                case 6: return instance.Plain06();
+                case 7: return instance.Plain07();
+                case 8: return instance.Plain08();
+                case 9: return instance.Plain09();
+                case 10: return instance.Plain10();
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -2588,16 +1145,8 @@ internal static class TUnit_TestProject_EntryChunking_SharedClassEntryTests__Tes
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.First();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
-                case 1:
-                {
-                    instance.Second();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.First(); return default;
+                case 1: instance.Second(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

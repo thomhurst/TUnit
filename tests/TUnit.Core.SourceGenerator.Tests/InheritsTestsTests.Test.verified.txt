@@ -24,14 +24,7 @@ internal static class TUnit_TestProject_Bugs__1924_None_BaseClass__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -156,10 +149,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
     {
         try
         {
-            if (args.Length != 1)
-            {
-                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-            }
+            global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
             return new global::System.Threading.Tasks.ValueTask(instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
         }
         catch (global::System.Exception ex)
@@ -248,10 +238,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
     {
         try
         {
-            if (args.Length != 1)
-            {
-                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-            }
+            global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
             return new global::System.Threading.Tasks.ValueTask(instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
         }
         catch (global::System.Exception ex)
@@ -340,10 +327,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
     {
         try
         {
-            if (args.Length != 1)
-            {
-                throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-            }
+            global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
             return new global::System.Threading.Tasks.ValueTask(instance.Test(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
         }
         catch (global::System.Exception ex)

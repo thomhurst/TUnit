@@ -17,11 +17,7 @@ internal static class TUnit_TestProject_TypedDelegateTest__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    instance.TestWithDelegate();
-                    return default(global::System.Threading.Tasks.ValueTask);
-                }
+                case 0: instance.TestWithDelegate(); return default;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }

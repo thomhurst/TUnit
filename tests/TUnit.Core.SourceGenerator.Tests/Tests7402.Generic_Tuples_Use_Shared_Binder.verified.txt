@@ -43,10 +43,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 return new global::System.Threading.Tasks.ValueTask(instance.Single_Tuple_Infers_Generic_Element<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture>)new global::System.Tuple<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture>>(__tupleFallback0) })));
             }
         }
@@ -423,10 +420,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 return new global::System.Threading.Tasks.ValueTask(instance.Reference_Tuple_Infers_Generic_Element<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture, int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.Tuple<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture, int>)new global::System.Tuple<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture, int>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture, int>>(__tupleFallback0) })));
             }
         }
@@ -706,10 +700,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
             }
             else
             {
-                if (args.Length != 1)
-                {
-                    throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                }
+                global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1);
                 return new global::System.Threading.Tasks.ValueTask(instance.Reference_Null_Element_Keeps_Generic_Reference_Type<object>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<object, object, global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 3 } __tupleInput0 => (global::System.Tuple<object, object, global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture>)new global::System.Tuple<object, object, global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture>(global::TUnit.Core.Helpers.CastHelper.Cast<object>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<object>(__tupleInput0[1]), global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture>(__tupleInput0[2])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<object, object, global::TUnit.TestProject.Bugs._7402.GenericMutableTupleInitializerTests.Fixture>>(__tupleFallback0) })));
             }
         }

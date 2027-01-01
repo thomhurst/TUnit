@@ -28,14 +28,7 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Dynamic_Parameter_Receives_Argument(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Dynamic_Parameter_Receives_Argument(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0])));
                 case 1:
                 {
                     switch (args.Length)
@@ -116,10 +109,7 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
                             return new global::System.Threading.Tasks.ValueTask(instance.Dynamic_Generic_And_Array_Parameters_Receive_Data(global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Collections.Generic.List<dynamic>>(args[0]), (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[i]))) : global::System.Array.Empty<object>())));
                     }
                 }
-                case 3:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Dynamic_Constructor_Parameter_And_Property_Are_Set());
-                }
+                case 3: return new global::System.Threading.Tasks.ValueTask(instance.Dynamic_Constructor_Parameter_And_Property_Are_Set());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -186,56 +176,30 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
             },
             filePath: "");
         // CreateVoid, CreateTask and CreateValueTask take, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber.
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>[]
         {
-            __builder.Create(
-                methodName: "Dynamic_Parameter_Receives_Argument",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Parameter_Receives_Argument",
-                lineNumber: 23,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("x"),
-    new global::TUnit.Core.ArgumentsAttribute(5),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests), "Dynamic_Parameter_Receives_Argument", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new global::TUnit.Core.ConcreteType(typeof(object)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Dynamic_Params_Array_Receives_Arguments",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Params_Array_Receives_Arguments",
-                lineNumber: 32,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(1, "a", "b"),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests), "Dynamic_Params_Array_Receives_Arguments", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "first", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(dynamic[]), "values", new global::TUnit.Core.ConcreteType(typeof(dynamic[])), false)
-                }),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Dynamic_Generic_And_Array_Parameters_Receive_Data",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Generic_And_Array_Parameters_Receive_Data",
-                lineNumber: 40,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("CollectionData")
+            __builder.CreateData("Dynamic_Parameter_Receives_Argument", "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Parameter_Receives_Argument", 23, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new global::TUnit.Core.ConcreteType(typeof(object)), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute("x"),
+    new global::TUnit.Core.ArgumentsAttribute(5)),
+            __builder.CreateData("Dynamic_Params_Array_Receives_Arguments", "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Params_Array_Receives_Arguments", 32, 1, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "first", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(dynamic[]), "values", new global::TUnit.Core.ConcreteType(typeof(dynamic[])), false)
+            },
+                new global::TUnit.Core.ArgumentsAttribute(1, "a", "b")),
+            __builder.CreateData("Dynamic_Generic_And_Array_Parameters_Receive_Data", "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Generic_And_Array_Parameters_Receive_Data", 40, 2, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Collections.Generic.List<dynamic>), "list", new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.List<dynamic>)), false),
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(dynamic[]), "array", new global::TUnit.Core.ConcreteType(typeof(dynamic[])), false)
+            },
+                new global::TUnit.Core.MethodDataSourceAttribute("CollectionData")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7165.DynamicParameterTests.CollectionData()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests), "Dynamic_Generic_And_Array_Parameters_Receive_Data", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Collections.Generic.List<dynamic>), "list", new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.List<dynamic>)), false),
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(dynamic[]), "array", new global::TUnit.Core.ConcreteType(typeof(dynamic[])), false)
-                }),
-                methodIndex: 2,
-                attributeGroupIndex: 0),
+    }),
             __builder.CreateTask("Dynamic_Constructor_Parameter_And_Property_Are_Set", "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Constructor_Parameter_And_Property_Are_Set", 48, 3, 0, Columns_Scrubbed),
         };
     }

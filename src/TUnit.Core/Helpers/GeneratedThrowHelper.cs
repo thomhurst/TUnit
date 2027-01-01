@@ -4,19 +4,21 @@ using System.Globalization;
 namespace TUnit.Core.Helpers;
 
 /// <summary>
-/// Builds the argument-count failures that generated test invokers raise. The generated
+/// Checks argument counts for generated test invokers and builds the failures they raise. The generated
 /// <c>__Invoke</c> method of every parameterised test used to carry its own interpolated string for
 /// this, which the compiler had to bind, lower and emit once per test; sharing one method keeps a
 /// single copy of the message construction in TUnit.Core instead.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The methods <em>return</em> the exception rather than throwing it, so the generated code keeps
-/// its <c>throw</c> statement. That matters twice over: a helper that only throws cannot end a
-/// <c>switch</c> section or a value-returning method (<c>[DoesNotReturn]</c> does not affect C#
-/// reachability analysis, so the generated code would not compile), and because the stack trace is
-/// captured at the <c>throw</c>, not at construction, the exception a user sees is thrown from
-/// exactly the same frame as before this helper existed.
+/// A method of fixed arity accepts one count, so its invoker calls <see cref="EnsureArgumentCount"/>
+/// and carries no branch of its own.
+/// </para>
+/// <para>
+/// The other methods <em>return</em> the exception rather than throwing it. They serve invokers that
+/// switch over the count, where the generated code needs a <c>throw</c> statement: a helper that only
+/// throws cannot end a <c>switch</c> section or a value-returning method (<c>[DoesNotReturn]</c> does
+/// not affect C# reachability analysis, so the generated code would not compile).
 /// </para>
 /// <para>
 /// This type exists for generated code only. The message text is part of TUnit's observable
@@ -27,6 +29,20 @@ namespace TUnit.Core.Helpers;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class GeneratedThrowHelper
 {
+    /// <summary>
+    /// Throws the <see cref="ArgumentCount"/> failure unless a test method of fixed arity was handed
+    /// exactly the number of arguments it takes.
+    /// </summary>
+    /// <param name="args">The arguments supplied.</param>
+    /// <param name="expected">The number of arguments the method takes.</param>
+    public static void EnsureArgumentCount(object?[] args, int expected)
+    {
+        if (args.Length != expected)
+        {
+            throw ArgumentCount(expected, args.Length);
+        }
+    }
+
     /// <summary>
     /// The failure for a test method of fixed arity that was handed the wrong number of arguments.
     /// </summary>

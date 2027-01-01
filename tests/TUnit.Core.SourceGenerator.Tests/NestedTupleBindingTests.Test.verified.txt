@@ -541,25 +541,17 @@ internal static class TUnit_TestProject_Bugs__7485_NestedTupleBindingTests__Test
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7485.NestedTupleBindingTests>[]
         {
-            __builder.Create(
-                methodName: "Wrapped",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._7485.NestedTupleBindingTests.Wrapped",
-                lineNumber: 27,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.InstanceMethodDataSourceAttribute("InstanceRow")
+            __builder.CreateData("Wrapped", "TUnit.TestProject.Bugs._7485.NestedTupleBindingTests.Wrapped", 27, 0, 0, Columns_Scrubbed, null, new global::TUnit.Core.ParameterMetadata[]
+            {
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, global::System.ValueTuple<int, object>>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, global::System.ValueTuple<int, object>>)), false)
+            },
+                new global::TUnit.Core.InstanceMethodDataSourceAttribute("InstanceRow")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7485.NestedTupleBindingTests)instance).InstanceRow() ?? global::System.Array.Empty<object>()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7485.NestedTupleBindingTests), "Wrapped", false, new global::TUnit.Core.ParameterMetadata[]
-                {
-                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTuple<int, global::System.ValueTuple<int, object>>), "row", new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<int, global::System.ValueTuple<int, object>>)), false)
-                }),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+    }),
         };
     }
 }

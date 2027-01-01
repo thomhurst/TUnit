@@ -17,22 +17,8 @@ internal static class TUnit_TestProject_DeferEnumerationTests_DeferEnumerationTe
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Deferred(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.DeferredWithRepeat(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Deferred(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.DeferredWithRepeat(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -88,23 +74,15 @@ internal static class TUnit_TestProject_DeferEnumerationTests_DeferEnumerationTe
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.DeferEnumerationTests.DeferEnumerationTests>[]
         {
-            __builder.Create(
-                methodName: "Deferred",
-                fullyQualifiedName: "TUnit.TestProject.DeferEnumerationTests.DeferEnumerationTests.Deferred",
-                lineNumber: 9,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.MethodDataSourceAttribute("TenValues")
+            __builder.CreateData("Deferred", "TUnit.TestProject.DeferEnumerationTests.DeferEnumerationTests.Deferred", 9, 0, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.MethodDataSourceAttribute("TenValues")
     {
         DeferEnumeration = true,
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.DeferEnumerationTests.DeferEnumerationTests.TenValues()),
-    },
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DeferEnumerationTests.DeferEnumerationTests), "Deferred", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
+    }),
             __builder.Create(
                 methodName: "DeferredWithRepeat",
                 fullyQualifiedName: "TUnit.TestProject.DeferEnumerationTests.DeferEnumerationTests.DeferredWithRepeat",

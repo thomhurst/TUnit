@@ -17,22 +17,8 @@ internal static class TUnit_TestProject_Bugs__1603_Tests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Casted_Integer_To_Short_Converts(global::TUnit.Core.Helpers.CastHelper.Cast<short>(args[0])));
-                }
-                case 1:
-                {
-                    if (args.Length != 1)
-                    {
-                        throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount(1, args.Length);
-                    }
-                    return new global::System.Threading.Tasks.ValueTask(instance.Integer_To_Short_Converts(global::TUnit.Core.Helpers.CastHelper.Cast<short>(args[0])));
-                }
+                case 0: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Casted_Integer_To_Short_Converts(global::TUnit.Core.Helpers.CastHelper.Cast<short>(args[0])));
+                case 1: global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, 1); return new global::System.Threading.Tasks.ValueTask(instance.Integer_To_Short_Converts(global::TUnit.Core.Helpers.CastHelper.Cast<short>(args[0])));
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
@@ -81,30 +67,13 @@ internal static class TUnit_TestProject_Bugs__1603_Tests__TestSource
             invokeBody: __Invoke,
             createAttributes: __Attributes,
             filePath: "");
+        // CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType (null for Task), parameterSignature, testDataSources.
         Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._1603.Tests>[]
         {
-            __builder.Create(
-                methodName: "Casted_Integer_To_Short_Converts",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._1603.Tests.Casted_Integer_To_Short_Converts",
-                lineNumber: 8,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute((short) -123),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1603.Tests), "Casted_Integer_To_Short_Converts", false, __Sig0()),
-                methodIndex: 0,
-                attributeGroupIndex: 0),
-            __builder.Create(
-                methodName: "Integer_To_Short_Converts",
-                fullyQualifiedName: "TUnit.TestProject.Bugs._1603.Tests.Integer_To_Short_Converts",
-                lineNumber: 15,
-                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute(-123),
-},
-                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1603.Tests), "Integer_To_Short_Converts", false, __Sig0()),
-                methodIndex: 1,
-                attributeGroupIndex: 0),
+            __builder.CreateData("Casted_Integer_To_Short_Converts", "TUnit.TestProject.Bugs._1603.Tests.Casted_Integer_To_Short_Converts", 8, 0, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute((short) -123)),
+            __builder.CreateData("Integer_To_Short_Converts", "TUnit.TestProject.Bugs._1603.Tests.Integer_To_Short_Converts", 15, 1, 0, Columns_Scrubbed, null, __Sig0(),
+                new global::TUnit.Core.ArgumentsAttribute(-123)),
         };
     }
 }

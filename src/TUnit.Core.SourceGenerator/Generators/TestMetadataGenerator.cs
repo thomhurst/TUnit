@@ -2784,7 +2784,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             {
                 case TestReturnPattern.Void:
                     writer.AppendLine($"{methodCall};");
-                    writer.AppendLine("return default(global::System.Threading.Tasks.ValueTask);");
+                    writer.AppendLine("return default;");
                     break;
                 case TestReturnPattern.ValueTask:
                     writer.AppendLine($"return {methodCall};");
@@ -4580,18 +4580,14 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 .Count(p => !p.HasExplicitDefaultValue && p is { IsOptional: false, IsParams: false });
 
             // A fixed-arity method takes exactly one argument count, so a switch over `args.Length`
-            // would hold a single case. A guard is the same behaviour in far less generated code:
-            // the compiler no longer binds, lowers and emits an interpolated string per test, and
-            // the message comes from one shared helper in TUnit.Core instead.
+            // would hold a single case. One call to a shared guard in TUnit.Core is the same behaviour
+            // without a branch and a throw for the compiler to bind, lower and emit in every test.
+            // Passing the whole call to a shared generic binder as a lambda is shorter still, but costs
+            // more to compile: every lambda adds a method and a cached delegate to the assembly.
             if (requiredParamCount == parametersFromArgs.Length && !hasParams)
             {
                 var fixedArgCount = parametersFromArgs.Length.ToString(CultureInfo.InvariantCulture);
-                writer.AppendLine($"if (args.Length != {fixedArgCount})");
-                writer.AppendLine("{");
-                writer.Indent();
-                writer.AppendLine($"throw global::TUnit.Core.Helpers.GeneratedThrowHelper.ArgumentCount({fixedArgCount}, args.Length);");
-                writer.Unindent();
-                writer.AppendLine("}");
+                writer.AppendLine($"global::TUnit.Core.Helpers.GeneratedThrowHelper.EnsureArgumentCount(args, {fixedArgCount});");
                 GenerateInvocation(parametersFromArgs.Length);
             }
             else
@@ -5014,7 +5010,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     }
 
     /// <summary>
-    /// Pre-generates the block for a test method's case in the class-level __Invoke switch.
+    /// Pre-generates the body of a test method's case in the class-level __Invoke switch: its statements on
+    /// one line when they are all simple, otherwise a block.
     /// The <c>case N:</c> label is written when the per-class source is emitted, because the
     /// method index is only known once the class's methods are grouped.
     /// </summary>
@@ -5031,7 +5028,33 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         writer.Unindent();
         writer.AppendLine("}");
 
-        return writer.ToString();
+        var block = writer.ToString();
+        return TryJoinSimpleStatements(block) ?? block;
+    }
+
+    /// <summary>
+    /// Joins the statements of a block into one line without braces, or returns null when a line of the block
+    /// is not a complete statement or declares a local, whose name would clash with that of another case.
+    /// Most tests need two or three statements, so the braces and indentation would outweigh them.
+    /// </summary>
+    private static string? TryJoinSimpleStatements(string block)
+    {
+        var lines = block.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        var joined = new StringBuilder(block.Length);
+
+        // The first and last line are the braces.
+        for (var i = 1; i < lines.Length - 1; i++)
+        {
+            var line = lines[i].Trim();
+            if (!line.EndsWith(";", StringComparison.Ordinal) || line.StartsWith("var ", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            joined.Append(i == 1 ? "" : " ").Append(line);
+        }
+
+        return joined.ToString();
     }
 
     /// <summary>
@@ -5446,8 +5469,16 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             writer.Indent();
             foreach (var method in classGroup.Methods)
             {
-                writer.AppendLine($"case {method.MethodIndex.ToString(CultureInfo.InvariantCulture)}:");
-                writer.AppendRaw(method.InvokeBodyCode);
+                var caseLabel = $"case {method.MethodIndex.ToString(CultureInfo.InvariantCulture)}:";
+                if (method.InvokeBodyCode[0] == '{')
+                {
+                    writer.AppendLine(caseLabel);
+                    writer.AppendRaw(method.InvokeBodyCode);
+                }
+                else
+                {
+                    writer.AppendLine($"{caseLabel} {method.InvokeBodyCode}");
+                }
             }
             writer.AppendLine("default:");
             writer.Indent();
@@ -5524,6 +5555,10 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             if (HasPlainEntry(classGroup))
             {
                 writer.AppendLine(PlainEntryArgumentOrderComment);
+            }
+            if (HasDataEntry(classGroup))
+            {
+                writer.AppendLine(DataEntryArgumentOrderComment);
             }
             if (ShouldChunkEntries(classGroup))
             {
@@ -5697,11 +5732,77 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         return false;
     }
 
+    /// <summary>
+    /// True when data sources, parameters and a return type are all an entry adds to a plain one, in
+    /// the form <c>TestEntryBuilder&lt;T&gt;.CreateData</c> takes them.
+    /// </summary>
+    private static bool IsDataEntry(TestMethodSourceCode method, ClassTestGroup classGroup)
+    {
+        if (!HasNestedConstruction(method)
+            || method.DependenciesCode != null
+            || method.FilterDataArgumentsCode.Length != 0
+            || method.FilePath != classGroup.ClassFilePath)
+        {
+            return false;
+        }
+
+        // CreateData attaches the parameters itself, as those of a public instance method declared on the
+        // test class. Methods that are attached any other way keep their explicit attach call.
+        if (method.ParametersAttachCode != null
+            && method.ParametersAttachCode != $"global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof({classGroup.ClassFullyQualified}), \"{method.MethodName}\", false, ")
+        {
+            return false;
+        }
+
+        return method.TestDataSourcesCode == null || GetDataSourceArguments(method.TestDataSourcesCode) != null;
+    }
+
+    /// <summary>
+    /// The elements of an array expression from <see cref="PreGenerateMethodDataSourcesExpression"/>, without
+    /// the comma after the last one, so that they can be passed as separate arguments. Returns null when an
+    /// invalid data source left a comment there instead of an expression: an array initializer accepts the
+    /// comma before it, an argument list does not.
+    /// </summary>
+    private static string? GetDataSourceArguments(string arrayExpression)
+    {
+        var start = arrayExpression.IndexOf('{') + 1;
+        var elements = arrayExpression.Substring(start, arrayExpression.LastIndexOf('}') - start).Trim();
+        return elements.EndsWith(",", StringComparison.Ordinal) ? elements.Substring(0, elements.Length - 1) : null;
+    }
+
+    /// <summary>
+    /// Documents the positional argument list of <c>CreateData</c> in the generated file, once per class
+    /// like <see cref="PlainEntryArgumentOrderComment"/>.
+    /// </summary>
+    private const string DataEntryArgumentOrderComment =
+        "// CreateData takes, in order: methodName, fullyQualifiedName, lineNumber, methodIndex, "
+        + "attributeGroupIndex, startColumnNumber, endLineNumber, endColumnNumber, returnType "
+        + "(null for Task), parameterSignature, testDataSources.";
+
+    private static bool HasDataEntry(ClassTestGroup classGroup)
+    {
+        foreach (var method in classGroup.Methods)
+        {
+            if (IsDataEntry(method, classGroup))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void WriteTestEntryFactoryCall(CodeWriter writer, ClassTestGroup classGroup, TestMethodSourceCode method, string terminator)
     {
         if (IsPlainEntry(method, classGroup.ClassFilePath))
         {
             WritePlainTestEntryFactoryCall(writer, method, terminator);
+            return;
+        }
+
+        if (IsDataEntry(method, classGroup))
+        {
+            WriteDataTestEntryFactoryCall(writer, method, terminator);
             return;
         }
 
@@ -5722,10 +5823,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
         if (method.ReturnType != StandardReturnType.Task)
         {
-            var returnType = method.CustomReturnTypeCode ?? (method.ReturnType == StandardReturnType.Void
-                ? "global::TUnit.Core.TestEntryFactory.VoidReturnType"
-                : "global::TUnit.Core.TestEntryFactory.ValueTaskReturnType");
-            writer.AppendLine($"returnType: {returnType},");
+            writer.AppendLine($"returnType: {GetReturnTypeArgument(method)},");
         }
         if (method.ParametersArrayCode != null)
         {
@@ -5742,6 +5840,60 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         writer.AppendLine($"attributeGroupIndex: {method.AttributeGroupIndex.ToString(CultureInfo.InvariantCulture)}){terminator}");
         writer.Unindent();
     }
+
+    /// <summary>
+    /// The return type argument of <c>Create</c> and <c>CreateData</c>, which both read null as Task.
+    /// </summary>
+    private static string GetReturnTypeArgument(TestMethodSourceCode method) =>
+        method.CustomReturnTypeCode ?? method.ReturnType switch
+        {
+            StandardReturnType.Void => "global::TUnit.Core.TestEntryFactory.VoidReturnType",
+            StandardReturnType.ValueTask => "global::TUnit.Core.TestEntryFactory.ValueTaskReturnType",
+            _ => "null"
+        };
+
+    /// <summary>
+    /// Writes an entry with data sources, parameters or a return type as a <c>CreateData</c> call with
+    /// positional arguments, for the reasons given on <see cref="WritePlainTestEntryFactoryCall"/>.
+    /// </summary>
+    /// <remarks>
+    /// The order must match <c>TestEntryBuilder&lt;T&gt;.CreateData</c>. As with the plain factories, the
+    /// snapshot tests and <c>TestEntryBuilderTests</c> pin it, because a wrong order still compiles.
+    /// </remarks>
+    private static void WriteDataTestEntryFactoryCall(CodeWriter writer, TestMethodSourceCode method, string terminator)
+    {
+        var signature = method.ParametersArrayCode switch
+        {
+            null => "null",
+            _ when method.ParameterSignatureIndex >= 0 => $"__Sig{method.ParameterSignatureIndex.ToString(CultureInfo.InvariantCulture)}()",
+            var arrayCode => arrayCode
+        };
+
+        var call = $"__builder.CreateData({FormatPositionalEntryArguments(method)}, {GetReturnTypeArgument(method)}, {signature}";
+        if (method.TestDataSourcesCode is null)
+        {
+            writer.AppendRaw($"{call}){terminator}");
+            return;
+        }
+
+        writer.AppendRaw($"{call},");
+        writer.Indent();
+        // Not AppendRaw, which would indent the lines of a multi-line string literal.
+        writer.AppendLine($"{GetDataSourceArguments(method.TestDataSourcesCode)}){terminator}");
+        writer.Unindent();
+    }
+
+    /// <summary>
+    /// The arguments every positional entry factory starts with.
+    /// </summary>
+    private static string FormatPositionalEntryArguments(TestMethodSourceCode method) =>
+        $"\"{EscapeString(method.MethodName)}\", \"{EscapeString(method.FullyQualifiedName)}\", "
+        + $"{method.LineNumber.ToString(CultureInfo.InvariantCulture)}, "
+        + $"{method.MethodIndex.ToString(CultureInfo.InvariantCulture)}, "
+        + $"{method.AttributeGroupIndex.ToString(CultureInfo.InvariantCulture)}, "
+        + $"{method.StartColumnNumber.ToString(CultureInfo.InvariantCulture)}, "
+        + $"{method.EndLineNumber.ToString(CultureInfo.InvariantCulture)}, "
+        + $"{method.EndColumnNumber.ToString(CultureInfo.InvariantCulture)}";
 
     /// <summary>
     /// Writes a plain entry as a single call with positional arguments.
@@ -5772,14 +5924,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             _ => throw new InvalidOperationException()
         };
 
-        writer.AppendLine(
-            $"__builder.{factory}(\"{EscapeString(method.MethodName)}\", \"{EscapeString(method.FullyQualifiedName)}\", "
-            + $"{method.LineNumber.ToString(CultureInfo.InvariantCulture)}, "
-            + $"{method.MethodIndex.ToString(CultureInfo.InvariantCulture)}, "
-            + $"{method.AttributeGroupIndex.ToString(CultureInfo.InvariantCulture)}, "
-            + $"{method.StartColumnNumber.ToString(CultureInfo.InvariantCulture)}, "
-            + $"{method.EndLineNumber.ToString(CultureInfo.InvariantCulture)}, "
-            + $"{method.EndColumnNumber.ToString(CultureInfo.InvariantCulture)}){terminator}");
+        writer.AppendLine($"__builder.{factory}({FormatPositionalEntryArguments(method)}){terminator}");
     }
 
     private enum TestReturnPattern
@@ -5828,7 +5973,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         {
             case TestReturnPattern.Void:
                 writer.AppendLine($"{methodCall};");
-                writer.AppendLine("return default(global::System.Threading.Tasks.ValueTask);");
+                writer.AppendLine("return default;");
                 break;
 
             case TestReturnPattern.ValueTask:
@@ -5851,7 +5996,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 writer.AppendLine("{");
                 writer.Indent();
                 writer.AppendLine($"var __tunit_methodResult = {methodCall};");
-                writer.AppendLine("if (__tunit_methodResult == null) return default(global::System.Threading.Tasks.ValueTask);");
+                writer.AppendLine("if (__tunit_methodResult == null) return default;");
                 writer.AppendLine("return global::TUnit.Core.AsyncConvert.ConvertObject(__tunit_methodResult);");
                 writer.Unindent();
                 writer.AppendLine("}");

@@ -17,30 +17,12 @@ internal static class TUnit_TestProject_PriorityFilteringTests__TestSource
         {
             switch (methodIndex)
             {
-                case 0:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.High_1());
-                }
-                case 1:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.High_2());
-                }
-                case 2:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.High_3());
-                }
-                case 3:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Medium_1());
-                }
-                case 4:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Medium_2());
-                }
-                case 5:
-                {
-                    return new global::System.Threading.Tasks.ValueTask(instance.Low_1());
-                }
+                case 0: return new global::System.Threading.Tasks.ValueTask(instance.High_1());
+                case 1: return new global::System.Threading.Tasks.ValueTask(instance.High_2());
+                case 2: return new global::System.Threading.Tasks.ValueTask(instance.High_3());
+                case 3: return new global::System.Threading.Tasks.ValueTask(instance.Medium_1());
+                case 4: return new global::System.Threading.Tasks.ValueTask(instance.Medium_2());
+                case 5: return new global::System.Threading.Tasks.ValueTask(instance.Low_1());
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(methodIndex));
             }
