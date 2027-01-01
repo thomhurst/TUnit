@@ -27,7 +27,7 @@ internal static class GitHubArtifactUploader
         var (workflowRunBackendId, workflowJobRunBackendId) = ExtractBackendIds(runtimeToken);
         if (workflowRunBackendId is null || workflowJobRunBackendId is null)
         {
-            Console.WriteLine("Warning: Could not extract backend IDs from ACTIONS_RUNTIME_TOKEN");
+            ReporterConsole.Out.WriteLine("Warning: Could not extract backend IDs from ACTIONS_RUNTIME_TOKEN");
             return null;
         }
 
@@ -87,7 +87,7 @@ internal static class GitHubArtifactUploader
 
         if (signedUploadUrl is null)
         {
-            Console.WriteLine("Warning: CreateArtifact failed — could not obtain signed upload URL");
+            ReporterConsole.Out.WriteLine("Warning: CreateArtifact failed — could not obtain signed upload URL");
             return null;
         }
 
@@ -116,7 +116,7 @@ internal static class GitHubArtifactUploader
 
         if (uploadSucceeded is not true)
         {
-            Console.WriteLine("Warning: Blob upload failed — skipping artifact finalization");
+            ReporterConsole.Out.WriteLine("Warning: Blob upload failed — skipping artifact finalization");
             return null;
         }
 
@@ -195,7 +195,7 @@ internal static class GitHubArtifactUploader
         var days = retentionDays.Value;
         if (maxRetentionDays is > 0 && days > maxRetentionDays.Value)
         {
-            Console.WriteLine($"Warning: TUNIT_ARTIFACT_RETENTION_DAYS ({days}) exceeds the repository maximum ({maxRetentionDays.Value}); clamping to {maxRetentionDays.Value}.");
+            ReporterConsole.Out.WriteLine($"Warning: TUNIT_ARTIFACT_RETENTION_DAYS ({days}) exceeds the repository maximum ({maxRetentionDays.Value}); clamping to {maxRetentionDays.Value}.");
             days = maxRetentionDays.Value;
         }
 
@@ -284,7 +284,7 @@ internal static class GitHubArtifactUploader
             {
                 if (attempt == MaxRetries - 1)
                 {
-                    Console.WriteLine($"Warning: GitHub artifact upload step failed after {MaxRetries} attempts: {ex.Message}");
+                    ReporterConsole.Out.WriteLine($"Warning: GitHub artifact upload step failed after {MaxRetries} attempts: {ex.Message}");
                     return default;
                 }
 

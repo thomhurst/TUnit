@@ -502,14 +502,14 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
             serverUrl: serverUrl,
             mergedReportHint: $"📄 Combined HTML report: `{AggregatedSummaryWriter.Code(mergedReportPath, inTable: false)}` — upload it as an artifact to keep it after the job.");
 
-        GitHubSummaryRegion.ReplaceOrAppend(_outputSummaryFilePath, content, MaxFileSizeInBytes);
+        GitHubSummaryRegion.ReplaceOrAppend(_outputSummaryFilePath, content, MaxFileSizeInBytes, ReporterConsole.Out);
     }
 
     internal void ClearAggregatedSummary()
     {
         if (_outputSummaryFilePath is not null)
         {
-            GitHubSummaryRegion.ReplaceOrAppend(_outputSummaryFilePath, string.Empty, MaxFileSizeInBytes);
+            GitHubSummaryRegion.ReplaceOrAppend(_outputSummaryFilePath, string.Empty, MaxFileSizeInBytes, ReporterConsole.Out);
         }
     }
 
@@ -525,7 +525,7 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
 
         if (newSize > MaxFileSizeInBytes)
         {
-            Console.WriteLine("Appending to the GitHub Step Summary would exceed the 1MB file size limit.");
+            ReporterConsole.Out.WriteLine("Appending to the GitHub Step Summary would exceed the 1MB file size limit.");
             return;
         }
 
@@ -557,7 +557,7 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
                 var jitter = random.Next(0, EngineDefaults.MaxRetryJitterMs);
                 var delay = (int)(baseDelay + jitter);
                 
-                Console.WriteLine($"GitHub Summary file is locked, retrying in {delay}ms (attempt {attempt}/{maxAttempts})");
+                ReporterConsole.Out.WriteLine($"GitHub Summary file is locked, retrying in {delay}ms (attempt {attempt}/{maxAttempts})");
                 await Task.Delay(delay);
             }
         }

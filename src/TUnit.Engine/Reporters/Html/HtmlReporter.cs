@@ -327,7 +327,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Warning: HTML report generation failed: {ex.Message}");
+            ReporterConsole.Out.WriteLine($"Warning: HTML report generation failed: {ex.Message}");
         }
         finally
         {
@@ -391,7 +391,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Warning: Failed to write JSON report sidecar: {ex.Message}");
+            ReporterConsole.Out.WriteLine($"Warning: Failed to write JSON report sidecar: {ex.Message}");
         }
 
         if (aggregator is null)
@@ -456,7 +456,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Warning: Report aggregation failed: {ex.Message}");
+            ReporterConsole.Out.WriteLine($"Warning: Report aggregation failed: {ex.Message}");
         }
     }
 
@@ -509,7 +509,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.WriteLine($"Warning: Report aggregation cleanup failed: {ex.Message}");
+            ReporterConsole.Out.WriteLine($"Warning: Report aggregation cleanup failed: {ex.Message}");
         }
     }
 
@@ -528,7 +528,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
         }
 
         aggregator.WriteMergedHtml(suites);
-        Console.WriteLine($"Merged HTML test report ({suites.Count} {(suites.Count == 1 ? "suite" : "suites")} so far) written to: {aggregator.MergedReportPath}");
+        ReporterConsole.Out.WriteLine($"Merged HTML test report ({suites.Count} {(suites.Count == 1 ? "suite" : "suites")} so far) written to: {aggregator.MergedReportPath}");
 
         // The step summary is rewritten in the same lock cycle: one env parse, one
         // lock acquisition and one sidecar scan per process for both merged outputs.
@@ -546,7 +546,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Warning: Failed to remove disabled report file: {ex.Message}");
+            ReporterConsole.Out.WriteLine($"Warning: Failed to remove disabled report file: {ex.Message}");
         }
     }
 
@@ -1276,7 +1276,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
 #else
                 File.WriteAllText(path, content, Encoding.UTF8);
 #endif
-                Console.WriteLine($"HTML test report written to: {path}");
+                ReporterConsole.Out.WriteLine($"HTML test report written to: {path}");
                 return true;
             }
             catch (IOException ex) when (attempt < maxAttempts && FileLockDetection.IsFileLocked(ex))
@@ -1285,12 +1285,12 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
                 var jitter = Random.Shared.Next(0, EngineDefaults.MaxRetryJitterMs);
                 var delay = (int)(baseDelay + jitter);
 
-                Console.WriteLine($"HTML report file is locked, retrying in {delay}ms (attempt {attempt}/{maxAttempts})");
+                ReporterConsole.Out.WriteLine($"HTML report file is locked, retrying in {delay}ms (attempt {attempt}/{maxAttempts})");
                 await Task.Delay(delay, cancellationToken);
             }
         }
 
-        Console.WriteLine($"Failed to write HTML test report to: {path} after {maxAttempts} attempts");
+        ReporterConsole.Out.WriteLine($"Failed to write HTML test report to: {path} after {maxAttempts} attempts");
         return false;
     }
 
@@ -1326,7 +1326,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
 
         if (showUploadTip)
         {
-            Console.WriteLine("Tip: To enable automatic HTML report artifact upload, see https://tunit.dev/docs/guides/html-report#enabling-automatic-artifact-upload");
+            ReporterConsole.Out.WriteLine("Tip: To enable automatic HTML report artifact upload, see https://tunit.dev/docs/guides/html-report#enabling-automatic-artifact-upload");
         }
         else if (hasRuntimeToken)
         {
@@ -1337,12 +1337,12 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
 
                 if (artifactId is not null)
                 {
-                    Console.WriteLine($"HTML report uploaded as GitHub artifact (ID: {artifactId})");
+                    ReporterConsole.Out.WriteLine($"HTML report uploaded as GitHub artifact (ID: {artifactId})");
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Warning: Failed to upload HTML report artifact: {ex.Message}");
+                ReporterConsole.Out.WriteLine($"Warning: Failed to upload HTML report artifact: {ex.Message}");
             }
         }
 
@@ -1385,7 +1385,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
             return days;
         }
 
-        Console.WriteLine($"Warning: Ignoring invalid {EnvironmentConstants.ArtifactRetentionDays} value '{raw}' (expected a positive integer number of days).");
+        ReporterConsole.Out.WriteLine($"Warning: Ignoring invalid {EnvironmentConstants.ArtifactRetentionDays} value '{raw}' (expected a positive integer number of days).");
         return null;
     }
 
