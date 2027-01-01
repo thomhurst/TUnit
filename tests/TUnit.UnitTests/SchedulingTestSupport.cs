@@ -346,6 +346,11 @@ internal static class SchedulingTestSupport
 
         public List<AbstractExecutableTest> Unschedulable { get; } = [];
 
+        /// <summary>Completes once the dispatcher has reported tests it cannot schedule.</summary>
+        public Task UnschedulableReported => _unschedulableReported.Task;
+
+        private readonly TaskCompletionSource _unschedulableReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>Where the dispatcher learns whether a scope is being opened; fixtures only by default.</summary>
         public IScopeOpenings? Scopes { get; set; }
 
@@ -354,9 +359,6 @@ internal static class SchedulingTestSupport
 
         /// <summary>Thrown when the dispatcher reports tests it cannot schedule.</summary>
         public Exception? ReportFailure { get; set; }
-
-        /// <summary>Whether <see cref="RunAsync"/> has returned.</summary>
-        public bool Returned { get; private set; }
 
         public async Task RunAsync(IEnumerable<AbstractExecutableTest> tests, CancellationToken cancellationToken = default)
         {
@@ -371,19 +373,13 @@ internal static class SchedulingTestSupport
                 (stuck, _) =>
                 {
                     Unschedulable.AddRange(stuck);
+                    _unschedulableReported.TrySetResult();
                     return ReportFailure is { } failure ? throw failure : default;
                 },
                 CreateQuietLogger(),
                 Scopes);
 
-            try
-            {
-                await dispatcher.RunAsync(nodes, cancellationToken).WaitAsync(TimeSpan.FromMinutes(2));
-            }
-            finally
-            {
-                Returned = true;
-            }
+            await dispatcher.RunAsync(nodes, cancellationToken).WaitAsync(TimeSpan.FromMinutes(2));
         }
     }
 

@@ -51,11 +51,12 @@ public class BeforeHookTaskCacheTests
 
         try
         {
-            await Assert.That(hookRunning.Wait(TimeSpan.FromSeconds(30))).IsTrue();
-            var opening = Task.Run<Task?>(() => cache.Opening(SomeAssembly));
-            var answered = await Task.WhenAny(opening, Task.Delay(TimeSpan.FromSeconds(5))) == opening;
-            await Assert.That(answered).IsTrue();
-            await Assert.That((await opening) is null).IsTrue();
+            await Assert.That(hookRunning.Wait(TimeSpan.FromMinutes(1))).IsTrue();
+
+            // Asked on this thread: were it to wait for the hook, it would only answer once the
+            // hook gave up waiting and returned, and the answer would then not be null.
+            var opening = cache.Opening(SomeAssembly);
+            await Assert.That(opening is null).IsTrue();
         }
         finally
         {

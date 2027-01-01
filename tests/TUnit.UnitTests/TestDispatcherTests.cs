@@ -657,6 +657,7 @@ public class TestDispatcherTests
         var bystanderRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         harness.Coordinator.SetExecutionTask(bystander, bystanderRelease.Task);
         var added = new List<AbstractExecutableTest>();
+        var bothAdded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var bothAdders = Task.WhenAll(harness.Coordinator.Started(first), harness.Coordinator.Started(second));
         harness.Coordinator.OnStart = test =>
         {
@@ -668,16 +669,22 @@ public class TestDispatcherTests
 
         var run = harness.RunAsync([first, second, bystander]);
 
-        // While a g1 test that added nothing runs, the g2 tests must not overlap it.
-        await Task.WhenAll(bothAdders, harness.Coordinator.Started(bystander)).WaitAsync(HangTimeout);
-        await Task.Delay(200);
-        await Assert.That(added.Sum(harness.Coordinator.GetCallCount)).IsEqualTo(0);
+        // While a g1 test that added nothing runs, the g2 tests must not overlap it. Checked
+        // once both are queued (the run checks it in full below, once it has ended).
+        await Task.WhenAll(bothAdded.Task, harness.Coordinator.Started(bystander)).WaitAsync(HangTimeout);
+        AbstractExecutableTest[] queued;
+        lock (added)
+        {
+            queued = added.ToArray();
+        }
+
+        await Assert.That(queued.Sum(harness.Coordinator.GetCallCount)).IsEqualTo(0);
 
         bystanderRelease.SetResult();
         await run;
         await Assert.That(first.State).IsEqualTo(TestState.Passed);
         await Assert.That(second.State).IsEqualTo(TestState.Passed);
-        foreach (var dynamic in added)
+        foreach (var dynamic in queued)
         {
             await Assert.That(harness.Coordinator.Overlapped(dynamic, bystander)).IsFalse();
         }
@@ -686,12 +693,16 @@ public class TestDispatcherTests
         {
             await bothAdders;
             var dynamic = CreateTest(adder.TestId + "-added", addedBy: adder, constraints: Group("g2"));
+            harness.Queue.Enqueue(dynamic);
             lock (added)
             {
                 added.Add(dynamic);
+                if (added.Count == 2)
+                {
+                    bothAdded.SetResult();
+                }
             }
 
-            harness.Queue.Enqueue(dynamic);
             await harness.Coordinator.Started(dynamic);
         }
     }
@@ -717,15 +728,21 @@ public class TestDispatcherTests
             }
         };
 
-        var run = harness.RunAsync([adder, running]);
-        await harness.Coordinator.Started(running).WaitAsync(HangTimeout);
-        await Task.Delay(300);
-        await Assert.That(harness.Returned).IsFalse();
+        var runningEndedFirst = false;
+        var run = RunThenCheckAsync();
+        await Task.WhenAll(harness.Coordinator.Started(running), harness.UnschedulableReported).WaitAsync(HangTimeout);
 
         release.SetResult();
         await run;
+        await Assert.That(runningEndedFirst).IsTrue();
         await Assert.That(harness.Unschedulable).Contains(added);
         await Assert.That(running.State).IsEqualTo(TestState.Passed);
+
+        async Task RunThenCheckAsync()
+        {
+            await harness.RunAsync([adder, running]);
+            runningEndedFirst = running.State == TestState.Passed;
+        }
     }
 
     // Any other failure of the dispatcher itself ends the run with that error, but only once
@@ -748,14 +765,26 @@ public class TestDispatcherTests
             }
         };
 
-        var run = harness.RunAsync([adder, running]);
-        await harness.Coordinator.Started(running).WaitAsync(HangTimeout);
-        await Task.Delay(300);
-        await Assert.That(harness.Returned).IsFalse();
+        var runningEndedFirst = false;
+        var run = RunThenCheckAsync();
+        await Task.WhenAll(harness.Coordinator.Started(running), harness.UnschedulableReported).WaitAsync(HangTimeout);
 
         release.SetResult();
         await Assert.That(async () => await run).Throws<InvalidOperationException>().WithMessage("reporting failed");
+        await Assert.That(runningEndedFirst).IsTrue();
         await Assert.That(running.State).IsEqualTo(TestState.Passed);
+
+        async Task RunThenCheckAsync()
+        {
+            try
+            {
+                await harness.RunAsync([adder, running]);
+            }
+            finally
+            {
+                runningEndedFirst = running.State == TestState.Passed;
+            }
+        }
     }
 
     // A test added once the run is over would never run: the queue refuses it, so the caller
@@ -864,6 +893,7 @@ public class TestDispatcherTests
         var other = CreateTest("other-ungrouped");
         var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         AbstractExecutableTest? alone = null;
+        var triedWhileOtherRan = false;
         harness.Coordinator.SetExecutionTask(other, OtherAsync());
         harness.Coordinator.OnStart = test =>
         {
@@ -878,6 +908,7 @@ public class TestDispatcherTests
 
         await harness.RunAsync([adder, other]);
 
+        await Assert.That(triedWhileOtherRan).IsTrue();
         await Assert.That(alone!.State).IsEqualTo(TestState.Passed);
         await Assert.That(harness.Coordinator.Overlapped(alone, other)).IsFalse();
 
@@ -885,10 +916,14 @@ public class TestDispatcherTests
         {
             await queued.Task.WaitAsync(HangTimeout);
 
-            // Give the dispatcher time to try the dynamic test while this one still runs. If it
-            // has not tried yet, the test passes without covering the retry; it never fails
-            // spuriously.
-            await Task.Delay(100);
+            // Ends only once the dispatcher has tried the dynamic test while this one runs: it
+            // starts the tests it can only after trying every ready test, and a test added later
+            // only after the one added before. So once a later probe has started, the dynamic
+            // test has been tried and parked, and it must be tried again when this one ends.
+            var probe = CreateTest("probe");
+            harness.Queue.Enqueue(probe);
+            await harness.Coordinator.Started(probe).WaitAsync(HangTimeout);
+            triedWhileOtherRan = harness.Coordinator.GetCallCount(alone!) == 0;
         }
     }
 
