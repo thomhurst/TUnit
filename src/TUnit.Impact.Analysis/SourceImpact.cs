@@ -1194,6 +1194,7 @@ internal sealed class SourceImpact
             _file.Changed.Add(key);
             RecordRemoved(old, [method]);
             RecordDropped(key, old, method);
+            RecordWrittenTypes(key, old, method);
         }
 
         if (changes.TopLevelStatements is var (oldTopLevel, newTopLevel))
@@ -1216,6 +1217,7 @@ internal sealed class SourceImpact
         Touched.MembersChanged.UnionWith(changes.MembersChanged);
         Touched.InterfaceMembersAdded.UnionWith(changes.InterfaceMembersAdded);
         Touched.Members.UnionWith(changes.ChangedMembers);
+        RecordDeclarations(changes);
         _file.Types.UnionWith(changes.Types);
         _file.Types.UnionWith(changes.NestedTypes);
         _file.TypeMembers.UnionWith(changes.Members);
@@ -1336,6 +1338,7 @@ internal sealed class SourceImpact
             else
             {
                 Touched.Types.Add(key);
+                Touched.MayLoseMvcTypes = true;
                 // A registration in it can name another type now, and nothing tells which one it named before. So can its base list
                 // or a constructor, which changes what creating it runs.
                 Touched.Rebound.Add(key);
@@ -1893,6 +1896,7 @@ internal sealed class SourceImpact
             // binds differently when it mentions one of them.
             var members = part.Members.Where(pair => pair.Value.Mentions?.Overlaps(names) != false).Select(pair => pair.Key).ToArray();
             Touched.Types.UnionWith(part.Types.Keys);
+            Touched.MayLoseMvcTypes = true;
             Touched.Members.UnionWith(members);
             // A registration among them can name another type now, and so can what creating them runs.
             Touched.Dropped.UnionWith(members);
@@ -2447,7 +2451,42 @@ internal sealed class SourceImpact
         }
         Touched.MembersChanged.UnionWith(changes.MembersChanged);
         Touched.InterfaceMembersAdded.UnionWith(changes.InterfaceMembersAdded);
+        RecordDeclarations(changes);
         return (types, members);
+    }
+
+    private void RecordDeclarations(TypeChanges changes)
+    {
+        // A method that chooses by type counts branch by branch, and the edit can also have dropped a branch.
+        Touched.Dropped.UnionWith(changes.Redeclared.SelectMany(pair => pair.Value.Select(type => type + "::" + pair.Key)));
+        Touched.MayLoseMvcTypes |= changes.ChangesHeaders;
+        foreach (var (method, types) in changes.Redeclared)
+        {
+            RecordRedeclared(method, types);
+        }
+    }
+
+    private void RecordRedeclared(string method, IEnumerable<string> types)
+    {
+        if (!Touched.Redeclared.TryGetValue(method, out var all))
+        {
+            Touched.Redeclared.Add(method, all = new(StringComparer.Ordinal));
+        }
+
+        all.UnionWith(types);
+    }
+
+    // What an edit of a method body does to the types that the compiler writes for the method.
+    private void RecordWrittenTypes(string key, MethodDeclarationSyntax old, MethodDeclarationSyntax current)
+    {
+        if (TypeChanges.WritesTypes(old, current) is { } writes)
+        {
+            Touched.KeepsTypes[key] = writes || Touched.KeepsTypes.GetValueOrDefault(key);
+        }
+        else
+        {
+            Touched.AddsOrRemoves = true;
+        }
     }
 
     /// <summary>
@@ -2580,9 +2619,12 @@ internal sealed class SourceImpact
                 Record(method);
                 RecordRemoved(oldMethods[identity], [method]);
                 RecordDropped(Containers(method) + "::" + method.Identifier.ValueText, oldMethods[identity], method);
+                RecordWrittenTypes(Containers(method) + "::" + method.Identifier.ValueText, oldMethods[identity], method);
             }
         }
 
+        Touched.AddsOrRemoves |= addedTypes.Length + removedTypes.Length + added.Length + removed.Length > 0;
+        Touched.MayLoseMvcTypes |= removedTypes.Length > 0;
         _mayRebind = null;
         foreach (var type in addedTypes.Concat(removedTypes))
         {
@@ -2594,6 +2636,7 @@ internal sealed class SourceImpact
         foreach (var method in removed)
         {
             _removedNames.Add(method.Identifier.ValueText);
+            RecordRedeclared(method.Identifier.ValueText, [TypeChanges.Key(method.Parent!)]);
             Record(method);
             RecordRemoved(method, []);
         }
