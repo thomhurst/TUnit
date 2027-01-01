@@ -281,6 +281,34 @@ public class TestDispatcherTests
         await Assert.That(harness.Coordinator.Overlapped(added, needsBoth)).IsFalse();
     }
 
+    // Tests waiting for a key are woken one at a time, best ranked first: only one can take it.
+    // When that one waits for something else instead, the next must take the key meanwhile.
+    [Test]
+    public async Task KeyGivenBack_GoesToTheNextWaiter_WhenTheFirstWaitsForSomethingElse()
+    {
+        var harness = new DispatcherHarness();
+        var releaseKey = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holdsKey = CreateTest("holds-key", constraints: KeyedInOrder(1, "K"));
+        var firstWaiter = CreateTest("first-waiter", constraints: KeyedInOrder(2, "K"));
+        firstWaiter.Context.ParallelLimiter = new LimitOfOne();
+        var secondWaiter = CreateTest("second-waiter", constraints: KeyedInOrder(3, "K"));
+        var holdsPlace = CreateTest("holds-place");
+        holdsPlace.Context.ParallelLimiter = new LimitOfOne();
+        harness.Coordinator.SetExecutionTask(holdsKey, releaseKey.Task);
+
+        // Holds the limiter's only place until the second waiter has started.
+        harness.Coordinator.SetExecutionTask(holdsPlace, harness.Coordinator.Started(secondWaiter));
+
+        var run = harness.RunAsync([holdsKey, firstWaiter, secondWaiter, holdsPlace]);
+        await Task.WhenAll(harness.Coordinator.Started(holdsKey), harness.Coordinator.Started(holdsPlace)).WaitAsync(HangTimeout);
+        releaseKey.SetResult();
+        await run;
+
+        await Assert.That(harness.Coordinator.Overlapped(secondWaiter, holdsPlace)).IsTrue();
+        await Assert.That(harness.Coordinator.Overlapped(firstWaiter, secondWaiter)).IsFalse();
+        await Assert.That(firstWaiter.State).IsEqualTo(TestState.Passed);
+    }
+
     // #7088: tests sharing a key start by [ExecutionPriority], then ascending Order.
     [Test]
     public async Task KeyedTests_StartByPriorityThenOrder()

@@ -66,6 +66,9 @@ internal sealed class TestDispatcher
     private readonly List<SchedulerNode> _scratch = [];
     private readonly List<SchedulerNode> _starting = [];
 
+    // Resources whose test woken ahead of their other waiters parked instead of starting.
+    private readonly List<SchedulerResource> _wakeRest = [];
+
     private int _running;
     private int _waiting;
     private int _parked;
@@ -431,6 +434,7 @@ internal sealed class TestDispatcher
         }
 
         var exhausted = false;
+        bool wokeRest;
         do
         {
             _scratch.Clear();
@@ -462,8 +466,17 @@ internal sealed class TestDispatcher
             {
                 Start(node);
             }
+
+            // A test woken ahead of the other waiters did not start: they look now.
+            wokeRest = _wakeRest.Count > 0;
+            foreach (var resource in _wakeRest)
+            {
+                _parked -= resource.WakeAllInto(_ready);
+            }
+
+            _wakeRest.Clear();
         }
-        while (!exhausted && _starting.Count > 0 && _ready.Count > 0);
+        while (!exhausted && (_starting.Count > 0 || wokeRest) && _ready.Count > 0);
 
         UpdateGlobalBacklog(exhausted ? _ready.Count : 0);
     }
@@ -516,6 +529,12 @@ internal sealed class TestDispatcher
 
         node.State = NodeState.Parked;
         _parked++;
+        if (node.WokenAhead is { } wokenFrom)
+        {
+            node.WokenAhead = null;
+            _wakeRest.Add(wokenFrom);
+        }
+
         if (node.ParkedOn is null)
         {
             node.ParkedOn = resource;
@@ -550,13 +569,14 @@ internal sealed class TestDispatcher
     {
         foreach (var resource in _resources.All())
         {
-            Wake(resource);
+            _parked -= resource.WakeAllInto(_ready);
         }
     }
 
     private void Start(SchedulerNode node)
     {
         node.State = NodeState.Running;
+        node.WokenAhead = null;
         _running++;
 
         if (_mode.Started(node))

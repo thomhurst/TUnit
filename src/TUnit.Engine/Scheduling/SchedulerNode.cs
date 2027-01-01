@@ -235,6 +235,12 @@ internal sealed class SchedulerNode
 
     public bool LimiterContention { get; set; }
 
+    /// <summary>
+    /// The resource that woke this test ahead of its other waiters, while the test has neither
+    /// started nor parked again (see <see cref="SchedulerResource.WakeInto"/>).
+    /// </summary>
+    public SchedulerResource? WokenAhead { get; set; }
+
     // Observation only (adaptive parallelism and --parallel-constraint-report): what the test
     // is parked on, and the waits reported for it.
     public SchedulerResource? ParkedOn { get; set; }

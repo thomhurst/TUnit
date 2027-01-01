@@ -8,12 +8,15 @@ namespace TUnit.Engine.Scheduling;
 /// slot, a [ParallelLimiter] place, a [NotInParallel] key, the <see cref="SchedulingMode"/> or a
 /// scope that is being opened. A test takes all of its resources at once, or none: the
 /// <see cref="TestDispatcher"/> parks it on the first one that is not free, and moves that
-/// resource's waiters back to the ready set when it is given back.
+/// resource's waiters back to the ready set when it is given back (see <see cref="WakeInto"/>).
 /// </summary>
 /// <remarks>Only the dispatcher loop uses resources.</remarks>
 internal abstract class SchedulerResource
 {
     private readonly List<SchedulerNode> _waiters = [];
+
+    // Waiters of which at most one can take the resource (see TakesAlone), best ranked first.
+    private SortedSet<SchedulerNode>? _aloneWaiters;
 
     /// <summary>
     /// Whether a test that cannot take the resource waits on it. A test that gets no session
@@ -44,23 +47,78 @@ internal abstract class SchedulerResource
 
     public void AddWaiter(SchedulerNode node)
     {
-        _waiters.Add(node);
+        if (TakesAlone(node))
+        {
+            (_aloneWaiters ??= new SortedSet<SchedulerNode>(SchedulerNode.ReadyOrder)).Add(node);
+        }
+        else
+        {
+            _waiters.Add(node);
+        }
+
         OnParked(node);
     }
 
-    /// <summary>Moves the waiters to <paramref name="ready"/> and returns how many there were.</summary>
+    /// <summary>
+    /// Moves the waiters to <paramref name="ready"/> and returns how many there were. Of those
+    /// at most one of which can take the resource, only the best ranked: it is marked
+    /// <see cref="SchedulerNode.WokenAhead"/>, and the others stay parked unless it does not
+    /// start (the dispatcher then wakes them with <see cref="WakeAllInto"/>). A long queue of
+    /// global [NotInParallel] tests, or of tests sharing a key, is then not tried again, in
+    /// full, each time one of them ends.
+    /// </summary>
     public int WakeInto(SortedSet<SchedulerNode> ready)
     {
-        if (_waiters.Count == 0)
+        var count = WakeWaitersInto(ready);
+        if (_aloneWaiters is { Count: > 0 } alone)
         {
-            return 0;
+            var next = alone.Min!;
+            alone.Remove(next);
+            next.WokenAhead = this;
+            Wake(next, ready);
+            count++;
         }
 
-        OnWaking(_waiters);
+        return count;
+    }
+
+    /// <summary>Moves every waiter to <paramref name="ready"/> and returns how many there were.</summary>
+    public int WakeAllInto(SortedSet<SchedulerNode> ready)
+    {
+        var count = WakeWaitersInto(ready);
+        if (_aloneWaiters is { Count: > 0 } alone)
+        {
+            foreach (var node in alone)
+            {
+                Wake(node, ready);
+            }
+
+            count += alone.Count;
+            alone.Clear();
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Whether at most one waiter like <paramref name="node"/> can take the resource once it is
+    /// given back, so waking one at a time loses nothing.
+    /// </summary>
+    protected virtual bool TakesAlone(SchedulerNode node) => false;
+
+    protected virtual void OnParked(SchedulerNode node)
+    {
+    }
+
+    protected virtual void OnWaking(SchedulerNode node)
+    {
+    }
+
+    private int WakeWaitersInto(SortedSet<SchedulerNode> ready)
+    {
         foreach (var node in _waiters)
         {
-            node.State = NodeState.Ready;
-            ready.Add(node);
+            Wake(node, ready);
         }
 
         var count = _waiters.Count;
@@ -68,12 +126,11 @@ internal abstract class SchedulerResource
         return count;
     }
 
-    protected virtual void OnParked(SchedulerNode node)
+    private void Wake(SchedulerNode node, SortedSet<SchedulerNode> ready)
     {
-    }
-
-    protected virtual void OnWaking(List<SchedulerNode> waiters)
-    {
+        OnWaking(node);
+        node.State = NodeState.Ready;
+        ready.Add(node);
     }
 }
 
@@ -157,7 +214,7 @@ internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerReso
     // limit holds tests back.
     protected override void OnParked(SchedulerNode node) => limiter.AddBacklog(1);
 
-    protected override void OnWaking(List<SchedulerNode> waiters) => limiter.AddBacklog(-waiters.Count);
+    protected override void OnWaking(SchedulerNode node) => limiter.AddBacklog(-1);
 }
 
 /// <summary>A [NotInParallel] key: one test at a time.</summary>
@@ -212,24 +269,24 @@ internal sealed class KeyResource(string key, ParallelismActivity activity) : Sc
         }
     }
 
-    protected override void OnWaking(List<SchedulerNode> waiters)
+    protected override void OnWaking(SchedulerNode node)
     {
-        foreach (var waiter in waiters)
+        if (node.Keys.Count <= 1)
         {
-            if (waiter.Keys.Count <= 1)
-            {
-                continue;
-            }
+            return;
+        }
 
-            foreach (var resource in waiter.Resources)
+        foreach (var resource in node.Resources)
+        {
+            if (resource is KeyResource other && ReferenceEquals(other._claimant, node))
             {
-                if (resource is KeyResource other && ReferenceEquals(other._claimant, waiter))
-                {
-                    other._claimant = null;
-                }
+                other._claimant = null;
             }
         }
     }
+
+    // One test holds a key at a time.
+    protected override bool TakesAlone(SchedulerNode node) => true;
 }
 
 /// <summary>
@@ -392,6 +449,9 @@ internal sealed class ModeResource(ParallelismActivity activity) : SchedulerReso
     }
 
     public void Readied(SchedulerNode node) => ActivePhases(node.Batch)[node.Phase]++;
+
+    // A global [NotInParallel] test runs alone.
+    protected override bool TakesAlone(SchedulerNode node) => node.Mode == SchedulingMode.Exclusive;
 
     /// <summary>Whether the node was the last of its phase: a later phase may then take a mode nobody holds.</summary>
     public bool Started(SchedulerNode node) => --ActivePhases(node.Batch)[node.Phase] == 0;
