@@ -424,8 +424,8 @@ internal sealed class TypeChanges
 
     /// <summary>
     /// Whether the compiler writes types for a method, such as for its lambdas or as an iterator, or null when an edit of its body can
-    /// change which ones. It does not see those for a params span, whose need depends on the types in the call, for a dynamic value that
-    /// another file declares, or for a method group that is the operand of an operator, such as in handler + Run.
+    /// change which ones. It does not see those for a params span, whose need depends on the types in the call, or for a dynamic value
+    /// that another file declares.
     /// </summary>
     internal static bool? WritesTypes(MethodDeclarationSyntax before, MethodDeclarationSyntax after)
     {
@@ -556,7 +556,14 @@ internal sealed class TypeChanges
                 value = outer;
             }
 
-            // A cast makes a delegate that can be called at once. Operators on delegates are left out: they look like those on numbers.
+            // An operator can take a delegate, such as in handler + Run. Next to a literal, a name is a number, a text or a null check.
+            if (value.Parent is BinaryExpressionSyntax operation)
+            {
+                return operation.Kind() is not (SyntaxKind.IsExpression or SyntaxKind.AsExpression or SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression) &&
+                    (operation.Left == value ? operation.Right : operation.Left) is not LiteralExpressionSyntax;
+            }
+
+            // A cast makes a delegate that can be called at once.
             return isCast && value.Parent is (InvocationExpressionSyntax or MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax) ||
                 value.Parent is AssignmentExpressionSyntax assignment && assignment.Right == value ||
                 value.Parent is YieldStatementSyntax or ArgumentSyntax or EqualsValueClauseSyntax or ReturnStatementSyntax or ArrowExpressionClauseSyntax or

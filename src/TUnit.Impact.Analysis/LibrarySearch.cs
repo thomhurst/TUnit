@@ -47,10 +47,10 @@ internal static class LibrarySearch
     }
 
     // Calls into these count by the member that the library names, as they do in the code of the application.
-    // Other authors also name libraries System.Something, which the key of the assembly tells apart.
-    private static bool InFramework(AssemblyIdentity assembly) => assembly.Name is "System" or "mscorlib" or "netstandard" ||
-        assembly.Name.StartsWith("Microsoft.", StringComparison.Ordinal) ||
-        assembly.Name.StartsWith("System.", StringComparison.Ordinal) && Convert.ToHexString(assembly.PublicKeyToken.AsSpan()) is
+    // Other authors also name libraries System.Something or Microsoft.Something, which the key of the assembly tells apart.
+    internal static bool InFramework(AssemblyIdentity assembly) => assembly.Name is "System" or "mscorlib" or "netstandard" ||
+        (assembly.Name.StartsWith("Microsoft.", StringComparison.Ordinal) || assembly.Name.StartsWith("System.", StringComparison.Ordinal)) &&
+        Convert.ToHexString(assembly.PublicKeyToken.AsSpan()) is
             "B77A5C561934E089" or "B03F5F7F11D50A3A" or "7CEC85D7BEA7798E" or "CC7B13FFCD2DDD51" or "31BF3856AD364E35" or "ADB9793829DDAE60";
 
     // Packages keep reference assemblies in this folder. Not all of them have the attribute.

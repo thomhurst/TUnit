@@ -4064,15 +4064,14 @@ internal sealed class Reachability
                 return false;
             }
 
-            var space = method.ContainingType.ContainingNamespace.ToDisplayString();
-
             if (method.Name.Contains("Assembl", StringComparison.Ordinal) || LibrarySearch.FindsMvcTypes(method.Name))
             {
                 return true;
             }
 
             // Other libraries can search for handlers or endpoints when they register themselves, if their code can search at all (#8320).
-            return !space.StartsWith("Microsoft.", StringComparison.Ordinal) && method.TypeParameters.Length == 0 &&
+            // Many of them do so in a namespace of Microsoft, so only the assembly tells whose code it is.
+            return !LibrarySearch.InFramework(method.ContainingAssembly.Identity) && method.TypeParameters.Length == 0 &&
                 method is { IsExtensionMethod: true, Parameters: [var receiver, ..] } &&
                 IsNamed(receiver.Type, "Microsoft.Extensions.DependencyInjection.IServiceCollection") &&
                 LibrarySearch.CanFindTypes(model.Compilation, method.ContainingAssembly);

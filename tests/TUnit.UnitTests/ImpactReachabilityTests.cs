@@ -970,11 +970,23 @@ public class ImpactReachabilityTests
     }
 
     [Test]
-    public async Task A_Library_Of_Another_Author_Is_Read_Although_Its_Name_Starts_With_System()
+    [Arguments("System.Scanning")]
+    [Arguments("Microsoft.Scanning")]
+    public async Task A_Library_Of_Another_Author_Is_Read_Although_It_Is_Named_Like_The_Framework(string name)
     {
-        var scanner = CreateLibrary("System.Scanning", "namespace System.Scanning { public static class Scanner { public static void Scan() => System.Reflection.Assembly.GetEntryAssembly()!.GetTypes(); } }");
-        var mine = CreateLibrary("Mine", "public static class Registration { public static void AddMine(this IServiceCollection services) => System.Scanning.Scanner.Scan(); }", references: scanner);
+        var scanner = CreateLibrary(name, "namespace " + name + " { public static class Scanner { public static void Scan() => System.Reflection.Assembly.GetEntryAssembly()!.GetTypes(); } }");
+        var mine = CreateLibrary("Mine", "public static class Registration { public static void AddMine(this IServiceCollection services) => " + name + ".Scanner.Scan(); }", references: scanner);
         await Assert.That(Outcome(Edit("class Tests { [Test] public void Check() => Registration.AddMine(null!); }", outside: mine))).StartsWith("unknown");
+    }
+
+    // Many libraries declare their registrations in this namespace, so that applications find them.
+    [Test]
+    [Arguments("", "unaffected")]
+    [Arguments("System.Reflection.Assembly.GetEntryAssembly()!.GetTypes();", "unknown")]
+    public async Task A_Library_That_Registers_In_The_Namespace_Of_The_Framework_Is_Read(string statement, string expected)
+    {
+        var mine = CreateLibrary("Mine", "namespace Microsoft.Extensions.DependencyInjection { public static class MyRegistration { public static void AddMine(this IServiceCollection services) { " + statement + " } } }");
+        await Assert.That(Outcome(Edit("class Tests { [Test] public void Check() => MyRegistration.AddMine(null!); }", outside: mine))).StartsWith(expected);
     }
 
     [Test]
@@ -1078,6 +1090,16 @@ public class ImpactReachabilityTests
     [Arguments("called through a member of a cast", "((Action)new One().Run).Invoke();", "((Action)Two.Run).Invoke();", "unknown")]
     [Arguments("not null", "Action a = new One().Run!;", "Action a = Two.Run!;", "unknown")]
     [Arguments("number behind a cast", "_ = (long)One.Value + 1;", "_ = (long)One.Value + 2;", "unaffected")]
+    [Arguments("added operand", "Action a = null!;", "Action a = null!; a = a + One.Run;", "unknown")]
+    [Arguments("removed operand", "Action a = null!; a = a - One.Run;", "Action a = null!;", "unknown")]
+    [Arguments("added first operand without a class", "Action a = null!;", "Action a = null!; a = Other + a;", "unknown")]
+    [Arguments("added operand in a longer chain", "Action a = null!; a = a + One.Run;", "Action a = null!; a = a + One.Run + Two.Run;", "unknown")]
+    [Arguments("added operand of a comparison", "Action a = null!;", "Action a = null!; _ = a == One.Run;", "unknown")]
+    [Arguments("added operand of an operator of a type", "", "_ = new Pipe() | One.Run;", "unknown")]
+    [Arguments("value next to a number", "_ = One.Value + 1;", "_ = One.Value + 2;", "unaffected")]
+    [Arguments("value compared with null", "", "_ = Environment.NewLine == null;", "unaffected")]
+    [Arguments("values in a condition", "", "_ = One.Flag && Two.Flag;", "unaffected")]
+    [Arguments("value tested for a type", "", "_ = Environment.NewLine is string;", "unaffected")]
     [Arguments("static instead of instance", "Action a = new One().Run;", "Action a = Two.Run;", "unknown")]
     [Arguments("unchanged", "Action a = One.Run;", "Action a = One.Run; Other();", "unaffected")]
     [Arguments("unchanged name of a value", "Library.Use(One.Value);", "Library.Use(One.Value); Other();", "unaffected")]
