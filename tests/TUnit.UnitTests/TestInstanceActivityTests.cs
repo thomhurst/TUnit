@@ -62,20 +62,19 @@ public class TestInstanceActivityTests
         await Assert.That(disposal.Status).IsEqualTo(ActivityStatusCode.Error);
         await Assert.That(disposal.GetTagItem("error.type")).IsEqualTo(typeof(IOException).FullName);
         await Assert.That(disposal.Events.Count()).IsEqualTo(1);
-        await Assert.That(result.TestCase.Status).IsNotEqualTo(ActivityStatusCode.Error);
+        await Assert.That(result.TestCase.Status).IsEqualTo(ActivityStatusCode.Unset);
     }
 
     [Test]
-    public async Task ThrowingExecutorDisposalOfPlainInstanceDoesNotMarkTheAmbientSpan()
+    public async Task ThrowingExecutorDisposalOfPlainInstanceDoesNotMarkTheTestSpan()
     {
         var executor = Substitute.For<ITestExecutor, ITestInstanceExecutor>();
         ((ITestInstanceExecutor)executor).DisposeTestInstance(Arg.Any<TestContext>(), Arg.Any<Func<ValueTask>>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromException(new IOException("Intentional executor disposal failure")));
 
-        using var ambient = new Activity("ambient").Start();
         var result = await RunAttempt(new PlainFixture(), executor);
         await Assert.That(result.Disposals).IsEmpty();
-        await Assert.That(ambient.Status).IsEqualTo(ActivityStatusCode.Unset);
+        await Assert.That(result.TestCase.Status).IsEqualTo(ActivityStatusCode.Unset);
     }
 
     [Test]
@@ -156,12 +155,13 @@ public class TestInstanceActivityTests
                 }
             };
             ActivitySource.AddActivityListener(listener);
-            using (Engine.TestExecutor.CreateTestActivity(context, fixture.GetType().Assembly))
+            // As in a real run, the test span stays open until the instance has been disposed.
+            using (context.Activity = Engine.TestExecutor.CreateTestActivity(context, fixture.GetType().Assembly))
             {
                 await test.InvokeTestAsync(fixture, CancellationToken.None);
+                await coordinator.DisposeTestInstanceWithSpanAsync(test);
             }
 
-            await coordinator.DisposeTestInstanceWithSpanAsync(test);
             var testCase = stopped.Values.Single(a => a.OperationName == TUnitActivitySource.SpanTestCase);
             return (context.TestDetails, testCase, stopped.Values.Where(a => a.OperationName.StartsWith("dispose ", StringComparison.Ordinal)).ToArray());
         }
