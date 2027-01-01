@@ -769,6 +769,35 @@ public class TestDispatcherTests
         await Assert.That(fixture.Initializations).IsEqualTo(1);
     }
 
+    // A test that took on a fixture but has not initialized it yet (it does so later, or only
+    // a nested object lazily) adds a test that uses the fixture and waits for it: the added
+    // test must not wait for the adder's claim.
+    [Test]
+    public async Task DynamicTest_DoesNotWaitForAFixtureItsAdderClaimed()
+    {
+        var harness = new DispatcherHarness();
+        var fixture = new GatedFixture();
+        fixture.Release.SetResult();
+        var adder = CreateTest("adder");
+        Uses(adder, fixture);
+        AbstractExecutableTest? added = null;
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, adder))
+            {
+                added = CreateTest("added", addedBy: adder);
+                Uses(added, fixture);
+                harness.Queue.Enqueue(added);
+                harness.Coordinator.SetExecutionTask(adder, harness.Coordinator.Started(added));
+            }
+        };
+
+        await harness.RunAsync([adder]);
+
+        await Assert.That(added!.State).IsEqualTo(TestState.Passed);
+        await Assert.That(adder.State).IsEqualTo(TestState.Passed);
+    }
+
     // Class and assembly Before hooks are scopes too: the dispatcher asks the hook task cache
     // (here a fake) whether they started and when they end, as it asks the fixtures.
     [Test]

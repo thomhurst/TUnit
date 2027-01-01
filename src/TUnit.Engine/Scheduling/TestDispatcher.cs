@@ -702,13 +702,33 @@ internal sealed class TestDispatcher
                     return scope;
                 }
             }
-            else if (_scopeOpeners.TryGetValue(scope, out var opener) && !ReferenceEquals(opener, node))
+            else if (_scopeOpeners.TryGetValue(scope, out var opener)
+                && !ReferenceEquals(opener, node)
+                && !WasAddedBy(node, opener))
             {
                 return scope;
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="opener"/> added the node, directly or through tests it added: it
+    /// may be waiting for the node, so the node must not wait for its claim. The node then
+    /// shares the opening as a test sharing a fixture did before the gate.
+    /// </summary>
+    private static bool WasAddedBy(SchedulerNode node, SchedulerNode opener)
+    {
+        for (var adder = node.Test.AddedBy; adder is not null; adder = adder.AddedBy)
+        {
+            if (ReferenceEquals(adder, opener.Test))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
