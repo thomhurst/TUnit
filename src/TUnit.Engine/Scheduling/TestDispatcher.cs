@@ -438,10 +438,11 @@ internal sealed class TestDispatcher
         bool wokeRest;
         do
         {
-            _scratch.Clear();
+            // In rank order. Taken from the set one at a time: an enumerator of it allocates.
             _starting.Clear();
-            foreach (var node in _ready)
+            while (_ready.Count > 0)
             {
+                var node = _ready.Min!;
                 var outcome = TryAcquire(node);
                 if (outcome == Outcome.NoSlot)
                 {
@@ -450,16 +451,11 @@ internal sealed class TestDispatcher
                     break;
                 }
 
-                _scratch.Add(node);
+                _ready.Remove(node);
                 if (outcome == Outcome.Started)
                 {
                     _starting.Add(node);
                 }
-            }
-
-            foreach (var node in _scratch)
-            {
-                _ready.Remove(node);
             }
 
             // Starting a test can let parked tests of a later phase try again: look at them now.
