@@ -105,36 +105,58 @@ public class ShadowedMemberEquivalencyTests
     }
 
     /// <summary>
-    /// The two sides are joined by member name, so each side resolves its own most derived
-    /// declaration. When only one side hides the name, the values of the two winning members are
-    /// compared and a plain value mismatch is reported — including when hiding changed the
-    /// member's type, as it does here from string to int.
+    /// The expected side is the template. A derived actual is read through the expected side's
+    /// own declaration, so when the actual's type hides that member - even with another type, as
+    /// here from string to int - the hidden base value is what is compared, as it is for an item
+    /// in a collection. The hiding declaration is not reported as an extra member either: the
+    /// name was compared.
     /// </summary>
     [Test]
-    public async Task ShadowingChangesMemberType_ComparedAgainstNonShadowingSide_FailsWithValueMismatch()
+    public async Task ShadowingChangesMemberType_ComparedAgainstBaseTypedExpected_ComparesTheBaseDeclaration()
+    {
+        var actual = Derived(name: 1, baseName: "expected");
+        var expected = new BaseWithStringName { Name = "expected", Id = 1 };
+
+        await Assert.That(actual).IsEquivalentTo(expected);
+        await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency();
+    }
+
+    [Test]
+    public async Task ShadowingChangesMemberType_ComparedAgainstBaseTypedExpected_FailsWithTheBaseValues()
     {
         var actual = Derived(name: 1, baseName: "shadowed");
         var expected = new BaseWithStringName { Name = "expected", Id = 1 };
 
         var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
             async () => await Assert.That(actual).IsEquivalentTo(expected));
-
-        await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Expected: \"expected\"");
-        await Assert.That(exception.Message).Contains("Received: 1");
-    }
-
-    [Test]
-    public async Task ShadowingChangesMemberType_WithPartialEquivalency_ComparesTheDerivedMember()
-    {
-        var actual = Derived(name: 1, baseName: "shadowed");
-        var expected = new BaseWithStringName { Name = "expected", Id = 1 };
-
-        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+        var partialException = await Assert.ThrowsAsync<TUnitAssertionException>(
             async () => await Assert.That(actual).IsEquivalentTo(expected).WithPartialEquivalency());
 
         await Assert.That(exception!.Message).Contains("Property Name did not match");
-        await Assert.That(exception.Message).Contains("Received: 1");
+        await Assert.That(exception.Message).Contains("Expected: \"expected\"");
+        await Assert.That(exception.Message).Contains("Received: \"shadowed\"");
+        await Assert.That(partialException!.Message).Contains("Received: \"shadowed\"");
+    }
+
+    /// <summary>
+    /// The other way around the base actual does not derive from the type that declares the
+    /// expected side's hiding member, so that member is still matched by name and the values of
+    /// the two declarations are compared, in a collection as at the top level.
+    /// </summary>
+    [Test]
+    public async Task DerivedTypedExpected_AgainstBaseActual_StillMatchesTheMemberByName()
+    {
+        var actual = new BaseWithStringName { Name = "a", Id = 1 };
+        var expected = Derived(name: 1, baseName: "a");
+
+        var exception = await Assert.ThrowsAsync<TUnitAssertionException>(
+            async () => await Assert.That(actual).IsEquivalentTo(expected));
+
+        await Assert.That(exception!.Message).Contains("Property Name did not match");
+        await Assert.That(exception.Message).Contains("Expected: 1");
+        await Assert.That(exception.Message).Contains("Received: \"a\"");
+        await Assert.That(new List<BaseWithStringName> { actual })
+            .IsNotEquivalentTo(new List<BaseWithStringName> { expected });
     }
 
     [Test]

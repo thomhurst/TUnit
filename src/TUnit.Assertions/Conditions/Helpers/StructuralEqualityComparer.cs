@@ -118,12 +118,13 @@ public sealed class StructuralEqualityComparer<T> : IEqualityComparer<T>
 
         // A member resolved on x's runtime type cannot always be read from y: when the two sides
         // have different runtime types, x's winning declaration (a hiding field, say) may not exist
-        // on y at all. A member declared on a type y derives from is read from y directly, as it
-        // always has been, so a base-typed x still compares its own declaration even where y's
-        // type hides it. Any other member is resolved by name on y's own runtime type - through
-        // the cached lookup, since this runs once per node pair - and a name y's type does not
-        // expose is a mismatch, not a crash. Only x's members are compared: a y with extra public
-        // members still matches, as it always has.
+        // on y at all. ReflectionHelper.GetCorrespondingMember - the rule the top-level assertion
+        // applies as well - reads x's own declaration from y whenever y's type derives from the
+        // type that declares it, as it always has been, so a base-typed x still compares its own
+        // declaration even where y's type hides it. Any other member is resolved by name on y's
+        // own runtime type - through the cached lookup, since this runs once per node pair - and a
+        // name y's type does not expose is a mismatch, not a crash. Only x's members are compared:
+        // a y with extra public members still matches, as it always has.
         var differingTypes = xType != yType;
 
         // That by-name lookup must not turn into a match between unrelated shapes, such as a list
@@ -141,16 +142,10 @@ public sealed class StructuralEqualityComparer<T> : IEqualityComparer<T>
 
         foreach (var member in members)
         {
-            var yMember = member;
-            if (differingTypes && !IsDeclaredOn(member, yType))
+            var yMember = differingTypes ? ReflectionHelper.GetCorrespondingMember(member, yType) : member;
+            if (yMember == null)
             {
-                var resolved = ReflectionHelper.GetMemberInfo(yType, member.Name);
-                if (resolved == null)
-                {
-                    return false;
-                }
-
-                yMember = resolved;
+                return false;
             }
 
             var xValue = ReflectionHelper.GetMemberValue(x, member);
@@ -171,7 +166,7 @@ public sealed class StructuralEqualityComparer<T> : IEqualityComparer<T>
     {
         foreach (var member in members)
         {
-            if (!IsDeclaredOn(member, type))
+            if (!ReflectionHelper.IsDeclaredOn(member, type))
             {
                 return false;
             }
@@ -179,7 +174,4 @@ public sealed class StructuralEqualityComparer<T> : IEqualityComparer<T>
 
         return true;
     }
-
-    private static bool IsDeclaredOn(MemberInfo member, Type type)
-        => member.DeclaringType is { } declaringType && declaringType.IsAssignableFrom(type);
 }

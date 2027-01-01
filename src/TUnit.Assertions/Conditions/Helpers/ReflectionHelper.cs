@@ -210,6 +210,32 @@ internal static class ReflectionHelper
             : null;
     }
 
+    /// <summary>
+    /// Gets the member of <paramref name="type"/> that a structural comparison reads for
+    /// <paramref name="member"/>, a member of the other side, whose members are the ones compared.
+    /// </summary>
+    /// <remarks>
+    /// When <paramref name="type"/> is or derives from the type that declares <paramref name="member"/>,
+    /// that same declaration is read, even where <paramref name="type"/> hides it with a declaration of its
+    /// own: the side whose members are compared is the template, so a base-typed template compares what
+    /// the base declares. Only for an unrelated type is the member resolved by name with
+    /// <see cref="GetMemberInfo"/>, which returns null when the type has no such member.
+    /// </remarks>
+    public static MemberInfo? GetCorrespondingMember(
+        MemberInfo member,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicFields)]
+        Type type)
+    {
+        return IsDeclaredOn(member, type) ? member : GetMemberInfo(type, member.Name);
+    }
+
+    /// <summary>
+    /// Returns true when <paramref name="member"/> can be read from an instance of <paramref name="type"/>:
+    /// the type is, or derives from, the type that declares it.
+    /// </summary>
+    public static bool IsDeclaredOn(MemberInfo member, Type type)
+        => member.DeclaringType is { } declaringType && declaringType.IsAssignableFrom(type);
+
     [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Caller annotates the type with PublicProperties | PublicFields; the cache delegate forwards the same access requirements")]
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Caller annotates the type with PublicProperties | PublicFields; the cache delegate forwards the same access requirements")]
     private static Dictionary<string, MemberInfo> BuildMemberLookup(Type type)
