@@ -137,7 +137,8 @@ public class TestRunnerTests
         }
     }
 
-    [Test]
+    // Cancelled fixtures are counted per limiter type in static state shared by these tests.
+    [Test, NotInParallel("DispatchedFixtureCleanup limiter capacity")]
     public async Task RaisingLimiterCapacityAdmitsAWaiterWhileCancelledFixtureIsStillRunning()
     {
         var cleanup = new DispatchedFixtureCleanup();
@@ -168,6 +169,44 @@ public class TestRunnerTests
             release.TrySetResult();
             if (running == DispatchedFixtureCleanup.LimiterAdmission.Entered) DispatchedFixtureCleanup.ExitLimiter(limiter);
             if (retried == DispatchedFixtureCleanup.LimiterAdmission.Entered) DispatchedFixtureCleanup.ExitLimiter(limiter);
+        }
+    }
+
+    // The cleanup can finish between "the limiter is full" and subscribing to the change: the
+    // waiter must still hear of it, or it stays parked.
+    // Cancelled fixtures are counted per limiter type in static state shared by these tests.
+    [Test, NotInParallel("DispatchedFixtureCleanup limiter capacity")]
+    public async Task LimiterFullBecauseOfACancelledFixture_HearsOfTheCleanupEndingRightAfter()
+    {
+        var cleanup = new DispatchedFixtureCleanup();
+        var owner = CreateTest("detached-for-wake-up");
+        var limit = new ResizableLimitOfThree();
+        owner.Context.ParallelLimiter = limit;
+        owner.Context.FixtureInitializationCancelled = new();
+        owner.Context.FixtureInitializationCancelled.SetResult(true);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cleanup.Retain(owner, release.Task);
+
+        var limiter = ParallelLimitLock.Create(limit, fixedLimitIsCeiling: true);
+        limiter.SetLimit(2);
+        var running = DispatchedFixtureCleanup.TryEnterLimiter(limiter);
+        try
+        {
+            var waiting = DispatchedFixtureCleanup.TryEnterLimiter(limiter, out var capacityChanged);
+            await Assert.That(waiting).IsEqualTo(DispatchedFixtureCleanup.LimiterAdmission.Full);
+
+            // The cleanup ends before the waiter subscribes to the change it was handed.
+            cleanup.End(owner);
+            var changed = capacityChanged!;
+
+            var heard = await Task.WhenAny(changed, Task.Delay(TimeSpan.FromSeconds(5))) == changed;
+            await Assert.That(heard).IsTrue();
+        }
+        finally
+        {
+            cleanup.End(owner);
+            release.TrySetResult();
+            if (running == DispatchedFixtureCleanup.LimiterAdmission.Entered) DispatchedFixtureCleanup.ExitLimiter(limiter);
         }
     }
 

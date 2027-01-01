@@ -110,9 +110,14 @@ internal sealed class DispatchedFixtureCleanup
     // A scheduler releases its local permit when reporting cancellation. Account for the physical
     // occupants across requests, while allowing healthy tests to use the rest of the limit.
     // Called by the scheduler after it took a place in the limiter itself; on Full it waits for
-    // CapacityChanged (or a resize of the limiter) and tries again.
-    internal static LimiterAdmission TryEnterLimiter(ParallelLimitLock limiter)
+    // capacityChanged (or a resize of the limiter) and tries again. capacityChanged is taken
+    // under the same lock as the decision, so a cleanup ending right after it still wakes the
+    // waiter.
+    internal static LimiterAdmission TryEnterLimiter(ParallelLimitLock limiter) => TryEnterLimiter(limiter, out _);
+
+    internal static LimiterAdmission TryEnterLimiter(ParallelLimitLock limiter, out Task? capacityChanged)
     {
+        capacityChanged = null;
         lock (DetachedLock)
         {
             var detached = 0;
@@ -128,6 +133,7 @@ internal sealed class DispatchedFixtureCleanup
                 LimitedExecutions[limiter.LimitType] = running + 1;
                 return LimiterAdmission.Entered;
             }
+            capacityChanged = (s_capacityChanged ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
             return LimiterAdmission.Full;
         }
     }

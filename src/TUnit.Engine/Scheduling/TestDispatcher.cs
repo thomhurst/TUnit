@@ -447,6 +447,14 @@ internal sealed class TestDispatcher
         // A test that only reports a skip takes no slot and no limiter place.
         if (!node.OnlyReportsSkip)
         {
+            // No free slot: stop before the limiter. A limiter place taken and handed back for
+            // nothing signals the tests waiting for that limiter, which would then spin through
+            // here while every slot stays busy.
+            if (_global.AvailableSlots <= 0)
+            {
+                return Outcome.NoSlot;
+            }
+
             var holdsDetachedPlace = false;
             if (node.Limiter is { } limiter)
             {
@@ -456,7 +464,7 @@ internal sealed class TestDispatcher
                     return Outcome.Parked;
                 }
 
-                switch (DispatchedFixtureCleanup.TryEnterLimiter(limiter))
+                switch (DispatchedFixtureCleanup.TryEnterLimiter(limiter, out var capacityChanged))
                 {
                     case DispatchedFixtureCleanup.LimiterAdmission.Entered:
                         holdsDetachedPlace = true;
@@ -470,7 +478,7 @@ internal sealed class TestDispatcher
                         if (!_awaitingCapacityChange)
                         {
                             _awaitingCapacityChange = true;
-                            _ = DispatchedFixtureCleanup.CapacityChanged.ContinueWith(
+                            _ = capacityChanged!.ContinueWith(
                                 static (_, state) => ((Action) state!)(),
                                 _kick,
                                 CancellationToken.None,
