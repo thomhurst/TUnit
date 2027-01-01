@@ -64,8 +64,8 @@ internal abstract class SchedulerResource
     /// at most one of which can take the resource, only the best ranked: it is marked
     /// <see cref="SchedulerNode.WokenAhead"/>, and the others stay parked unless it does not
     /// start (the dispatcher then wakes them with <see cref="WakeAllInto"/>). A long queue of
-    /// global [NotInParallel] tests, or of tests sharing a key, is then not tried again, in
-    /// full, each time one of them ends.
+    /// global [NotInParallel] tests, of tests sharing a key or of tests waiting for a
+    /// [ParallelLimiter], is then not tried again, in full, each time one of them ends.
     /// </summary>
     public int WakeInto(SortedSet<SchedulerNode> ready)
     {
@@ -215,6 +215,11 @@ internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerReso
     protected override void OnParked(SchedulerNode node) => limiter.AddBacklog(1);
 
     protected override void OnWaking(SchedulerNode node) => limiter.AddBacklog(-1);
+
+    // A place our test gives back goes to one test. A raised limit, or a cancelled fixture or
+    // another request's test that leaves, can free several: the dispatcher's Kick signal then
+    // wakes every waiter.
+    protected override bool TakesAlone(SchedulerNode node) => true;
 }
 
 /// <summary>A [NotInParallel] key: one test at a time.</summary>

@@ -287,9 +287,10 @@ internal sealed class TestDispatcher
 
                 break;
             case SignalKind.Kick:
+                // A raised limit, or a cancelled fixture that left, can free several places.
                 foreach (var limiter in _resources.Limiters)
                 {
-                    Wake(limiter);
+                    _parked -= limiter.WakeAllInto(_ready);
                 }
 
                 break;

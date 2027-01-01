@@ -475,6 +475,48 @@ public class TestDispatcherTests
         }
     }
 
+    // A place given back wakes one waiting test at a time; a raised limit frees several places
+    // at once, and every waiting test that fits in them must start.
+    [Test]
+    public async Task ParallelLimiter_StartsOneWaiterPerPlaceGivenBack_AndEveryWaiterARaiseLetsIn()
+    {
+        var harness = new DispatcherHarness();
+        var limiter = harness.Locks.GetLock(new TwoToFour());
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tests = Enumerable.Range(0, 6).Select(i =>
+        {
+            var test = CreateTest($"limited-{i}");
+            test.Context.ParallelLimiter = new TwoToFour();
+            harness.Coordinator.SetExecutionTask(test, i == 0 ? releaseFirst.Task : finish.Task);
+            return test;
+        }).ToArray();
+        var started = () => tests.Count(test => harness.Coordinator.GetCallCount(test) > 0);
+
+        var run = harness.RunAsync(tests);
+        try
+        {
+            await WaitUntilAsync(() => started() == 2 && limiter.Backlog == 4);
+
+            releaseFirst.SetResult();
+            await WaitUntilAsync(() => started() == 3 && limiter.Backlog == 3);
+
+            limiter.SetLimit(4);
+            await WaitUntilAsync(() => started() == 5);
+            await Assert.That(limiter.Backlog).IsEqualTo(1);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            finish.TrySetResult();
+        }
+
+        await run;
+        await Assert.That(tests.All(static test => test.State == TestState.Passed)).IsTrue();
+        await Assert.That(harness.Coordinator.MaxRunning).IsLessThanOrEqualTo(4);
+        await Assert.That(limiter.Backlog).IsEqualTo(0);
+    }
+
     // A [ParallelLimiter] whose limit is not positive, or throws, fails its own tests (the
     // coordinator reports the failure it finds); planning and the other tests go on.
     [Test]
@@ -1366,6 +1408,15 @@ public class TestDispatcherTests
     {
         public int Limit => 2;
     }
+
+#pragma warning disable TUNITEXP001 // Adaptive parallel limits are experimental
+    private sealed class TwoToFour : IAdaptiveParallelLimit
+    {
+        public int Limit => 2;
+        public int MinimumLimit => 1;
+        public int MaximumLimit => 4;
+    }
+#pragma warning restore TUNITEXP001
 
     private sealed class LimitOfZero : IParallelLimit
     {
