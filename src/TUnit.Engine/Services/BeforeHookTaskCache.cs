@@ -22,6 +22,11 @@ internal sealed class BeforeHookTaskCache : IScopeOpenings
     // Who waits for a class's or assembly's Before hooks to end, possibly before they start.
     private readonly ConcurrentDictionary<object, TaskCompletionSource<bool>> _openingEnded = new();
 
+    // The hook tasks once their factory has returned. The dispatcher reads this, never the Lazy
+    // above: reading that waits for a hook still in its synchronous part, on the dispatcher's
+    // only thread.
+    private readonly ConcurrentDictionary<object, Task> _published = new();
+
     public ValueTask GetOrCreateBeforeTestSessionTask(Func<CancellationToken, ValueTask> taskFactory, CancellationToken cancellationToken)
     {
         if (_beforeTestSessionTask != null)
@@ -48,7 +53,7 @@ internal sealed class BeforeHookTaskCache : IScopeOpenings
         }
 
         var task = _beforeAssemblyTasks.GetOrAdd(assembly, a => taskFactory(a, cancellationToken).AsTask());
-        SignalWhenEnded(assembly, task);
+        Publish(assembly, task);
         return new ValueTask(task);
     }
 
@@ -72,7 +77,7 @@ internal sealed class BeforeHookTaskCache : IScopeOpenings
         var task = _beforeClassTasks.GetOrAdd(
             testClass,
             _ => hookExecutor.ExecuteBeforeClassHooksAsync(testClass, cancellationToken).AsTask());
-        SignalWhenEnded(testClass, task);
+        Publish(testClass, task);
         return new ValueTask(task);
     }
 
@@ -81,12 +86,13 @@ internal sealed class BeforeHookTaskCache : IScopeOpenings
     /// Before(Assembly) hooks of an assembly, once a test started them; any other scope is a
     /// shared fixture.
     /// </summary>
-    public Task? Opening(object scope) => scope switch
-    {
-        Type testClass => _beforeClassTasks.TryGetValue(testClass, out var task) ? task : null,
-        Assembly assembly => _beforeAssemblyTasks.TryGetValue(assembly, out var task) ? task : null,
-        _ => ObjectInitializer.GetInitialization(scope),
-    };
+    /// <remarks>
+    /// Hooks still in their synchronous part count as not started: the test running them has
+    /// claimed the scope, so the dispatcher parks the others on that claim instead.
+    /// </remarks>
+    public Task? Opening(object scope) => scope is Type or Assembly
+        ? _published.TryGetValue(scope, out var task) ? task : null
+        : ObjectInitializer.GetInitialization(scope);
 
     public Task WhenOpeningEnds(object scope)
     {
@@ -104,6 +110,12 @@ internal sealed class BeforeHookTaskCache : IScopeOpenings
         }
 
         return ended.Task;
+    }
+
+    private void Publish(object scope, Task opening)
+    {
+        _published.TryAdd(scope, opening);
+        SignalWhenEnded(scope, opening);
     }
 
     private void SignalWhenEnded(object scope, Task opening)

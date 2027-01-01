@@ -31,6 +31,41 @@ public class BeforeHookTaskCacheTests
         await Assert.That(cache.Opening(SomeAssembly)!.IsCompleted).IsTrue();
     }
 
+    // The dispatcher asks from its only thread: a hook still in its synchronous part (for
+    // example StartContainer().Wait()) must read as "not started yet", never block the caller.
+    [Test]
+    public async Task Opening_DoesNotWaitForHooksStillRunningSynchronously()
+    {
+        var cache = new BeforeHookTaskCache();
+        using var hookMayReturn = new ManualResetEventSlim();
+        using var hookRunning = new ManualResetEventSlim();
+        var creating = Task.Run(() => cache.GetOrCreateBeforeAssemblyTask(
+            SomeAssembly,
+            (_, _) =>
+            {
+                hookRunning.Set();
+                hookMayReturn.Wait(TimeSpan.FromMinutes(1));
+                return default;
+            },
+            CancellationToken.None).AsTask());
+
+        try
+        {
+            await Assert.That(hookRunning.Wait(TimeSpan.FromSeconds(30))).IsTrue();
+            var opening = Task.Run<Task?>(() => cache.Opening(SomeAssembly));
+            var answered = await Task.WhenAny(opening, Task.Delay(TimeSpan.FromSeconds(5))) == opening;
+            await Assert.That(answered).IsTrue();
+            await Assert.That((await opening) is null).IsTrue();
+        }
+        finally
+        {
+            hookMayReturn.Set();
+            await creating;
+        }
+
+        await Assert.That(cache.Opening(SomeAssembly) is not null).IsTrue();
+    }
+
     [Test]
     public async Task FailedAssemblyHooks_StillEndTheOpening()
     {
