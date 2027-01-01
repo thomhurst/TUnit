@@ -302,7 +302,7 @@ public class TestDispatcherTests
         var run = harness.RunAsync([holdsKey, firstWaiter, secondWaiter, holdsPlace]);
         await Task.WhenAll(harness.Coordinator.Started(holdsKey), harness.Coordinator.Started(holdsPlace)).WaitAsync(HangTimeout);
         releaseKey.SetResult();
-        await run;
+        await run.WaitAsync(HangTimeout);
 
         await Assert.That(harness.Coordinator.Overlapped(secondWaiter, holdsPlace)).IsTrue();
         await Assert.That(harness.Coordinator.Overlapped(firstWaiter, secondWaiter)).IsFalse();
