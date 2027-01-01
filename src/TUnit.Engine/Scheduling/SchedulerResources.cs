@@ -231,7 +231,7 @@ internal sealed class KeyResource(string key, ParallelismActivity activity) : Sc
 /// exclusive order would go to a test declared after it. It takes them and waits for the
 /// opening while it runs.
 /// </remarks>
-internal sealed class ScopeResource(object scope, IScopeOpenings openings, Action<ScopeResource> openingEnded) : SchedulerResource
+internal sealed class ScopeResource(object scope, IScopeOpenings openings, Action<ScopeResource> openingEnded, CancellationToken runEnded) : SchedulerResource
 {
     private SchedulerNode? _opener;
     private bool _watching;
@@ -279,7 +279,8 @@ internal sealed class ScopeResource(object scope, IScopeOpenings openings, Actio
 
     public void OpeningEnded() => _watching = false;
 
-    // The first waiter asks to hear when the opening ends.
+    // The first waiter asks to hear when the opening ends, for as long as the run lasts: an
+    // opening that never ends must not keep the dispatcher alive.
     protected override void OnParked(SchedulerNode node)
     {
         if (_watching)
@@ -295,7 +296,7 @@ internal sealed class ScopeResource(object scope, IScopeOpenings openings, Actio
                 openingEnded(resource);
             },
             (this, openingEnded),
-            CancellationToken.None,
+            runEnded,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
     }

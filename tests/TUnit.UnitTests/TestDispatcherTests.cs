@@ -977,6 +977,34 @@ public class TestDispatcherTests
         }
     }
 
+    // A test that waits for an opening asks to hear when it ends. If it never ends, that wish
+    // must not outlive the run: it would keep the dispatcher, and all it refers to, alive.
+    [Test]
+    public async Task WaitForAnOpeningThatNeverEnds_IsDroppedWhenTheRunEnds()
+    {
+        var scope = new object();
+        var openings = new FakeOpenings(scope);
+        using var runEnded = new CancellationTokenSource();
+        var heard = WatchOpening(scope, openings, runEnded.Token);
+
+        runEnded.Cancel();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        await Assert.That(heard.IsAlive).IsFalse();
+        GC.KeepAlive(openings);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference WatchOpening(object scope, IScopeOpenings openings, CancellationToken runEnded)
+    {
+        var listener = new object();
+        var resource = new ScopeResource(scope, openings, _ => GC.KeepAlive(listener), runEnded);
+        resource.AddWaiter(new SchedulerNode(CreateTest("waiting")));
+        return new WeakReference(listener);
+    }
+
     private sealed class FakeOpenings(object scope) : IScopeOpenings
     {
         private Task? _opening;

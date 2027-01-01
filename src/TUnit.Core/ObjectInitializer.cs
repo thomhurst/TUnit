@@ -147,21 +147,20 @@ internal static class ObjectInitializer
         // Started before the signal was published: the initializer may have missed it.
         if (InitializationTasks.TryGetValue(obj, out var initializationTask))
         {
-            if (initializationTask.IsCompleted)
-            {
-                ended.TrySetResult(true);
-            }
-            else
-            {
-                initializationTask.ContinueWith(static (_, state) => ((TaskCompletionSource<bool>) state!).TrySetResult(true),
-                    ended, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            }
+            initializationTask.ContinueWith(static (_, state) =>
+                {
+                    var (initialized, signal) = ((object, TaskCompletionSource<bool>)) state!;
+                    signal.TrySetResult(true);
+                    ((ICollection<KeyValuePair<object, TaskCompletionSource<bool>>>) InitializationEnded).Remove(new(initialized, signal));
+                },
+                (obj, ended), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
 
         return ended.Task;
     }
 
-    // Signals for WhenInitializationEnds, created only when a test waits for an object.
+    // Signals for WhenInitializationEnds, created only when a test waits for an object and
+    // removed once they are set, so they hold no object after its initialization.
     private static readonly ConcurrentDictionary<object, TaskCompletionSource<bool>> InitializationEnded =
         new(Helpers.ReferenceEqualityComparer<object>.Instance);
 
@@ -215,7 +214,7 @@ internal static class ObjectInitializer
 
     private static void SignalEnded(object obj)
     {
-        if (InitializationEnded.TryGetValue(obj, out var ended))
+        if (InitializationEnded.TryRemove(obj, out var ended))
         {
             ended.TrySetResult(true);
         }

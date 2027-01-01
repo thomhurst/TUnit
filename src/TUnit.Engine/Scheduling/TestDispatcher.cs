@@ -67,6 +67,7 @@ internal sealed class TestDispatcher
     private readonly Dictionary<ParallelLimitLock, LimiterResource> _limiters = [];
     private readonly Dictionary<object, ScopeResource> _scopeResources = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
     private readonly Action<ScopeResource> _scopeOpeningEnded;
+    private readonly CancellationTokenSource _runEnded = new();
     private readonly List<SchedulerNode> _scratch = [];
     private readonly List<SchedulerNode> _starting = [];
 
@@ -196,6 +197,7 @@ internal sealed class TestDispatcher
 
             pumpCancellation.Cancel();
             await pump.ConfigureAwait(false);
+            _runEnded.Cancel();
             UpdateGlobalBacklog(0);
         }
     }
@@ -408,7 +410,7 @@ internal sealed class TestDispatcher
             {
                 if (!_scopeResources.TryGetValue(scope, out var resource))
                 {
-                    _scopeResources.Add(scope, resource = new ScopeResource(scope, _scopes, _scopeOpeningEnded));
+                    _scopeResources.Add(scope, resource = new ScopeResource(scope, _scopes, _scopeOpeningEnded, _runEnded.Token));
                 }
 
                 resources.Add(resource);
