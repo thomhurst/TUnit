@@ -53,6 +53,14 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Shared runners exhaust the anonymous Docker Hub limit and the container
+      # tests then fail with 429 from auth.docker.io even though the code is
+      # fine (#8122): ryuk comes with Testcontainers, nginx with the Aspire
+      # AppHost, kafka-ui with the ASP.NET example.
+      - uses: ./.github/actions/docker-hub-resilience
+        with:
+          images: "testcontainers/ryuk:0.14.0 nginx:latest provectuslabs/kafka-ui:latest"
+
       - name: Setup Dev Drive (Windows)
         if: matrix.os == 'windows-latest'
         uses: samypr100/setup-dev-drive@v4
