@@ -27,9 +27,9 @@ internal sealed class TestScheduler : ITestScheduler
     private readonly MaxParallelismLimiter _maxParallelismLimiter;
     private readonly ParallelLimitLockProvider _parallelLimitLockProvider;
 
-    // Dynamic tests the dispatcher has scheduled, so a cancelled run can report the ones that
-    // never started. Null until the first dynamic test arrives. Written only by the dispatcher
-    // loop and read after it has finished.
+    // Dynamic tests the dispatcher has scheduled, or left in the queue, so the ones that never
+    // started are released (and reported, in a cancelled run). Null until the first dynamic test
+    // arrives. Written by the dispatcher loop, and by the scheduler once the loop has finished.
     private List<AbstractExecutableTest>? _dynamicTests;
 
     private readonly TestGraphPlanner _planner;
@@ -194,6 +194,16 @@ internal sealed class TestScheduler : ITestScheduler
         }
         finally
         {
+            // The dispatcher has closed the queue: tests still in it never ran. They are reported
+            // and released below with the dynamic tests it did not start.
+            while (_dynamicTestQueue.TryDequeue(out var queued))
+            {
+                if (queued != null)
+                {
+                    (_dynamicTests ??= []).Add(queued);
+                }
+            }
+
             // Before the session hooks, so every selected test has a result by the time the
             // session ends.
             if (cancellationToken.IsCancellationRequested)
@@ -258,15 +268,6 @@ internal sealed class TestScheduler : ITestScheduler
         if (_dynamicTests is { } dynamicTests)
         {
             foreach (var test in dynamicTests)
-            {
-                await TryReportIfNotStartedAsync(test, skipReason).ConfigureAwait(false);
-            }
-        }
-
-        // Dynamic tests still queued when the processor stopped on the cancelled token.
-        while (_dynamicTestQueue.TryDequeue(out var test))
-        {
-            if (test != null)
             {
                 await TryReportIfNotStartedAsync(test, skipReason).ConfigureAwait(false);
             }

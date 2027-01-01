@@ -758,6 +758,26 @@ public class TestDispatcherTests
         await Assert.That(running.State).IsEqualTo(TestState.Passed);
     }
 
+    // A test added once the run is over would never run: the queue refuses it, so the caller
+    // learns of it (TestRegistry releases the test).
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DynamicQueue_RefusesTestsOnceTheRunIsOver(bool cancelled)
+    {
+        var harness = new DispatcherHarness();
+        using var cancellation = new CancellationTokenSource();
+        if (cancelled)
+        {
+            await cancellation.CancelAsync();
+        }
+
+        await harness.RunAsync([CreateTest("only")], cancellation.Token);
+
+        await Assert.That(harness.Queue.IsCompleted).IsTrue();
+        await Assert.That(() => harness.Queue.Enqueue(CreateTest("too-late"))).Throws<InvalidOperationException>();
+    }
+
     // #8095: a group added in a later batch runs while an earlier dynamic test still waits
     // for the adder's key: phases only order the tests of one batch.
     [Test]

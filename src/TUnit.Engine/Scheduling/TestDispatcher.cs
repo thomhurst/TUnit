@@ -148,6 +148,14 @@ internal sealed class TestDispatcher
                     {
                         if (_waiting == 0)
                         {
+                            // Nothing is left: close the queue, so a test added from now on is
+                            // refused. One added before it closed still runs.
+                            if (!_dynamicQueue.IsCompleted)
+                            {
+                                _dynamicQueue.Complete();
+                                continue;
+                            }
+
                             break;
                         }
 
@@ -189,6 +197,13 @@ internal sealed class TestDispatcher
             _global.LimitChanged -= _kick;
             DispatchedFixtureCleanup.DetachedChanged -= _kick;
             _resources.StopListening();
+
+            // Also a cancelled or failed run takes no more tests. The scheduler reports and
+            // releases those still queued.
+            if (!_dynamicQueue.IsCompleted)
+            {
+                _dynamicQueue.Complete();
+            }
 
             pumpCancellation.Cancel();
             await pump.ConfigureAwait(false);
