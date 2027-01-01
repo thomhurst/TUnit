@@ -560,6 +560,138 @@ public class TestDispatcherTests
         await Assert.That(harness.Coordinator.Overlapped(alone, sibling)).IsFalse();
     }
 
+    // ---------------------------------------------------------------- shared fixtures
+
+    // A test that shares a fixture another running test is initializing waits without a slot;
+    // the slot goes to unrelated work. Keyed tests keep their place in their key's order and
+    // wait while they run, as before.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TestSharingAFixtureBeingInitialized_WaitsWithoutASlot_UnlessKeyed(bool sharerIsKeyed)
+    {
+        var harness = new DispatcherHarness(maxParallelTests: 2);
+        var fixture = new GatedFixture();
+        // The opener ranks first either way: keyed tests start before plain ones.
+        var opener = sharerIsKeyed ? CreateTest("opener", constraints: KeyedInOrder(1, "O")) : CreateTest("opener");
+        var sharer = sharerIsKeyed ? CreateTest("sharer", constraints: KeyedInOrder(2, "K")) : CreateTest("sharer");
+        var unrelated = CreateTest("unrelated");
+        Uses(opener, fixture);
+        Uses(sharer, fixture);
+        harness.Coordinator.OnStart = test => harness.Coordinator.SetExecutionTask(test, InitializeFixturesAsync(test));
+
+        var run = harness.RunAsync([opener, sharer, unrelated]);
+        await fixture.Started.Task.WaitAsync(HangTimeout);
+        if (sharerIsKeyed)
+        {
+            await harness.Coordinator.Started(sharer).WaitAsync(HangTimeout);
+        }
+        else
+        {
+            await harness.Coordinator.Started(unrelated).WaitAsync(HangTimeout);
+            await Assert.That(harness.Coordinator.GetCallCount(sharer)).IsEqualTo(0);
+        }
+
+        fixture.Release.SetResult();
+        await run;
+
+        await Assert.That(sharer.State).IsEqualTo(TestState.Passed);
+        await Assert.That(fixture.Initializations).IsEqualTo(1);
+    }
+
+    // The test that took a fixture on may end without initializing it (a skip, a failed hook):
+    // the tests waiting for it then go on, and one of them initializes it.
+    [Test]
+    public async Task OpenerEndingWithoutInitializing_LetsTheWaitingTestsInitialize()
+    {
+        var harness = new DispatcherHarness(maxParallelTests: 2);
+        var fixture = new GatedFixture();
+        fixture.Release.SetResult();
+        var opener = CreateTest("opener");
+        var sharer = CreateTest("sharer");
+        Uses(opener, fixture);
+        Uses(sharer, fixture);
+        var openerMayEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Coordinator.SetExecutionTask(opener, openerMayEnd.Task);
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, sharer))
+            {
+                harness.Coordinator.SetExecutionTask(test, InitializeFixturesAsync(test));
+            }
+        };
+
+        var run = harness.RunAsync([opener, sharer]);
+        await harness.Coordinator.Started(opener).WaitAsync(HangTimeout);
+        await Assert.That(harness.Coordinator.GetCallCount(sharer)).IsEqualTo(0);
+        openerMayEnd.SetResult();
+        await run;
+
+        await Assert.That(harness.Coordinator.Overlapped(opener, sharer)).IsFalse();
+        await Assert.That(fixture.Initializations).IsEqualTo(1);
+    }
+
+    // A filter can leave out the other users of a fixture: the selected test must not wait for
+    // them, and initializes the fixture itself.
+    [Test]
+    public async Task FixtureWhoseOtherUsersAreNotInTheRun_IsInitializedByTheSelectedTest()
+    {
+        var harness = new DispatcherHarness();
+        var fixture = new GatedFixture();
+        fixture.Release.SetResult();
+        var selected = CreateTest("selected");
+        var filteredOut = CreateTest("filtered-out");
+        Uses(selected, fixture);
+        Uses(filteredOut, fixture);
+        harness.Coordinator.OnStart = test => harness.Coordinator.SetExecutionTask(test, InitializeFixturesAsync(test));
+
+        await harness.RunAsync([selected]);
+
+        await Assert.That(selected.State).IsEqualTo(TestState.Passed);
+        await Assert.That(harness.Coordinator.GetCallCount(filteredOut)).IsEqualTo(0);
+        await Assert.That(fixture.Initializations).IsEqualTo(1);
+    }
+
+    private static void Uses(AbstractExecutableTest test, object fixture)
+    {
+        var tracked = test.Context.TrackedObjects;
+        if (!tracked.TryGetValue(0, out var level))
+        {
+            tracked.Add(0, level = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance));
+        }
+
+        level.Add(fixture);
+    }
+
+    private static async Task InitializeFixturesAsync(AbstractExecutableTest test)
+    {
+        foreach (var level in test.Context.TrackedObjects.Values)
+        {
+            foreach (var fixture in level)
+            {
+                await ObjectInitializer.InitializeAsync(fixture);
+            }
+        }
+    }
+
+    private sealed class GatedFixture : IAsyncInitializer
+    {
+        private int _initializations;
+
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int Initializations => _initializations;
+
+        public async Task InitializeAsync()
+        {
+            Interlocked.Increment(ref _initializations);
+            Started.TrySetResult();
+            await Release.Task;
+        }
+    }
+
     // ---------------------------------------------------------------- cancellation
 
     [Test]

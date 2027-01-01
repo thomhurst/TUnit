@@ -117,6 +117,34 @@ internal sealed class TestGraphPlanner(
         return nodes;
     }
 
+    /// <summary>
+    /// The objects the test initializes that other tests can share: everything registration
+    /// tracked for it (data sources, injected properties and what they hold), except objects it
+    /// only disposes and objects initialized again for every test attempt.
+    /// </summary>
+    internal static IReadOnlyList<object> FixturesOf(AbstractExecutableTest test)
+    {
+        if (test.Context.TrackedObjectsIfCreated is not { Count: > 0 } tracked)
+        {
+            return [];
+        }
+
+        var disposalOnly = test.Context.DisposalOnlyTrackedObjects;
+        List<object>? fixtures = null;
+        foreach (var level in tracked.Values)
+        {
+            foreach (var obj in level)
+            {
+                if (ObjectInitializer.IsInitializedOnce(obj) && disposalOnly?.Contains(obj) != true)
+                {
+                    (fixtures ??= []).Add(obj);
+                }
+            }
+        }
+
+        return fixtures ?? (IReadOnlyList<object>) [];
+    }
+
     private void AddRanked(List<SchedulerNode> nodes, SchedulerNode node)
     {
         node.Rank = _nextRank++;
@@ -131,6 +159,7 @@ internal sealed class TestGraphPlanner(
             Mode = mode,
             Group = group,
             Keys = keys,
+            Fixtures = FixturesOf(test),
         };
 
         if (test.Context.ParallelLimiter is { } parallelLimiter)

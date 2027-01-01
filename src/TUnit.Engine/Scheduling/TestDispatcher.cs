@@ -35,9 +35,10 @@ internal sealed class TestDispatcher
         Wake,
         Kick,
         Cancel,
+        FixtureReady,
     }
 
-    private readonly record struct Signal(SignalKind Kind, SchedulerNode? Node = null);
+    private readonly record struct Signal(SignalKind Kind, SchedulerNode? Node = null, object? Fixture = null);
 
     private enum Outcome : byte
     {
@@ -77,6 +78,11 @@ internal sealed class TestDispatcher
     private readonly Dictionary<string, List<SchedulerNode>> _keyWaiters = new(StringComparer.Ordinal);
     private readonly Dictionary<ParallelLimitLock, List<SchedulerNode>> _limiterWaiters = [];
     private readonly List<SchedulerNode> _modeWaiters = [];
+
+    // A fixture being opened: the running test that uses it first, which initializes it, and the
+    // tests waiting for that. Both keyed by reference.
+    private readonly Dictionary<object, SchedulerNode> _fixtureOpeners = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
+    private readonly Dictionary<object, List<SchedulerNode>> _fixtureWaiters = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
     private readonly HashSet<string> _heldKeys = new(StringComparer.Ordinal);
     private readonly HashSet<ParallelLimitLock> _subscribedLimiters = [];
     // Per planning batch: ready or waiting nodes in each phase. Phases order the nodes of one
@@ -249,6 +255,9 @@ internal sealed class TestDispatcher
             case SignalKind.Cancel:
                 _cancelled = true;
                 break;
+            case SignalKind.FixtureReady:
+                UnparkFixtureWaiters(signal.Fixture!);
+                break;
         }
     }
 
@@ -410,6 +419,12 @@ internal sealed class TestDispatcher
 
     private Outcome TryAcquire(SchedulerNode node)
     {
+        if (FixtureBeingOpened(node) is { } fixture)
+        {
+            ParkOnFixture(node, fixture);
+            return Outcome.Parked;
+        }
+
         foreach (var key in node.Keys)
         {
             if (_heldKeys.Contains(key))
@@ -500,6 +515,7 @@ internal sealed class TestDispatcher
         }
 
         node.HoldsMode = true;
+        ClaimFixtures(node);
         if (node.Mode == SchedulingMode.Exclusive)
         {
             _global.Activity.EnterSequentialPhase();
@@ -612,6 +628,106 @@ internal sealed class TestDispatcher
         Park(node, waiters);
     }
 
+    /// <summary>
+    /// A fixture of the node that another running test is initializing, or has taken on to
+    /// initialize: the node would only wait for it while holding a slot.
+    /// </summary>
+    /// <remarks>
+    /// A keyed or global [NotInParallel] test does not wait here: its keys and its place in the
+    /// exclusive order would go to a test declared after it. It takes them and waits for the
+    /// fixture while it runs, as before.
+    /// </remarks>
+    private object? FixtureBeingOpened(SchedulerNode node)
+    {
+        if (node.Keys.Count > 0 || node.Mode == SchedulingMode.Exclusive)
+        {
+            return null;
+        }
+
+        foreach (var fixture in node.Fixtures)
+        {
+            if (ObjectInitializer.GetInitialization(fixture) is { } initialization)
+            {
+                if (!initialization.IsCompleted)
+                {
+                    return fixture;
+                }
+            }
+            else if (_fixtureOpeners.TryGetValue(fixture, out var opener) && !ReferenceEquals(opener, node))
+            {
+                return fixture;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The starting node initializes the fixtures nobody has started: tests that share them
+    /// wait for that instead of starting beside it.
+    /// </summary>
+    private void ClaimFixtures(SchedulerNode node)
+    {
+        foreach (var fixture in node.Fixtures)
+        {
+            if (ObjectInitializer.GetInitialization(fixture) is null && !_fixtureOpeners.ContainsKey(fixture))
+            {
+                _fixtureOpeners.Add(fixture, node);
+                (node.OpensFixtures ??= []).Add(fixture);
+            }
+        }
+    }
+
+    private void ParkOnFixture(SchedulerNode node, object fixture)
+    {
+        if (!_fixtureWaiters.TryGetValue(fixture, out var waiters))
+        {
+            _fixtureWaiters.Add(fixture, waiters = []);
+
+            // The first waiter asks to hear when initialization ends. The opener finishing
+            // without starting it also lets the waiters go (see ReleaseFixtures).
+            _ = ObjectInitializer.WhenInitializationEnds(fixture).ContinueWith(
+                static (_, state) =>
+                {
+                    var (dispatcher, obj) = ((TestDispatcher, object)) state!;
+                    dispatcher.Post(new Signal(SignalKind.FixtureReady, Fixture: obj));
+                },
+                (this, fixture),
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+
+        Park(node, waiters);
+    }
+
+    private void UnparkFixtureWaiters(object fixture)
+    {
+        if (_fixtureWaiters.TryGetValue(fixture, out var waiters))
+        {
+            _fixtureWaiters.Remove(fixture);
+            Unpark(waiters);
+        }
+    }
+
+    private void ReleaseFixtures(SchedulerNode node)
+    {
+        if (node.OpensFixtures is not { } opened)
+        {
+            return;
+        }
+
+        node.OpensFixtures = null;
+        foreach (var fixture in opened)
+        {
+            _fixtureOpeners.Remove(fixture);
+
+            // Initialized, failed, still running detached, or never started: the waiters look
+            // again, and wait for initialization itself if it still runs.
+            UnparkFixtureWaiters(fixture);
+        }
+    }
+
     private void Park(SchedulerNode node, List<SchedulerNode> waiters)
     {
         node.State = NodeState.Parked;
@@ -654,6 +770,11 @@ internal sealed class TestDispatcher
         }
 
         Unpark(_modeWaiters);
+
+        foreach (var fixture in _fixtureWaiters.Keys.ToList())
+        {
+            UnparkFixtureWaiters(fixture);
+        }
     }
 
     private void Start(SchedulerNode node)
@@ -699,6 +820,8 @@ internal sealed class TestDispatcher
     {
         node.State = NodeState.Done;
         _running--;
+        ReleaseFixtures(node);
+        node.Fixtures = [];
 
         if (node.HoldsGlobalSlot)
         {
