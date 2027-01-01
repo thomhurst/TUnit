@@ -20,7 +20,7 @@ file sealed class BaseServiceMockImpl : global::BaseService, global::TUnit.Mocks
     {
     }
 
-    public override T GetById<T>(int id)
+    public override T GetById<T>(int id) where T : class
     {
         if (_engine.TryHandleCallWithReturn<T>(0, "GetById", new object?[] { id }, default!, out var __result, null, global::TUnit.Mocks.TypeArguments.Of<T>.Value))
         {
@@ -29,7 +29,7 @@ file sealed class BaseServiceMockImpl : global::BaseService, global::TUnit.Mocks
         return base.GetById<T>(id);
     }
 
-    public override void Save<T>(T entity)
+    public override void Save<T>(T entity) where T : class
     {
         if (_engine.TryHandleCall(1, "Save", new object?[] { entity }, global::TUnit.Mocks.TypeArguments.Of<T>.Value))
         {
@@ -38,7 +38,7 @@ file sealed class BaseServiceMockImpl : global::BaseService, global::TUnit.Mocks
         base.Save<T>(entity);
     }
 
-    public override TResult Transform<TInput, TResult>(TInput input)
+    public override TResult Transform<TInput, TResult>(TInput input) where TResult : struct
     {
         if (_engine.TryHandleCallWithReturn<TResult>(2, "Transform", new object?[] { input }, default, out var __result, null, global::TUnit.Mocks.TypeArguments.Of<TInput, TResult>.Value))
         {
@@ -47,7 +47,7 @@ file sealed class BaseServiceMockImpl : global::BaseService, global::TUnit.Mocks
         return base.Transform<TInput, TResult>(input);
     }
 
-    public override global::System.Collections.Generic.IEnumerable<T> GetAll<T>()
+    public override global::System.Collections.Generic.IEnumerable<T> GetAll<T>() where T : class
     {
         return _engine.HandleCallWithReturn<global::System.Collections.Generic.IEnumerable<T>>(3, "GetAll", global::System.Array.Empty<object?>(), global::System.Array.Empty<T>(), global::TUnit.Mocks.TypeArguments.Of<T>.Value);
     }

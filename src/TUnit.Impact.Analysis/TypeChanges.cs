@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -61,6 +62,10 @@ internal sealed class TypeChanges
     internal HashSet<string> InterfaceMembersAdded { get; } = new(StringComparer.Ordinal);
     // Specific members changed or added in a member-level edit (without marking the whole type in Types).
     internal HashSet<string> ChangedMembers { get; } = new(StringComparer.Ordinal);
+    // Methods whose declaration changed while the type keeps one of that name, by name, with their types (#8324).
+    internal Dictionary<string, HashSet<string>> Redeclared { get; } = new(StringComparer.Ordinal);
+    // Whether an existing type is gone or has other bases, attributes or modifiers.
+    internal bool ChangesHeaders { get; private set; }
     // Methods whose body is the only change in their type.
     internal List<(MethodDeclarationSyntax Before, MethodDeclarationSyntax After)> Bodies { get; } = [];
     // Top-level statements that changed between two versions of an executable entry point file (#8207).
@@ -183,6 +188,7 @@ internal sealed class TypeChanges
 
         var headerUnchanged = before.Length > 0 && after.Length > 0 &&
             old.Select(Header).SequenceEqual(current.Select(Header), StringComparer.Ordinal);
+        ChangesHeaders |= before.Length > 0 && !headerUnchanged;
         var oldMembers = MembersOf(old);
         var members = MembersOf(current);
         var texts = members.Select(Text).ToHashSet(StringComparer.Ordinal);
@@ -231,8 +237,9 @@ internal sealed class TypeChanges
             retainedInOrder &&
             trulyOld.All(IsNarrowableInterfaceMember) &&
             trulyNew.All(IsNarrowableInterfaceMember);
+        var redeclared = isClassStructRecord ? Redeclarations(trulyOld, trulyNew) : [];
         var canNarrowAdditive = isClassStructRecord &&
-            trulyOld.Length == 0 &&
+            trulyOld.All(redeclared.ContainsKey) &&
             retainedInOrder &&
             trulyNew.All(m => IsNarrowableAddedMember(m, isLayoutSensitive));
         var memberLevelOnly = canNarrowInterface || canNarrowAdditive;
@@ -298,8 +305,9 @@ internal sealed class TypeChanges
         var names = members.ToLookup(member => Signature(member, false), StringComparer.Ordinal);
         foreach (var member in memberLevelOnly ? trulyOld : removedOrEdited)
         {
+            var isRedeclared = memberLevelOnly && redeclared.ContainsKey(member);
             // An unchanged sibling must not hide a reference that this member lost.
-            Edits.Add((member, names[Signature(member, false)].ToArray()));
+            Edits.Add((member, isRedeclared ? [redeclared[member]] : names[Signature(member, false)].ToArray()));
             if (memberLevelOnly)
             {
                 AddMemberLevelKeys(key, member);
@@ -324,6 +332,20 @@ internal sealed class TypeChanges
                     _reason = $"an implicit conversion of {key} changed, which calls that never name the type can use";
                     return false;
                 }
+            }
+
+            // A call that ran it either calls the method of that name that the type still has, or binds to another type now, which the
+            // index of the call tells.
+            if (isRedeclared)
+            {
+                var name = ((MethodDeclarationSyntax)member).Identifier.ValueText;
+                if (!Redeclared.TryGetValue(name, out var types))
+                {
+                    Redeclared.Add(name, types = new(StringComparer.Ordinal));
+                }
+
+                types.Add(key);
+                continue;
             }
 
             // using static and extension lookup reach these without the type. No other type can bind to a private member,
@@ -378,6 +400,182 @@ internal sealed class TypeChanges
 
         return true;
     }
+
+    // The methods that only changed their declaration, with the current one. Left out are those whose declaration matters to code that
+    // does not call them by name: overrides and what they override, extension methods, methods that C# calls and changed attributes.
+    private static Dictionary<SyntaxNode, SyntaxNode> Redeclarations(SyntaxNode[] old, SyntaxNode[] current)
+    {
+        var after = current.OfType<MethodDeclarationSyntax>().ToLookup(method => method.Identifier.ValueText, StringComparer.Ordinal);
+        return old.OfType<MethodDeclarationSyntax>().GroupBy(method => method.Identifier.ValueText, StringComparer.Ordinal)
+            // With several, nothing tells which one became which.
+            .Where(group => group.Count() == 1 && after[group.Key].Count() == 1 && CallsByName(group.Single()) && CallsByName(after[group.Key].Single()) &&
+                Attributes(group.Single()).SequenceEqual(Attributes(after[group.Key].Single()), StringComparer.Ordinal))
+            .ToDictionary(group => (SyntaxNode)group.Single(), group => (SyntaxNode)after[group.Key].Single());
+
+        static bool CallsByName(MethodDeclarationSyntax method) => method.ExplicitInterfaceSpecifier == null &&
+            !method.Modifiers.Any(modifier => modifier.Kind() is SyntaxKind.VirtualKeyword or SyntaxKind.AbstractKeyword or SyntaxKind.OverrideKeyword or
+                SyntaxKind.NewKeyword or SyntaxKind.PartialKeyword or SyntaxKind.ExternKeyword) &&
+            method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) != true &&
+            // A record writes the second one itself when the type has none that fits.
+            !SourceImpact.PatternMembers.Contains(method.Identifier.ValueText) && method.Identifier.ValueText != "PrintMembers";
+
+        static IEnumerable<string> Attributes(MethodDeclarationSyntax method) => WithoutBody(method).DescendantNodes().OfType<AttributeListSyntax>().Select(Text);
+    }
+
+    /// <summary>
+    /// Whether the compiler writes types for a method, such as for its lambdas or as an iterator, or null when an edit of its body can
+    /// change which ones. It does not see those for a params span, whose need depends on the types in the call, or for a dynamic value
+    /// that another file declares.
+    /// </summary>
+    internal static bool? WritesTypes(MethodDeclarationSyntax before, MethodDeclarationSyntax after)
+    {
+        var (old, current) = (Written(before), Written(after));
+        if (!old.Shapes.SequenceEqual(current.Shapes, StringComparer.Ordinal) || old.Captures || current.Captures ||
+            // Static method groups get a type with a field for each target and delegate type. Neither shows in a name, also not whether
+            // the method is static, so any change around one counts.
+            !old.Groups.SequenceEqual(current.Groups, StringComparer.Ordinal) ||
+            // Every operation on a dynamic value gets a type, and only its declaration, which can be anywhere in the file, names dynamic.
+            NamesDynamic.GetValue(before.SyntaxTree, FindDynamic).Value || NamesDynamic.GetValue(after.SyntaxTree, FindDynamic).Value)
+        {
+            return null;
+        }
+
+        return current.Shapes.Length > 0 || after.Modifiers.Any(SyntaxKind.AsyncKeyword);
+
+        static (string[] Shapes, string[] Groups, bool Captures) Written(MethodDeclarationSyntax method)
+        {
+            var nodes = method.DescendantNodes().ToArray();
+            var functions = nodes.Where(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax).ToArray();
+            // What decides the type of a variable: the type that it names or, with var, the value that it gets.
+            var declarations = nodes.Select<SyntaxNode, (string? Name, SyntaxNode Type)>(node => node switch
+            {
+                VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax declaration } variable =>
+                    (variable.Identifier.ValueText, declaration.Type.IsVar && variable.Initializer != null ? variable.Initializer : declaration.Type),
+                ForEachStatementSyntax loop => (loop.Identifier.ValueText, loop.Type.IsVar ? loop.Expression : loop.Type),
+                SingleVariableDesignationSyntax variable => (variable.Identifier.ValueText, Whole(variable)),
+                _ => default
+            }).Where(variable => variable.Name != null).ToLookup(variable => variable.Name!, variable => variable.Type, StringComparer.Ordinal);
+            var shapes = nodes.Where(node => node is LocalFunctionStatementSyntax or QueryExpressionSyntax or AnonymousObjectCreationExpressionSyntax or
+                    LiteralExpressionSyntax { RawKind: (int)SyntaxKind.Utf8StringLiteralExpression }).Select(Text)
+                // The type that these are converted to decides too: an expression tree needs no type for a lambda, and a span none for an array.
+                .Concat(nodes.Where(node => node is AnonymousFunctionExpressionSyntax or CollectionExpressionSyntax or
+                    InitializerExpressionSyntax { RawKind: (int)SyntaxKind.ArrayInitializerExpression } or StackAllocArrayCreationExpressionSyntax or
+                    ImplicitStackAllocArrayCreationExpressionSyntax).Select(Use))
+                .Concat(nodes.Where(node => node is YieldStatementSyntax).Select(node => node.Kind().ToString()).Distinct())
+                // The number of cases, and whether they cover every value, decide whether the compiler writes a hash or an exception for them.
+                .Concat(nodes.Select(node => node switch
+                {
+                    SwitchStatementSyntax statement => "switch " + string.Join(" ", statement.Sections.SelectMany(section => section.Labels).Select(Text)),
+                    SwitchExpressionSyntax expression => "switch " + string.Join(" ", expression.Arms.Select(arm => Text(arm.Pattern) + (arm.WhenClause is { } when ? Text(when) : ""))),
+                    BinaryPatternSyntax { RawKind: (int)SyntaxKind.OrPattern, Parent: not BinaryPatternSyntax } pattern => Text(pattern),
+                    _ => null
+                }).OfType<string>()).ToArray();
+            // A function that captures a variable gets a type for each scope that declares one, which an edit around it can move.
+            var declared = nodes.Where(node => !functions.Any(function => function != node && function.Span.Contains(node.Span))).Select(node => node switch
+            {
+                ParameterSyntax parameter => parameter.Identifier.ValueText,
+                VariableDeclaratorSyntax variable => variable.Identifier.ValueText,
+                SingleVariableDesignationSyntax variable => variable.Identifier.ValueText,
+                ForEachStatementSyntax loop => loop.Identifier.ValueText,
+                CatchDeclarationSyntax caught => caught.Identifier.ValueText,
+                LocalFunctionStatementSyntax local => local.Identifier.ValueText,
+                _ => null
+            }).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var captures = functions.Any(function => function.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => declared.Contains(name.Identifier.ValueText)));
+            // A static method that is handed on is kept in a type of its own. Any name that is not known to be a variable can be one.
+            var variables = nodes.Select(node => (Name: node switch
+            {
+                ParameterSyntax parameter => parameter.Identifier.ValueText,
+                VariableDeclaratorSyntax variable => variable.Identifier.ValueText,
+                SingleVariableDesignationSyntax variable => variable.Identifier.ValueText,
+                ForEachStatementSyntax loop => loop.Identifier.ValueText,
+                CatchDeclarationSyntax caught => caught.Identifier.ValueText,
+                _ => null
+            }, Scope: node)).Where(variable => variable.Name != null).ToLookup(variable => variable.Name!, variable => Scope(variable.Scope), StringComparer.Ordinal);
+            var fields = (method.Parent as TypeDeclarationSyntax)?.Members.SelectMany(member => member switch
+            {
+                BaseFieldDeclarationSyntax field => field.Declaration.Variables.Select(variable => variable.Identifier.ValueText),
+                PropertyDeclarationSyntax property => [property.Identifier.ValueText],
+                _ => []
+            }).ToHashSet(StringComparer.Ordinal) ?? [];
+            var groups = nodes.OfType<SimpleNameSyntax>().Where(name => name.Parent is MemberAccessExpressionSyntax access && access.Name == name
+                    ? IsHandedOn(access)
+                    : IsHandedOn(name) && !fields.Contains(name.Identifier.ValueText) &&
+                        !variables[name.Identifier.ValueText].Any(scope => scope.Span.Contains(name.Span)))
+                .Select(Use).Order(StringComparer.Ordinal).ToArray();
+            return (shapes, groups, captures);
+
+            // The code around an expression, up to its statement, and the types of the variables in it. They decide which type it is
+            // converted to, such as by the method that gets it.
+            string Use(SyntaxNode node)
+            {
+                var parts = new List<string>();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var pending = new Queue<SyntaxNode>([Whole(node)]);
+                while (pending.TryDequeue(out var current))
+                {
+                    parts.Add(Text(current));
+                    foreach (var name in current.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+                    {
+                        if (seen.Add(name.Identifier.ValueText))
+                        {
+                            foreach (var type in declarations[name.Identifier.ValueText])
+                            {
+                                pending.Enqueue(type);
+                            }
+                        }
+                    }
+                }
+
+                return string.Join(" : ", parts);
+            }
+
+            static SyntaxNode Whole(SyntaxNode node) =>
+                node.AncestorsAndSelf().TakeWhile(current => current is not (StatementSyntax or ArrowExpressionClauseSyntax or MethodDeclarationSyntax)).Last();
+        }
+
+        // The code that can name a variable. One that is too small only keeps tests.
+        static SyntaxNode Scope(SyntaxNode variable) => variable is ForEachStatementSyntax ? variable : variable.Ancestors().First(node => node is
+            BlockSyntax or SwitchSectionSyntax or SwitchExpressionArmSyntax or ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or
+            UsingStatementSyntax or FixedStatementSyntax or CatchClauseSyntax or AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or MethodDeclarationSyntax);
+
+        static bool IsHandedOn(ExpressionSyntax value)
+        {
+            var isCast = false;
+            while (value.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax or SwitchExpressionArmSyntax or
+                    PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } ||
+                value.Parent is ConditionalExpressionSyntax choice && choice.Condition != value ||
+                value.Parent is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression })
+            {
+                if ((value.Parent is SwitchExpressionArmSyntax ? value.Parent.Parent : value.Parent) is not ExpressionSyntax outer)
+                {
+                    return false;
+                }
+
+                isCast |= outer is CastExpressionSyntax;
+                value = outer;
+            }
+
+            // An operator can take a delegate, such as in handler + Run. Next to a literal, a name is a number, a text or a null check.
+            if (value.Parent is BinaryExpressionSyntax operation)
+            {
+                return operation.Kind() is not (SyntaxKind.IsExpression or SyntaxKind.AsExpression or SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression) &&
+                    (operation.Left == value ? operation.Right : operation.Left) is not LiteralExpressionSyntax;
+            }
+
+            // A cast makes a delegate that can be called at once.
+            return isCast && value.Parent is (InvocationExpressionSyntax or MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax) ||
+                value.Parent is AssignmentExpressionSyntax assignment && assignment.Right == value ||
+                value.Parent is YieldStatementSyntax or ArgumentSyntax or EqualsValueClauseSyntax or ReturnStatementSyntax or ArrowExpressionClauseSyntax or
+                    InitializerExpressionSyntax;
+        }
+    }
+
+    // Whether a file names dynamic, which one edit can ask for each of its methods.
+    private static readonly ConditionalWeakTable<SyntaxTree, StrongBox<bool>> NamesDynamic = new();
+
+    private static StrongBox<bool> FindDynamic(SyntaxTree tree) =>
+        new(tree.GetRoot().DescendantNodes().Any(node => node is IdentifierNameSyntax { Identifier.ValueText: "dynamic" }));
 
     /// <summary>Every type and delegate, with the parts of a partial type together.</summary>
     private static Dictionary<string, SyntaxNode[]> Declarations(SyntaxNode root) => root.DescendantNodes()
