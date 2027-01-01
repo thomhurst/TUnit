@@ -91,16 +91,17 @@ internal sealed class SchedulerNode
     private string? _modeKey;
 
     /// <summary>
-    /// The objects of the test that are initialized once for all their tests (shared data
-    /// sources and what they hold), nested ones included. Known when the test is planned.
+    /// What the test's first user opens for the others: its shared fixtures (objects initialized
+    /// once: data sources, injected properties and what they hold, nested ones included), and its
+    /// class and assembly when they have Before hooks. Known when the test is planned.
     /// </summary>
-    public IReadOnlyList<object> Fixtures { get; set; } = [];
+    public IReadOnlyList<object> Scopes { get; set; } = [];
 
     /// <summary>
-    /// Fixtures this running test is the first to use, which it initializes: other tests wait
-    /// for that without holding a slot.
+    /// Scopes this running test is the first to use, which it opens: other tests wait for that
+    /// without holding a slot.
     /// </summary>
-    public List<object>? OpensFixtures { get; set; }
+    public List<object>? OpensScopes { get; set; }
 
     /// <summary>The [NotInParallel] keys the test holds exclusively while it runs.</summary>
     public IReadOnlyList<string> Keys { get; set; } = [];

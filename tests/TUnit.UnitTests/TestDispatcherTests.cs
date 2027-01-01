@@ -717,6 +717,60 @@ public class TestDispatcherTests
         await Assert.That(fixture.Initializations).IsEqualTo(1);
     }
 
+    // Class and assembly Before hooks are scopes too: the dispatcher asks the hook task cache
+    // (here a fake) whether they started and when they end, as it asks the fixtures.
+    [Test]
+    public async Task TestsOfAScopeWhoseOpeningRunsElsewhere_WaitForItWithoutASlot()
+    {
+        var harness = new DispatcherHarness(maxParallelTests: 2);
+        var scope = new GatedFixture();
+        var openings = new FakeOpenings(scope);
+        harness.Scopes = openings;
+        var opener = CreateTest("opener");
+        var sharer = CreateTest("sharer");
+        var unrelated = CreateTest("unrelated");
+        Uses(opener, scope);
+        Uses(sharer, scope);
+        var openerMayEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, opener))
+            {
+                harness.Coordinator.SetExecutionTask(test, OpenThenRunAsync());
+            }
+        };
+
+        var run = harness.RunAsync([opener, sharer, unrelated]);
+        await Task.WhenAll(harness.Coordinator.Started(opener), harness.Coordinator.Started(unrelated)).WaitAsync(HangTimeout);
+        await Assert.That(harness.Coordinator.GetCallCount(sharer)).IsEqualTo(0);
+
+        // Once the opening ends the sharer starts, while the opener still runs.
+        openings.Release.SetResult();
+        await harness.Coordinator.Started(sharer).WaitAsync(HangTimeout);
+        openerMayEnd.SetResult();
+        await run;
+        await Assert.That(sharer.State).IsEqualTo(TestState.Passed);
+
+        async Task OpenThenRunAsync()
+        {
+            await openings.OpenAsync();
+            await openerMayEnd.Task;
+        }
+    }
+
+    private sealed class FakeOpenings(object scope) : IScopeOpenings
+    {
+        private Task? _opening;
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task OpenAsync() => _opening = Release.Task;
+
+        public Task? Opening(object candidate) => ReferenceEquals(candidate, scope) ? _opening : null;
+
+        public Task WhenOpeningEnds(object candidate) => Release.Task;
+    }
+
     private static void Uses(AbstractExecutableTest test, object fixture)
     {
         var tracked = test.Context.TrackedObjects;

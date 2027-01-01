@@ -38,6 +38,8 @@ internal sealed class TestScheduler : ITestScheduler
     // Active constraint audit tracker when --audit-parallel-constraints is enabled.
     private ConstraintAuditTracker? _auditTracker;
 
+    private readonly IScopeOpenings _scopeOpenings;
+
     public TestScheduler(
         TUnitFrameworkLogger logger,
         ITestGroupingService groupingService,
@@ -50,8 +52,10 @@ internal sealed class TestScheduler : ITestScheduler
         AfterHookPairTracker afterHookPairTracker,
         StaticPropertyHandler staticPropertyHandler,
         IDynamicTestQueue dynamicTestQueue,
-        ParallelLimitLockProvider parallelLimitLockProvider)
+        ParallelLimitLockProvider parallelLimitLockProvider,
+        IScopeOpenings scopeOpenings)
     {
+        _scopeOpenings = scopeOpenings;
         _logger = logger;
         _parallelLimitLockProvider = parallelLimitLockProvider;
         _groupingService = groupingService;
@@ -178,7 +182,8 @@ internal sealed class TestScheduler : ITestScheduler
                 _dynamicTestQueue,
                 _planDynamicTests ??= tests => PlanDynamicTestsAsync(tests, cancellationToken),
                 ReportUnschedulableAsync,
-                _logger);
+                _logger,
+                _scopeOpenings);
 
             await dispatcher.RunAsync(nodes, cancellationToken).ConfigureAwait(false);
 

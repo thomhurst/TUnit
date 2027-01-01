@@ -283,7 +283,8 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
             afterHookPairTracker,
             staticPropertyHandler,
             dynamicTestQueue,
-            ParallelLimitLockProvider));
+            ParallelLimitLockProvider,
+            beforeHookTaskCache));
 
         TestSessionCoordinator = Register(new TestSessionCoordinator(EventReceiverOrchestrator,
             Logger,

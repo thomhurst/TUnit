@@ -346,6 +346,9 @@ internal static class SchedulingTestSupport
 
         public List<AbstractExecutableTest> Unschedulable { get; } = [];
 
+        /// <summary>Where the dispatcher learns whether a scope is being opened; fixtures only by default.</summary>
+        public IScopeOpenings? Scopes { get; set; }
+
         public async Task RunAsync(IEnumerable<AbstractExecutableTest> tests, CancellationToken cancellationToken = default)
         {
             var nodes = await Planner.PlanAsync(tests.ToList(), isDynamic: false);
@@ -359,7 +362,8 @@ internal static class SchedulingTestSupport
                     Unschedulable.AddRange(stuck);
                     return default;
                 },
-                CreateQuietLogger());
+                CreateQuietLogger(),
+                Scopes);
 
             await dispatcher.RunAsync(nodes, cancellationToken).WaitAsync(TimeSpan.FromMinutes(2));
         }

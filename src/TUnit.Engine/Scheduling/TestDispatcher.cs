@@ -35,10 +35,10 @@ internal sealed class TestDispatcher
         Wake,
         Kick,
         Cancel,
-        FixtureReady,
+        ScopeOpened,
     }
 
-    private readonly record struct Signal(SignalKind Kind, SchedulerNode? Node = null, object? Fixture = null);
+    private readonly record struct Signal(SignalKind Kind, SchedulerNode? Node = null, object? Scope = null);
 
     private enum Outcome : byte
     {
@@ -82,10 +82,12 @@ internal sealed class TestDispatcher
     private readonly Dictionary<ParallelLimitLock, List<SchedulerNode>> _limiterWaiters = [];
     private readonly List<SchedulerNode> _modeWaiters = [];
 
-    // A fixture being opened: the running test that uses it first, which initializes it, and the
-    // tests waiting for that. Both keyed by reference.
-    private readonly Dictionary<object, SchedulerNode> _fixtureOpeners = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
-    private readonly Dictionary<object, List<SchedulerNode>> _fixtureWaiters = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
+    private readonly IScopeOpenings _scopes;
+
+    // Scopes (shared fixtures, classes and assemblies with Before hooks) whose opening a running
+    // test has claimed, and the tests waiting for an opening to end.
+    private readonly Dictionary<object, SchedulerNode> _scopeOpeners = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
+    private readonly Dictionary<object, List<SchedulerNode>> _scopeWaiters = new(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
     private readonly HashSet<string> _heldKeys = new(StringComparer.Ordinal);
     private readonly HashSet<ParallelLimitLock> _subscribedLimiters = [];
     // Per planning batch: ready or waiting nodes in each phase. Phases order the nodes of one
@@ -111,8 +113,10 @@ internal sealed class TestDispatcher
         IDynamicTestQueue dynamicQueue,
         Func<List<AbstractExecutableTest>, ValueTask<List<SchedulerNode>>> planDynamicTests,
         Func<List<AbstractExecutableTest>, ValueTask> reportUnschedulable,
-        TUnitFrameworkLogger logger)
+        TUnitFrameworkLogger logger,
+        IScopeOpenings? scopes = null)
     {
+        _scopes = scopes ?? FixtureOpenings.Instance;
         _runner = runner;
         _global = global;
         _dynamicQueue = dynamicQueue;
@@ -258,8 +262,8 @@ internal sealed class TestDispatcher
             case SignalKind.Cancel:
                 _cancelled = true;
                 break;
-            case SignalKind.FixtureReady:
-                UnparkFixtureWaiters(signal.Fixture!);
+            case SignalKind.ScopeOpened:
+                UnparkScopeWaiters(signal.Scope!);
                 break;
         }
     }
@@ -417,9 +421,9 @@ internal sealed class TestDispatcher
 
     private Outcome TryAcquire(SchedulerNode node)
     {
-        if (!node.OnlyReportsSkip && FixtureBeingOpened(node) is { } fixture)
+        if (!node.OnlyReportsSkip && ScopeBeingOpened(node) is { } scope)
         {
-            ParkOnFixture(node, fixture);
+            ParkOnScope(node, scope);
             return Outcome.Parked;
         }
 
@@ -520,7 +524,7 @@ internal sealed class TestDispatcher
         node.HoldsMode = true;
         if (!node.OnlyReportsSkip)
         {
-            ClaimFixtures(node);
+            ClaimScopes(node);
         }
         if (node.Mode == SchedulingMode.Exclusive)
         {
@@ -665,33 +669,34 @@ internal sealed class TestDispatcher
     }
 
     /// <summary>
-    /// A fixture of the node that another running test is initializing, or has taken on to
-    /// initialize: the node would only wait for it while holding a slot.
+    /// A scope of the node (shared fixture, or class/assembly with Before hooks) that another
+    /// running test is opening, or has taken on to open: the node would only wait for it while
+    /// holding a slot.
     /// </summary>
     /// <remarks>
     /// A keyed or global [NotInParallel] test does not wait here: its keys and its place in the
     /// exclusive order would go to a test declared after it. It takes them and waits for the
-    /// fixture while it runs, as before.
+    /// opening while it runs, as before.
     /// </remarks>
-    private object? FixtureBeingOpened(SchedulerNode node)
+    private object? ScopeBeingOpened(SchedulerNode node)
     {
         if (node.Keys.Count > 0 || node.Mode == SchedulingMode.Exclusive)
         {
             return null;
         }
 
-        foreach (var fixture in node.Fixtures)
+        foreach (var scope in node.Scopes)
         {
-            if (ObjectInitializer.GetInitialization(fixture) is { } initialization)
+            if (_scopes.Opening(scope) is { } opening)
             {
-                if (!initialization.IsCompleted)
+                if (!opening.IsCompleted)
                 {
-                    return fixture;
+                    return scope;
                 }
             }
-            else if (_fixtureOpeners.TryGetValue(fixture, out var opener) && !ReferenceEquals(opener, node))
+            else if (_scopeOpeners.TryGetValue(scope, out var opener) && !ReferenceEquals(opener, node))
             {
-                return fixture;
+                return scope;
             }
         }
 
@@ -699,36 +704,36 @@ internal sealed class TestDispatcher
     }
 
     /// <summary>
-    /// The starting node initializes the fixtures nobody has started: tests that share them
-    /// wait for that instead of starting beside it.
+    /// The starting node opens the scopes nobody has started: tests that share them wait for
+    /// that instead of starting beside it.
     /// </summary>
-    private void ClaimFixtures(SchedulerNode node)
+    private void ClaimScopes(SchedulerNode node)
     {
-        foreach (var fixture in node.Fixtures)
+        foreach (var scope in node.Scopes)
         {
-            if (ObjectInitializer.GetInitialization(fixture) is null && !_fixtureOpeners.ContainsKey(fixture))
+            if (_scopes.Opening(scope) is null && !_scopeOpeners.ContainsKey(scope))
             {
-                _fixtureOpeners.Add(fixture, node);
-                (node.OpensFixtures ??= []).Add(fixture);
+                _scopeOpeners.Add(scope, node);
+                (node.OpensScopes ??= []).Add(scope);
             }
         }
     }
 
-    private void ParkOnFixture(SchedulerNode node, object fixture)
+    private void ParkOnScope(SchedulerNode node, object scope)
     {
-        if (!_fixtureWaiters.TryGetValue(fixture, out var waiters))
+        if (!_scopeWaiters.TryGetValue(scope, out var waiters))
         {
-            _fixtureWaiters.Add(fixture, waiters = []);
+            _scopeWaiters.Add(scope, waiters = []);
 
-            // The first waiter asks to hear when initialization ends. The opener finishing
-            // without starting it also lets the waiters go (see ReleaseFixtures).
-            _ = ObjectInitializer.WhenInitializationEnds(fixture).ContinueWith(
+            // The first waiter asks to hear when the opening ends. The opener finishing without
+            // starting it also lets the waiters go (see ReleaseScopes).
+            _ = _scopes.WhenOpeningEnds(scope).ContinueWith(
                 static (_, state) =>
                 {
-                    var (dispatcher, obj) = ((TestDispatcher, object)) state!;
-                    dispatcher.Post(new Signal(SignalKind.FixtureReady, Fixture: obj));
+                    var (dispatcher, opened) = ((TestDispatcher, object)) state!;
+                    dispatcher.Post(new Signal(SignalKind.ScopeOpened, Scope: opened));
                 },
-                (this, fixture),
+                (this, scope),
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
@@ -737,30 +742,30 @@ internal sealed class TestDispatcher
         Park(node, waiters);
     }
 
-    private void UnparkFixtureWaiters(object fixture)
+    private void UnparkScopeWaiters(object scope)
     {
-        if (_fixtureWaiters.TryGetValue(fixture, out var waiters))
+        if (_scopeWaiters.TryGetValue(scope, out var waiters))
         {
-            _fixtureWaiters.Remove(fixture);
+            _scopeWaiters.Remove(scope);
             Unpark(waiters);
         }
     }
 
-    private void ReleaseFixtures(SchedulerNode node)
+    private void ReleaseScopes(SchedulerNode node)
     {
-        if (node.OpensFixtures is not { } opened)
+        if (node.OpensScopes is not { } opened)
         {
             return;
         }
 
-        node.OpensFixtures = null;
-        foreach (var fixture in opened)
+        node.OpensScopes = null;
+        foreach (var scope in opened)
         {
-            _fixtureOpeners.Remove(fixture);
+            _scopeOpeners.Remove(scope);
 
-            // Initialized, failed, still running detached, or never started: the waiters look
-            // again, and wait for initialization itself if it still runs.
-            UnparkFixtureWaiters(fixture);
+            // Opened, failed, still running detached, or never started: the waiters look again,
+            // and wait for the opening itself if it still runs.
+            UnparkScopeWaiters(scope);
         }
     }
 
@@ -808,9 +813,9 @@ internal sealed class TestDispatcher
 
         Unpark(_modeWaiters);
 
-        foreach (var fixture in _fixtureWaiters.Keys.ToList())
+        foreach (var scope in _scopeWaiters.Keys.ToList())
         {
-            UnparkFixtureWaiters(fixture);
+            UnparkScopeWaiters(scope);
         }
     }
 
@@ -857,8 +862,8 @@ internal sealed class TestDispatcher
     {
         node.State = NodeState.Done;
         _running--;
-        ReleaseFixtures(node);
-        node.Fixtures = [];
+        ReleaseScopes(node);
+        node.Scopes = [];
 
         if (node.HoldsGlobalSlot)
         {

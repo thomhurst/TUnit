@@ -118,31 +118,44 @@ internal sealed class TestGraphPlanner(
     }
 
     /// <summary>
-    /// The objects the test initializes that other tests can share: everything registration
-    /// tracked for it (data sources, injected properties and what they hold), except objects it
-    /// only disposes and objects initialized again for every test attempt.
+    /// What the test shares with other tests and its first user opens: the objects it initializes
+    /// that other tests can share (everything registration tracked for it — data sources,
+    /// injected properties and what they hold — except objects it only disposes and objects
+    /// initialized again for every attempt), and its class and assembly if they have Before or
+    /// After hooks (their Before hooks then run once, in the first test that gets there).
     /// </summary>
-    internal static IReadOnlyList<object> FixturesOf(AbstractExecutableTest test)
+    internal static IReadOnlyList<object> ScopesOf(AbstractExecutableTest test)
     {
+        var testClass = test.Metadata.TestClassType;
+        List<object>? scopes = null;
+        if (TestExecutor.HasAssemblyHooks(testClass.Assembly))
+        {
+            (scopes ??= []).Add(testClass.Assembly);
+        }
+
+        if (TestExecutor.HasClassHooks(testClass))
+        {
+            (scopes ??= []).Add(testClass);
+        }
+
         if (test.Context.TrackedObjectsIfCreated is not { Count: > 0 } tracked)
         {
-            return [];
+            return scopes ?? (IReadOnlyList<object>) [];
         }
 
         var disposalOnly = test.Context.DisposalOnlyTrackedObjects;
-        List<object>? fixtures = null;
         foreach (var level in tracked.Values)
         {
             foreach (var obj in level)
             {
                 if (ObjectInitializer.IsInitializedOnce(obj) && disposalOnly?.Contains(obj) != true)
                 {
-                    (fixtures ??= []).Add(obj);
+                    (scopes ??= []).Add(obj);
                 }
             }
         }
 
-        return fixtures ?? (IReadOnlyList<object>) [];
+        return scopes ?? (IReadOnlyList<object>) [];
     }
 
     private void AddRanked(List<SchedulerNode> nodes, SchedulerNode node)
@@ -159,7 +172,7 @@ internal sealed class TestGraphPlanner(
             Mode = mode,
             Group = group,
             Keys = keys,
-            Fixtures = FixturesOf(test),
+            Scopes = ScopesOf(test),
         };
 
         if (test.Context.ParallelLimiter is { } parallelLimiter)
