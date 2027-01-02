@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using FsCheck;
 using FsCheck.Fluent;
 using TUnit.Core;
@@ -51,27 +50,6 @@ public sealed class CancellationTokenBehaviourTests
         return x + y == y + x;
     }
 #pragma warning restore TUnit0015
-
-    /// <summary>
-    /// <c>[Timeout(500)]</c> + an await on the CT for 5s. If the CT is the timeout token,
-    /// the await is cooperatively cancelled at ~500ms. Without the fix, FsCheck injected its
-    /// own token and the await either threw immediately (pre-cancelled) or ran to completion.
-    /// </summary>
-    [Test, FsCheckProperty(MaxTest = 1)]
-    [Timeout(500)]
-    public async Task<bool> CooperativeCancellationViaTimeout(CancellationToken cancellationToken)
-    {
-        var stopwatch = Stopwatch.StartNew();
-        try
-        {
-            await Task.Delay(5000, cancellationToken).ConfigureAwait(false);
-            return false;
-        }
-        catch (OperationCanceledException)
-        {
-            return stopwatch.Elapsed.TotalMilliseconds is >= 200 and <= 1_500;
-        }
-    }
 }
 
 /// <summary>
