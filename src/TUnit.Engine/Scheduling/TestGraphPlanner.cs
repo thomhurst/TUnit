@@ -55,31 +55,10 @@ internal sealed class TestGraphPlanner(
         AddUnscheduledDependencies(tests);
 
         var trace = _logger.IsTraceEnabled ? new List<string>() : null;
-        // Counted while reading the constraints, so the lists below are sized once: each can
-        // hold most of a large run.
         var sorted = new List<Candidate>(tests.Count);
-        int keyedCount = 0, exclusiveCount = 0, parallelCount = 0;
         foreach (var test in tests)
         {
-            var candidate = new Candidate(test);
-            sorted.Add(candidate);
-            if (candidate.Group is not null)
-            {
-                continue;
-            }
-
-            if (!candidate.NotInParallel.Declared)
-            {
-                parallelCount++;
-            }
-            else if (candidate.NotInParallel.Exclusive)
-            {
-                exclusiveCount++;
-            }
-            else
-            {
-                keyedCount++;
-            }
+            sorted.Add(new Candidate(test));
         }
 
         sorted.Sort(static (a, b) =>
@@ -94,12 +73,11 @@ internal sealed class TestGraphPlanner(
             return className != 0 ? className : a.SortOrder.CompareTo(b.SortOrder);
         });
 
-        var keyed = new List<Candidate>(keyedCount);
-        var parallel = new AbstractExecutableTest[parallelCount];
-        parallelCount = 0;
+        var keyed = new List<Candidate>();
+        var parallel = new List<AbstractExecutableTest>();
         var groups = new Dictionary<string, SortedDictionary<int, List<AbstractExecutableTest>>>();
         var keyedInGroups = new Dictionary<string, List<Candidate>>();
-        var exclusive = new List<Candidate>(exclusiveCount);
+        var exclusive = new List<Candidate>();
         foreach (var candidate in sorted)
         {
             var test = candidate.Test;
@@ -132,7 +110,7 @@ internal sealed class TestGraphPlanner(
             else
             {
                 trace?.Add($"Test '{test.TestId}': → Parallel (no constraints){LimiterInfo(test)}");
-                parallel[parallelCount++] = test;
+                parallel.Add(test);
             }
         }
 
@@ -141,15 +119,16 @@ internal sealed class TestGraphPlanner(
 
         // Phase 0: keyed [NotInParallel] and unconstrained tests run side by side.
         keyed.Sort(CompareKeyed);
-        var ungrouped = new List<(SchedulerNode Node, int Priority, int Index)>(keyed.Count + parallel.Length);
+        var ungrouped = new List<(SchedulerNode Node, int Priority, int Index)>(keyed.Count + parallel.Count);
         foreach (var candidate in keyed)
         {
             var node = CreateNode(candidate.Test, phase: 0, SchedulingMode.Ungrouped, group: null, candidate.NotInParallel.Keys);
             ungrouped.Add((node, (int) candidate.Priority.Priority, ungrouped.Count));
         }
 
-        _maxParallelismLimiter.Profile?.OrderLongestFirst(parallel);
-        foreach (var test in parallel)
+        var unconstrained = parallel.ToArray();
+        _maxParallelismLimiter.Profile?.OrderLongestFirst(unconstrained);
+        foreach (var test in unconstrained)
         {
             var node = CreateNode(test, phase: 0, SchedulingMode.Ungrouped, group: null, keys: []);
             ungrouped.Add((node, (int) test.Context.ExecutionPriority, ungrouped.Count));
@@ -203,34 +182,14 @@ internal sealed class TestGraphPlanner(
             AddRanked(nodes, CreateNode(candidate.Test, phase: 2, SchedulingMode.Exclusive, group: null, keys: []));
         }
 
-        // The tests of one mode share its key, rather than each making the same string.
-        string? ungroupedKey = null;
-        Dictionary<string, string>? groupKeys = null;
         foreach (var node in nodes)
         {
             node.Batch = batch;
-            if (node.Mode == SchedulingMode.Ungrouped)
-            {
-                node.ModeKey = ungroupedKey ??= node.ModeKey;
-            }
-            else if (node.Mode == SchedulingMode.Group)
-            {
-                groupKeys ??= new Dictionary<string, string>(StringComparer.Ordinal);
-                var group = node.Group ?? string.Empty;
-                if (groupKeys.TryGetValue(group, out var key))
-                {
-                    node.ModeKey = key;
-                }
-                else
-                {
-                    groupKeys.Add(group, node.ModeKey);
-                }
-            }
         }
 
         if (trace is not null)
         {
-            trace.Add($"Planned {nodes.Count} {(isDynamic ? "dynamic " : "")}test(s): {parallel.Length} unconstrained, {keyed.Count} keyed [NotInParallel], {exclusive.Count} global [NotInParallel], {groups.Count + keyedInGroups.Count} ParallelGroup(s)");
+            trace.Add($"Planned {nodes.Count} {(isDynamic ? "dynamic " : "")}test(s): {parallel.Count} unconstrained, {keyed.Count} keyed [NotInParallel], {exclusive.Count} global [NotInParallel], {groups.Count + keyedInGroups.Count} ParallelGroup(s)");
             foreach (var message in trace)
             {
                 await _logger.LogTraceAsync(message).ConfigureAwait(false);

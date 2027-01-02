@@ -74,19 +74,12 @@ internal sealed class SchedulerNode
     /// Identifies the mode within the node's batch: tests with the same key share one count of
     /// holders. Each global [NotInParallel] test has a key of its own.
     /// </summary>
-    /// <remarks>
-    /// The planner gives the nodes of one mode the same string, rather than one each.
-    /// </remarks>
-    public string ModeKey
+    public string ModeKey => _modeKey ??= Mode switch
     {
-        get => _modeKey ??= Mode switch
-        {
-            SchedulingMode.Ungrouped => "\0ungrouped#" + Batch.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            SchedulingMode.Group => "\0group#" + Batch.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + Group,
-            _ => "\0exclusive:" + Test.TestId + "#" + Rank.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        };
-        set => _modeKey = value;
-    }
+        SchedulingMode.Ungrouped => "\0ungrouped#" + Batch.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        SchedulingMode.Group => "\0group#" + Batch.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + Group,
+        _ => "\0exclusive:" + Test.TestId + "#" + Rank.ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
 
     /// <summary>
     /// Whether this node may run beside a running node in <paramref name="other"/>'s mode.
