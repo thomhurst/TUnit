@@ -603,7 +603,10 @@ internal sealed class RunResources(
         resources[next++] = Mode;
         if (!node.OnlyReportsSkip)
         {
-            resources[next++] = _slots;
+            // The limiter before the slot: a test whose limiter is full waits for the limiter,
+            // and is counted there, even when the session slots are full too. Counted as
+            // waiting for a slot, it would let adaptive parallelism raise a limit that starts
+            // no test.
             if (node.Limiter is { } limiter)
             {
                 if (!_limiters.TryGetValue(limiter, out var resource))
@@ -614,6 +617,8 @@ internal sealed class RunResources(
 
                 resources[next++] = resource;
             }
+
+            resources[next++] = _slots;
         }
 
         return resources;

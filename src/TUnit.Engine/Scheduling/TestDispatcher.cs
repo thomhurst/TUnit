@@ -331,14 +331,15 @@ internal sealed class TestDispatcher
         List<SchedulerNode> planned;
         try
         {
-            // Inside the try: the batch is off the queue, so a failing log must fail its tests
-            // too, or they would get no result.
+            planned = await _planDynamicTests(tests).ConfigureAwait(false);
+
+            // After planning, which keeps the tests for cleanup, and inside the try: the batch
+            // is off the queue, so a failing log must fail its tests too, or they would get no
+            // result.
             if (_logger.IsTraceEnabled)
             {
                 await _logger.LogTraceAsync($"Scheduling {tests.Count} dynamic test(s)").ConfigureAwait(false);
             }
-
-            planned = await _planDynamicTests(tests).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !_cancellationToken.IsCancellationRequested)
         {
@@ -386,7 +387,8 @@ internal sealed class TestDispatcher
         var added = _scratch.ToArray();
         foreach (var node in added)
         {
-            if (node.PendingPredecessors == 0)
+            // Still waiting: a completed placeholder node readies its dependents itself.
+            if (node.PendingPredecessors == 0 && node.State == NodeState.Waiting)
             {
                 MakeReady(node);
             }

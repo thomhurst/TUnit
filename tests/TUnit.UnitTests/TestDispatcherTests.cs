@@ -171,10 +171,15 @@ public class TestDispatcherTests
         placeholder.CompleteExpansionWithoutChildren();
         var dependent = CreateTest("dependent", [placeholder]);
 
-        await harness.RunAsync([placeholder, dependent]);
+        // In a later phase: the placeholder, readied first, readies it before the dispatcher's
+        // own pass over the new tests reaches it, which must not ready it again.
+        var laterDependent = CreateTest("later-dependent", [placeholder], constraints: Group("G"));
+
+        await harness.RunAsync([placeholder, dependent, laterDependent]);
 
         await Assert.That(harness.Coordinator.GetCallCount(placeholder)).IsEqualTo(0);
         await Assert.That(harness.Coordinator.GetCallCount(dependent)).IsEqualTo(1);
+        await Assert.That(harness.Coordinator.GetCallCount(laterDependent)).IsEqualTo(1);
     }
 
     // ---------------------------------------------------------------- [NotInParallel] keys
@@ -474,6 +479,32 @@ public class TestDispatcherTests
         await Assert.That(harness.Coordinator.MaxRunning).IsLessThanOrEqualTo(budget);
         await Assert.That(tests.All(static test => test.State == TestState.Passed)).IsTrue();
         await Assert.That(harness.Budget.AvailableSlots).IsEqualTo(budget);
+    }
+
+    // A test whose [ParallelLimiter] is full waits for the limiter, also when the session slots
+    // are full too: adaptive parallelism reads that demand from the limiter, and would
+    // otherwise raise the session limit, which starts no test.
+    [Test]
+    public async Task TestBlockedByItsLimiterAndTheSession_IsCountedAsWaitingForTheLimiter()
+    {
+        var harness = new DispatcherHarness(maxParallelTests: 1);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holder = CreateTest("holder");
+        holder.Context.ParallelLimiter = new LimitOfOne();
+        var waiter = CreateTest("waiter");
+        waiter.Context.ParallelLimiter = new LimitOfOne();
+        harness.Coordinator.SetExecutionTask(holder, release.Task);
+        var limiter = harness.Locks.GetLock(new LimitOfOne());
+
+        var run = harness.RunAsync([holder, waiter]);
+        await harness.Coordinator.Started(holder).WaitAsync(HangTimeout);
+        var backlogWhileHeld = limiter.Backlog;
+
+        release.SetResult();
+        await run.WaitAsync(HangTimeout);
+
+        await Assert.That(backlogWhileHeld).IsEqualTo(1);
+        await Assert.That(waiter.State).IsEqualTo(TestState.Passed);
     }
 
     // #7890: tests waiting for a full [ParallelLimiter] hold no slot, so an unlimited test runs.
