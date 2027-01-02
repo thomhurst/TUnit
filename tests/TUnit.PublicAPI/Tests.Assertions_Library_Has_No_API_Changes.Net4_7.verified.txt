@@ -1599,6 +1599,7 @@ namespace .Conditions
         protected override .<.> CheckAsync(.<TValue> metadata) { }
         protected override string GetExpectation() { }
         public .<TValue> IgnoringMember(string memberPath) { }
+        public .<TValue> IgnoringMember<TMember>(.<<TValue, TMember>> selector) { }
         public .<TValue> IgnoringType( type) { }
         public .<TValue> IgnoringType<T>() { }
         public .<TValue> WithPartialEquivalency() { }
@@ -1913,6 +1914,7 @@ namespace .Conditions
         protected override .<.> CheckAsync(.<TValue> metadata) { }
         protected override string GetExpectation() { }
         public .<TValue> IgnoringMember(string memberPath) { }
+        public .<TValue> IgnoringMember<TMember>(.<<TValue, TMember>> selector) { }
         public .<TValue> IgnoringType( type) { }
         public .<TValue> IgnoringType<T>() { }
         public .<TValue> WithPartialEquivalency() { }

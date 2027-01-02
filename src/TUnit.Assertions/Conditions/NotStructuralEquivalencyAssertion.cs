@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 using System.Text;
 using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
@@ -44,6 +45,20 @@ public class NotStructuralEquivalencyAssertion<TValue> : Assertion<TValue>
     {
         _ignoredMembers.Add(memberPath);
         Context.ExpressionBuilder.Append($".IgnoringMember(\"{memberPath}\")");
+        return this;
+    }
+
+    /// <summary>
+    /// Ignores the member that the selector reads during equivalency comparison.
+    /// The selector must be a chain of property or field accesses, for example
+    /// <c>x => x.Order.Customer.CreatedAt</c>, which ignores "Order.Customer.CreatedAt".
+    /// </summary>
+    public NotStructuralEquivalencyAssertion<TValue> IgnoringMember<TMember>(Expression<Func<TValue, TMember>> selector)
+    {
+        var memberPath = MemberPathResolver.Resolve(selector, nameof(selector));
+
+        _ignoredMembers.Add(memberPath);
+        Context.ExpressionBuilder.Append($".IgnoringMember(x => x.{memberPath})");
         return this;
     }
 
