@@ -253,7 +253,7 @@ internal static class MemberDiscovery
 
     private static string GetEventHandlerIdentity(ITypeSymbol type)
     {
-        if (type.TypeKind == TypeKind.Dynamic)
+        if (type.TypeKind == TypeKind.Dynamic || type.SpecialType == SpecialType.System_Object)
         {
             return "object";
         }
@@ -267,15 +267,18 @@ internal static class MemberDiscovery
             {
                 namedType = tupleUnderlying;
             }
-            if (!namedType.IsGenericType && namedType.ContainingType is null)
+            string prefix;
+            if (namedType.ContainingType is not null)
             {
-                return namedType.GetFullyQualifiedName();
+                prefix = $"{GetEventHandlerIdentity(namedType.ContainingType)}.";
             }
-            var prefix = namedType.ContainingType is not null
-                ? $"{GetEventHandlerIdentity(namedType.ContainingType)}."
-                : namedType.ContainingNamespace is { IsGlobalNamespace: false } ns
-                    ? $"global::{ns.ToDisplayString()}."
-                    : "global::";
+            else
+            {
+                var asm = namedType.ContainingAssembly?.Identity.ToString() ?? "";
+                prefix = namedType.ContainingNamespace is { IsGlobalNamespace: false } ns
+                    ? $"[{asm}]global::{ns.ToDisplayString()}."
+                    : $"[{asm}]global::";
+            }
             if (namedType.TypeArguments.Length == 0)
             {
                 return $"{prefix}{namedType.Name}";
