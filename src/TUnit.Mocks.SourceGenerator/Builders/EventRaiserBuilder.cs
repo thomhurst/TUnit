@@ -27,16 +27,20 @@ internal static class EventRaiserBuilder
     }
 
     /// <summary>The raiser interface's name without its type parameter list.</summary>
-    private static string GetInterfaceBaseName(MockTypeModel model, MockEventModel evt)
+    private static string GetInterfaceBaseName(MockTypeModel model, MockEventModel evt, int? ownerTypeIndexOverride = null)
     {
         var surfaceName = IdentifierEscaping.StripAliasQualifier(model.FullyQualifiedName);
         if (model.IsSecondaryMemberSurface)
         {
             surfaceName += "_" + IdentifierEscaping.StripAliasQualifier(model.AdditionalInterfaceNames[0]);
         }
-        else if (evt.OwnerTypeIndex > 0)
+        else
         {
-            surfaceName += "_" + IdentifierEscaping.StripAliasQualifier(model.AdditionalInterfaceNames[evt.OwnerTypeIndex - 1]);
+            var ownerIndex = ownerTypeIndexOverride ?? evt.OwnerTypeIndex;
+            if (ownerIndex > 0)
+            {
+                surfaceName += "_" + IdentifierEscaping.StripAliasQualifier(model.AdditionalInterfaceNames[ownerIndex - 1]);
+            }
         }
 
         return $"{MockImplBuilder.GetSafeName(surfaceName)}_{evt.Name}_Raiser";
@@ -44,6 +48,19 @@ internal static class EventRaiserBuilder
 
     public static string GetInterfaceName(MockTypeModel model, MockEventModel evt)
         => GetInterfaceBaseName(model, evt) + MockImplBuilder.GetTypeParameterList(model);
+
+    private static IEnumerable<string> GetAllInterfaceTypes(MockTypeModel model, MockEventModel evt)
+    {
+        yield return GetInterfaceType(model, evt);
+        if (!model.IsSecondaryMemberSurface)
+        {
+            foreach (var extraOwnerIndex in evt.AdditionalOwnerTypeIndices)
+            {
+                var name = GetInterfaceBaseName(model, evt, extraOwnerIndex) + MockImplBuilder.GetTypeParameterList(model);
+                yield return $"global::{MockImplBuilder.MemberSurfaceNamespace}.{name}";
+            }
+        }
+    }
 
     /// <summary>
     /// The metadata name (<c>TUnit.Mocks.Generated.IName`arity</c>) a referenced assembly's raiser
@@ -61,7 +78,9 @@ internal static class EventRaiserBuilder
         => $"global::{MockImplBuilder.MemberSurfaceNamespace}.{GetInterfaceName(model, evt)}";
 
     public static string GetBaseInterfaces(MockTypeModel model)
-        => string.Concat(GetDistinctTypedEvents(model).Select(evt => ", " + GetInterfaceType(model, evt)));
+        => string.Concat(GetDistinctTypedEvents(model)
+            .SelectMany(evt => GetAllInterfaceTypes(model, evt))
+            .Select(iface => ", " + iface));
 
     public static string GetParameters(MockEventModel evt)
         => string.Join(", ", evt.RaiseParameterList.Select(p => $"{p.Direction.KeywordPrefix()}{p.FullyQualifiedType} {p.Name}"));
@@ -107,8 +126,11 @@ internal static class EventRaiserBuilder
     {
         foreach (var evt in GetDistinctTypedEvents(model))
         {
-            writer.AppendLine($"void {GetInterfaceType(model, evt)}.Raise({GetParameters(evt)}) => Raise_{evt.Name}({GetArguments(evt)});");
-            writer.AppendLine();
+            foreach (var iface in GetAllInterfaceTypes(model, evt))
+            {
+                writer.AppendLine($"void {iface}.Raise({GetParameters(evt)}) => Raise_{evt.Name}({GetArguments(evt)});");
+                writer.AppendLine();
+            }
         }
     }
 }

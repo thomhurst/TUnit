@@ -285,19 +285,66 @@ internal static class SecondarySurfaceCollisionResolver
     }
 
     /// <summary>
-    /// Computes the emitted setup extension signature key for <paramref name="method"/>, omitting
-    /// <c>out</c> parameters (which setup extensions omit) so e.g. <c>void Get(out int x)</c> and
-    /// <c>void Get()</c> are detected as colliding on <c>Mock&lt;T1&gt;</c>.
+    /// Computes the emitted setup extension signature key for <paramref name="method"/>, using
+    /// positional generic type-parameter names (from <see cref="MockMemberModel.MethodKey"/>) and
+    /// omitting <c>out</c> parameters (which setup extensions omit) so both <c>Get&lt;T&gt;(T)</c>
+    /// vs <c>Get&lt;U&gt;(U)</c> and <c>Get(out int)</c> vs <c>Get()</c> are detected as colliding.
     /// </summary>
     private static string SetupMethodKey(MockMemberModel method)
     {
         var typeParams = method.TypeParameters.Length > 0
             ? $"`{method.TypeParameters.Length.ToString(CultureInfo.InvariantCulture)}"
             : "";
-        var paramTypes = string.Join(",", method.Parameters
+
+        var positionalParams = SplitMethodKeyParameters(method.MethodKey);
+        if (positionalParams.Count == method.Parameters.Length)
+        {
+            var kept = new List<string>(method.Parameters.Length);
+            for (var i = 0; i < method.Parameters.Length; i++)
+            {
+                if (method.Parameters[i].Direction == ParameterDirection.Out) continue;
+                kept.Add(NormalizeSetupParamType(positionalParams[i].TrimEnd('&')));
+            }
+            return $"M:{method.Name}{typeParams}({string.Join(",", kept)})";
+        }
+
+        var fallback = string.Join(",", method.Parameters
             .Where(p => p.Direction != ParameterDirection.Out)
             .Select(p => NormalizeSetupParamType(p.FullyQualifiedType)));
-        return $"M:{method.Name}{typeParams}({paramTypes})";
+        return $"M:{method.Name}{typeParams}({fallback})";
+    }
+
+    private static List<string> SplitMethodKeyParameters(string methodKey)
+    {
+        var result = new List<string>();
+        var open = methodKey.IndexOf('(');
+        var close = methodKey.LastIndexOf(')');
+        if (open < 0 || close <= open + 1) return result;
+
+        var start = open + 1;
+        var depth = 0;
+        for (var i = start; i < close; i++)
+        {
+            switch (methodKey[i])
+            {
+                case '<':
+                case '(':
+                case '[':
+                    depth++;
+                    break;
+                case '>':
+                case ')':
+                case ']':
+                    depth--;
+                    break;
+                case ',' when depth == 0:
+                    result.Add(methodKey.Substring(start, i - start));
+                    start = i + 1;
+                    break;
+            }
+        }
+        result.Add(methodKey.Substring(start, close - start));
+        return result;
     }
 
     private static string IndexerGetterSetupKey(MockMemberModel indexer, string prefix)

@@ -66,6 +66,13 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
     public int OwnerTypeIndex { get; init; }
 
     /// <summary>
+    /// Additional 1-based <see cref="MockTypeModel.AdditionalInterfaceNames"/> indices that
+    /// declare the same event on a multi-type mock, so the combo implementation satisfies each
+    /// secondary surface's typed raiser contract (#8273).
+    /// </summary>
+    public EquatableArray<int> AdditionalOwnerTypeIndices { get; init; } = EquatableArray<int>.Empty;
+
+    /// <summary>
     /// Structured representation of raise parameters. Use this instead of parsing RaiseParameters
     /// by comma — which breaks for generic types like Func&lt;int, string&gt;.
     /// </summary>
@@ -103,6 +110,7 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
             && IsSignatureAccessibleFromAssembly == other.IsSignatureAccessibleFromAssembly
             && RaiseParametersPubliclyNameable == other.RaiseParametersPubliclyNameable
             && OwnerTypeIndex == other.OwnerTypeIndex
+            && AdditionalOwnerTypeIndices.Equals(other.AdditionalOwnerTypeIndices)
             && RaiseParameterList == other.RaiseParameterList
             && ObsoleteAttribute == other.ObsoleteAttribute
             && RaiseMethodNameOverride == other.RaiseMethodNameOverride;
@@ -125,6 +133,7 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
             hash = hash * 31 + ObsoleteAttribute.GetHashCode();
             hash = hash * 31 + (RaiseMethodNameOverride?.GetHashCode() ?? 0);
             hash = hash * 31 + OwnerTypeIndex;
+            hash = hash * 31 + AdditionalOwnerTypeIndices.GetHashCode();
             return hash;
         }
     }

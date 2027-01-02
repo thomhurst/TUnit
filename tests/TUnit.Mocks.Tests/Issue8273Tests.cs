@@ -104,6 +104,19 @@ public interface IHelperClashRoot { }
 public interface IHelperClashMethod { int Item(int x); void RaisePing(); }
 public interface IHelperClashIndexer { int this[int x] { get; } event Action Ping; }
 
+// 6. Generic methods with different type parameter names across two secondary interfaces
+public interface IGenericClashRoot { }
+public interface IGenericClashB { T Get<T>(T value); }
+public interface IGenericClashC { U Get<U>(U value); }
+
+// 7. Overloaded indexers (this[int] and this[string]) on an additional interface stay unprefixed
+public interface IOverloadedIndexerRoot { }
+public interface IOverloadedIndexerValues
+{
+    int this[int index] { get; }
+    string this[string key] { get; }
+}
+
 // Case 5: Interface-prefix setup method/property colliding with a real declared member
 public interface IPrefixRoot
 {
@@ -305,5 +318,46 @@ public class Issue8273Tests
         await Assert.That(((IHelperClashIndexer)mock.Object)[3]).IsEqualTo(30);
         await Assert.That(((IHelperClashMethod)mock.Object).Item(3)).IsEqualTo(40);
         await Assert.That(pinged).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Generic_Secondary_Methods_With_Different_Type_Param_Names_Are_Unambiguous()
+    {
+        var mock = Mock.Of<IGenericClashRoot, IGenericClashB, IGenericClashC>();
+        mock.Get<int>(5).Returns(50);
+        mock.IGenericClashC_Get<int>(5).Returns(60);
+
+        await Assert.That(((IGenericClashB)mock.Object).Get(5)).IsEqualTo(50);
+        await Assert.That(((IGenericClashC)mock.Object).Get(5)).IsEqualTo(60);
+        mock.Get<int>(5).WasCalled(Times.Once);
+        mock.IGenericClashC_Get<int>(5).WasCalled(Times.Once);
+    }
+
+    [Test]
+    public async Task Combined_Mock_With_Two_Typed_Ref_Events_Supports_Both_Raise_Helpers()
+    {
+        var mock = Mock.Of<ITypedComboRoot, ITypedComboB, ITypedComboC>();
+        var seen = new List<int>();
+        ((ITypedComboB)mock.Object).Changed += (ref int v) => { seen.Add(v); v += 1; };
+
+        var v1 = 10;
+        var v2 = 20;
+        mock.RaiseChanged(ref v1);
+        mock.ITypedComboC_RaiseChanged(ref v2);
+
+        await Assert.That(v1).IsEqualTo(11);
+        await Assert.That(v2).IsEqualTo(21);
+        await Assert.That(seen).IsEquivalentTo([10, 20]);
+    }
+
+    [Test]
+    public async Task Overloaded_Indexers_On_Additional_Interface_Stay_Unprefixed()
+    {
+        var mock = Mock.Of<IOverloadedIndexerRoot, IOverloadedIndexerValues>();
+        mock.Item(1).Returns(100);
+        mock.Item("key").Returns("val");
+
+        await Assert.That(((IOverloadedIndexerValues)mock.Object)[1]).IsEqualTo(100);
+        await Assert.That(((IOverloadedIndexerValues)mock.Object)["key"]).IsEqualTo("val");
     }
 }

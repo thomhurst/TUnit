@@ -41,6 +41,7 @@ internal static class MemberDiscovery
         public readonly Dictionary<string, int?> SeenEvents = new();
         public readonly HashSet<string> SeenPublicMethodNames = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> SeenPublicPropertyNames = new(System.StringComparer.Ordinal);
+        public readonly HashSet<string> SeenPublicIndexerClrNames = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> SeenPublicEventNames = new(System.StringComparer.Ordinal);
         /// <summary>
         /// Explicit interface impls collected for members blocked by a non-mockable class member,
@@ -373,6 +374,7 @@ internal static class MemberDiscovery
                         else
                         {
                             var nameClashes = state.SeenPublicMethodNames.Contains(property.Name)
+                                || state.SeenPublicIndexerClrNames.Contains(property.Name)
                                 || state.SeenPublicEventNames.Contains(property.Name);
                             if (nameClashes)
                             {
@@ -392,6 +394,7 @@ internal static class MemberDiscovery
 
                     case IPropertySymbol indexer when indexer.IsIndexer:
                     {
+                        state.SeenPublicIndexerClrNames.Add(indexer.MetadataName);
                         var key = GetIndexerKey(indexer);
                         if (state.SeenProperties.TryGetValue(key, out var existingIndex))
                         {
@@ -425,7 +428,8 @@ internal static class MemberDiscovery
                         else
                         {
                             // A public indexer occupies its CLR metadata name ("Item" by default),
-                            // so it cannot coexist as public alongside a method/property/event with that name (CS0102).
+                            // so it cannot coexist as public alongside a non-indexer method/property/event
+                            // with that name (CS0102), while other indexers may overload it freely.
                             var indexerClrName = indexer.MetadataName;
                             if (state.SeenPublicMethodNames.Contains(indexerClrName)
                                 || state.SeenPublicPropertyNames.Contains(indexerClrName)
@@ -437,7 +441,7 @@ internal static class MemberDiscovery
                             {
                                 var explicitName = RequiresExplicitImpl(primaryClassSymbol, indexer) ? interfaceFqn : null;
                                 if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}");
-                                else state.SeenPublicPropertyNames.Add(indexerClrName);
+                                else state.SeenPublicIndexerClrNames.Add(indexerClrName);
                                 state.SeenProperties[key] = state.Properties.Count;
                                 state.Properties.Add(Tag(CreateIndexerModel(indexer, ref state.MemberIdCounter, explicitName, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
                             }
@@ -460,6 +464,21 @@ internal static class MemberDiscovery
                                 {
                                     RecordAdditionalWrapperInterfaceForEvent(state.Events, evt.Name, interfaceFqn);
                                 }
+                                // When another additional interface declares the same typed-raise event,
+                                // record its owner index so the combo impl satisfies its raiser contract too (#8273).
+                                if (ownerTypeIndex > 0)
+                                {
+                                    var existingEvt = state.Events[existingIndex.Value];
+                                    if (existingEvt.OwnerTypeIndex != ownerTypeIndex
+                                        && !existingEvt.AdditionalOwnerTypeIndices.AsImmutableArray().Contains(ownerTypeIndex))
+                                    {
+                                        state.Events[existingIndex.Value] = existingEvt with
+                                        {
+                                            AdditionalOwnerTypeIndices = new EquatableArray<int>(
+                                                existingEvt.AdditionalOwnerTypeIndices.AsImmutableArray().Add(ownerTypeIndex))
+                                        };
+                                    }
+                                }
                             }
                             else if ((existingIndex.HasValue || primaryClassSymbol is not null)
                                 && state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
@@ -474,6 +493,7 @@ internal static class MemberDiscovery
                         var explicitName = RequiresExplicitImpl(primaryClassSymbol, evt)
                             || state.SeenPublicMethodNames.Contains(evt.Name)
                             || state.SeenPublicPropertyNames.Contains(evt.Name)
+                            || state.SeenPublicIndexerClrNames.Contains(evt.Name)
                             ? interfaceFqn
                             : null;
                         if (explicitName is not null)
@@ -525,6 +545,7 @@ internal static class MemberDiscovery
     {
         var fullKey = GetFullMethodKey(method);
         var nameBlockedByNonMethod = state.SeenPublicPropertyNames.Contains(method.Name)
+            || state.SeenPublicIndexerClrNames.Contains(method.Name)
             || state.SeenPublicEventNames.Contains(method.Name);
         if (!state.SeenMethods.TryGetValue(GetMethodKey(method), out var existing))
         {
@@ -724,6 +745,7 @@ internal static class MemberDiscovery
 
                     case IPropertySymbol indexer when indexer.IsIndexer:
                     {
+                        state.SeenPublicIndexerClrNames.Add(indexer.MetadataName);
                         var key = GetIndexerKey(indexer);
                         if (indexer.IsAbstract || indexer.IsVirtual || indexer.IsOverride)
                         {
