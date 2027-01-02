@@ -1335,7 +1335,7 @@ internal static class MockMembersBuilder
     /// overloads differing only by direction (e.g. <c>Foo(int)</c> vs <c>Foo(ref int)</c>) are not
     /// treated as collisions.
     /// </summary>
-    private static IEnumerable<MockMemberModel> ApplyOutDisambiguation(EquatableArray<MockMemberModel> methods)
+    internal static IEnumerable<MockMemberModel> ApplyOutDisambiguation(EquatableArray<MockMemberModel> methods)
     {
         var flagged = new HashSet<int>();
         var byKey = new Dictionary<string, List<MockMemberModel>>(System.StringComparer.Ordinal);
@@ -1974,9 +1974,13 @@ internal static class MockMembersBuilder
                 argsExpr = $"(object?)new object?[] {{ {paramNames} }}";
             }
 
+            var dispatchName = model.IsSecondaryMemberSurface
+                ? $"{model.AdditionalInterfaceNames[0]}.{evt.Name}"
+                : evt.Name;
+
             using (writer.Block($"public static void {raiseMethodName}{typeParams}({raiseParams}){constraints}"))
             {
-                writer.AppendLine($"((global::TUnit.Mocks.IRaisable)global::TUnit.Mocks.MockRegistry.GetEngine(mock).Raisable!).RaiseEvent(\"{evt.Name}\", {argsExpr});");
+                writer.AppendLine($"((global::TUnit.Mocks.IRaisable)global::TUnit.Mocks.MockRegistry.GetEngine(mock).Raisable!).RaiseEvent(\"{dispatchName}\", {argsExpr});");
             }
         }
     }

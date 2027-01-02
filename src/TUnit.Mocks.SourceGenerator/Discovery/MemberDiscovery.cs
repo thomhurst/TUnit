@@ -39,6 +39,7 @@ internal static class MemberDiscovery
         public readonly Dictionary<string, int?> SeenFullMethods = new();
         public readonly Dictionary<string, int?> SeenProperties = new();
         public readonly Dictionary<string, int?> SeenEvents = new();
+        public readonly Dictionary<string, int> SeenCompatibleEvents = new();
         public readonly HashSet<string> SeenPublicMethodNames = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> SeenPublicPropertyNames = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> SeenPublicIndexerClrNames = new(System.StringComparer.Ordinal);
@@ -452,11 +453,26 @@ internal static class MemberDiscovery
                     case IEventSymbol evt:
                     {
                         var key = $"E:{evt.Name}";
-                        if (state.SeenEvents.TryGetValue(key, out var existingIndex))
+                        var handlerIdentity = evt.Type.GetFullyQualifiedName();
+                        var compatKey = $"{key}|{handlerIdentity}";
+
+                        if (!evt.IsStatic && state.SeenCompatibleEvents.TryGetValue(compatKey, out var compatIndex))
                         {
-                            if (existingIndex.HasValue
-                                && !state.Events[existingIndex.Value].IsStaticAbstract
-                                && state.Events[existingIndex.Value].EventHandlerTypeNonNullable == evt.Type.GetFullyQualifiedNameWithNullability().TrimEnd('?'))
+                            var existingEvt = state.Events[compatIndex];
+                            if (ownerTypeIndex > 0
+                                && existingEvt.OwnerTypeIndex > 0
+                                && existingEvt.OwnerTypeIndex != ownerTypeIndex
+                                && !existingEvt.AdditionalOwnerTypeIndices.AsImmutableArray().Contains(ownerTypeIndex))
+                            {
+                                existingEvt = existingEvt with
+                                {
+                                    AdditionalOwnerTypeIndices = new EquatableArray<int>(
+                                        existingEvt.AdditionalOwnerTypeIndices.AsImmutableArray().Add(ownerTypeIndex))
+                                };
+                                state.Events[compatIndex] = existingEvt;
+                            }
+
+                            if (existingEvt.ExplicitInterfaceName is null)
                             {
                                 // Distinct event slot hidden by `new` (or inherited twice) — the wrapper
                                 // needs its own explicit forward for it too (#6252).
@@ -464,30 +480,35 @@ internal static class MemberDiscovery
                                 {
                                     RecordAdditionalWrapperInterfaceForEvent(state.Events, evt.Name, interfaceFqn);
                                 }
-                                // When another additional interface declares the same typed-raise event
-                                // (and the primary does not already own it), record its owner index so
-                                // the combo impl satisfies its raiser contract too (#8273).
-                                if (ownerTypeIndex > 0)
-                                {
-                                    var existingEvt = state.Events[existingIndex.Value];
-                                    if (existingEvt.OwnerTypeIndex > 0
-                                        && existingEvt.OwnerTypeIndex != ownerTypeIndex
-                                        && !existingEvt.AdditionalOwnerTypeIndices.AsImmutableArray().Contains(ownerTypeIndex))
-                                    {
-                                        state.Events[existingIndex.Value] = existingEvt with
-                                        {
-                                            AdditionalOwnerTypeIndices = new EquatableArray<int>(
-                                                existingEvt.AdditionalOwnerTypeIndices.AsImmutableArray().Add(ownerTypeIndex))
-                                        };
-                                    }
-                                }
                             }
-                            else if ((existingIndex.HasValue || primaryClassSymbol is not null)
+                            else if (state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
+                            {
+                                // Compatible explicit event (e.g. primary declared a method with the same
+                                // name): emit the explicit interface implementation sharing the first
+                                // event's backing field so raising reaches both slots (#8273).
+                                var sharedField = Builders.MockImplBuilder.GetEventBackingFieldName(existingEvt);
+                                var alias = Tag(CreateEventModel(evt, interfaceFqn, interfaceFqn, compilation: compilation), ownerTypeIndex) with
+                                {
+                                    SharedBackingFieldName = sharedField
+                                };
+                                state.Events.Add(alias);
+                            }
+                            continue;
+                        }
+
+                        if (state.SeenEvents.TryGetValue(key, out var existingIndex))
+                        {
+                            if ((existingIndex.HasValue || primaryClassSymbol is not null)
                                 && state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
                             {
                                 // Different handler type (CS0738), static abstract collision, or blocked by a
                                 // non-mockable class event: implement explicitly for this interface slot.
+                                var newIndex = state.Events.Count;
                                 state.Events.Add(Tag(CreateEventModel(evt, interfaceFqn, interfaceFqn, compilation: compilation), ownerTypeIndex));
+                                if (!evt.IsStatic)
+                                {
+                                    state.SeenCompatibleEvents[compatKey] = newIndex;
+                                }
                             }
                             continue;
                         }
@@ -507,7 +528,12 @@ internal static class MemberDiscovery
                             state.SeenEvents[key] = state.Events.Count;
                             state.SeenPublicEventNames.Add(evt.Name);
                         }
+                        var addedIndex = state.Events.Count;
                         state.Events.Add(Tag(CreateEventModel(evt, explicitName, interfaceFqn, compilation: compilation), ownerTypeIndex));
+                        if (!evt.IsStatic)
+                        {
+                            state.SeenCompatibleEvents[compatKey] = addedIndex;
+                        }
                         break;
                     }
                 }
@@ -1336,7 +1362,8 @@ internal static class MemberDiscovery
                     Name = EscapeIdentifier(p.Name),
                     Type = p.Type.GetMinimallyQualifiedNameWithNullability(),
                     FullyQualifiedType = p.Type.GetFullyQualifiedNameWithNullability(),
-                    Direction = p.GetParameterDirection()
+                    Direction = p.GetParameterDirection(),
+                    IsValueType = p.Type.IsValueType
                 }).ToImmutableArray()
             ),
             ExplicitInterfaceName = explicitInterfaceName,
@@ -1499,6 +1526,7 @@ internal static class MemberDiscovery
                 FullyQualifiedType = p.Type.GetFullyQualifiedNameWithNullability(),
                 Type = p.Type.GetMinimallyQualifiedNameWithNullability(),
                 Direction = p.GetParameterDirection(),
+                IsValueType = p.Type.IsValueType,
                 IsRefStruct = p.Type.IsRefLikeType || p.Type is ITypeParameterSymbol typeParam && typeParam.AllowsRefStruct()
             }).ToImmutableArray());
 
@@ -1506,6 +1534,7 @@ internal static class MemberDiscovery
         {
             Name = evt.Name,
             EventHandlerType = eventHandlerType,
+            EventHandlerIdentity = evt.Type.GetFullyQualifiedName(),
             InvokeArgs = invokeArgs,
             EventArgsType = eventArgsType,
             ExplicitInterfaceName = explicitInterfaceName,

@@ -15,10 +15,47 @@ internal static class EventRaiserBuilder
 
     private static IEnumerable<MockEventModel> GetDistinctTypedEvents(MockTypeModel model)
     {
-        var seen = new HashSet<string>(System.StringComparer.Ordinal);
+        if (model.IsSecondaryMemberSurface)
+        {
+            var seen = new HashSet<string>(System.StringComparer.Ordinal);
+            foreach (var evt in model.Events)
+            {
+                if (evt.IsStaticAbstract || evt.IsSharedEventAlias || !seen.Add(evt.Name)) continue;
+                if (NeedsInterface(evt))
+                {
+                    yield return evt;
+                }
+            }
+            yield break;
+        }
+
+        // Primary events suppress identically named secondary events on the pair surfaces
+        // (SecondarySurfaceFactory.BuildPairModel), so only secondary events without a primary
+        // event of the same name have pair-surface raiser interfaces to implement.
+        var primaryEventNames = new HashSet<string>(System.StringComparer.Ordinal);
         foreach (var evt in model.Events)
         {
-            if (evt.IsStaticAbstract || !seen.Add(evt.Name)) continue;
+            if (!evt.IsStaticAbstract && evt.OwnerTypeIndex == 0)
+            {
+                primaryEventNames.Add(evt.Name);
+            }
+        }
+
+        var seenPrimary = new HashSet<string>(System.StringComparer.Ordinal);
+        var seenSecondary = new HashSet<(int OwnerTypeIndex, string Name)>();
+        foreach (var evt in model.Events)
+        {
+            if (evt.IsStaticAbstract || evt.IsSharedEventAlias) continue;
+            if (evt.OwnerTypeIndex == 0)
+            {
+                if (!seenPrimary.Add(evt.Name)) continue;
+            }
+            else
+            {
+                if (primaryEventNames.Contains(evt.Name)) continue;
+                if (!seenSecondary.Add((evt.OwnerTypeIndex, evt.Name))) continue;
+            }
+
             if (NeedsInterface(evt))
             {
                 yield return evt;
@@ -126,9 +163,10 @@ internal static class EventRaiserBuilder
     {
         foreach (var evt in GetDistinctTypedEvents(model))
         {
+            var raiseMethodName = MockImplBuilder.GetEventRaiseMethodName(model, evt);
             foreach (var iface in GetAllInterfaceTypes(model, evt))
             {
-                writer.AppendLine($"void {iface}.Raise({GetParameters(evt)}) => Raise_{evt.Name}({GetArguments(evt)});");
+                writer.AppendLine($"void {iface}.Raise({GetParameters(evt)}) => {raiseMethodName}({GetArguments(evt)});");
                 writer.AppendLine();
             }
         }

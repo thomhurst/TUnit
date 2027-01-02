@@ -143,6 +143,96 @@ public interface IPrefixColliding : IPrefixTextIndexer, IPrefixNumberIndexer
     int IPrefixColliding_Tag { get; }
 }
 
+// Regression cases for Codex & CodeRabbit review findings on #8342
+public interface IOutDisambigRoot { }
+public interface IOutDisambigSecondary
+{
+    int Get(out int x);
+    int Get();
+}
+public interface IOutDisambigOther
+{
+    void Other();
+}
+
+public interface INullableEventA
+{
+    event Action<string> Changed;
+}
+public interface INullableEventB
+{
+    event Action<string?> Changed;
+}
+
+public delegate void RefStringEventHandler(ref string value);
+public interface IDistinctTypedEventRoot { }
+public interface IDistinctTypedEventInt
+{
+    event RefIntHandler Changed;
+}
+public interface IDistinctTypedEventString
+{
+    event RefStringEventHandler Changed;
+}
+public interface IDistinctTypedEventAction
+{
+    event Action Changed;
+}
+
+public interface INullableValueRoot { }
+public interface INullableValueInt
+{
+    int Read(int x);
+}
+public interface INullableValueNullableInt
+{
+    int Read(int? x);
+}
+
+public interface IDistinctPayloadEventRoot { }
+public interface IDistinctPayloadEventInt
+{
+    event Action<int> Changed;
+}
+public interface IDistinctPayloadEventString
+{
+    event Action<string> Changed;
+}
+
+public interface IExplicitSharedEventRoot
+{
+    void Changed();
+}
+public interface IExplicitSharedEventB
+{
+    event Action Changed;
+}
+public interface IExplicitSharedEventC
+{
+    event Action Changed;
+}
+
+public interface IRawVsMatcherRoot { }
+public interface IRawVsMatcherEvent
+{
+    event Action<int> Changed;
+}
+public interface IRawVsMatcherMethod
+{
+    int RaiseChanged(int value);
+}
+
+public interface ISharedPrefixPrimary
+{
+    int Get(int x);
+    int Get(string s);
+}
+public interface ISharedPrefixSecondary
+{
+    string Get(int x);
+    string Get(string s);
+}
+
 public class Issue8273Tests
 {
     [Test]
@@ -373,5 +463,140 @@ public class Issue8273Tests
 
         await Assert.That(seen).IsEqualTo(7);
         await Assert.That(val).IsEqualTo(99);
+    }
+
+    [Test]
+    public async Task Same_Surface_Out_Overload_Disambiguation_Is_Preserved_With_Third_Interface()
+    {
+        var mock = Mock.Of<IOutDisambigRoot, IOutDisambigSecondary, IOutDisambigOther>();
+        mock.Get().Returns(42);
+        mock.Get(out _).SetsOutX(7).Returns(99);
+
+        await Assert.That(((IOutDisambigSecondary)mock.Object).Get()).IsEqualTo(42);
+        var res = ((IOutDisambigSecondary)mock.Object).Get(out var x);
+        await Assert.That(res).IsEqualTo(99);
+        await Assert.That(x).IsEqualTo(7);
+    }
+
+    [Test]
+    public async Task Events_With_Nullable_Reference_Annotation_Differences_Share_Raise()
+    {
+        var mock = Mock.Of<INullableEventA, INullableEventB>();
+        var aSeen = new List<string>();
+        var bSeen = new List<string?>();
+        ((INullableEventA)mock.Object).Changed += s => aSeen.Add(s);
+        ((INullableEventB)mock.Object).Changed += s => bSeen.Add(s);
+
+        mock.RaiseChanged("x");
+
+        await Assert.That(aSeen).IsEquivalentTo(["x"]);
+        await Assert.That(bSeen).IsEquivalentTo(new string?[] { "x" });
+    }
+
+    [Test]
+    public async Task Distinct_Typed_Ref_Events_On_Secondary_Interfaces_Raise_Without_InvalidCast()
+    {
+        var bothRef = Mock.Of<IDistinctTypedEventRoot, IDistinctTypedEventInt, IDistinctTypedEventString>();
+        var intSeen = 0;
+        var strSeen = "";
+        ((IDistinctTypedEventInt)bothRef.Object).Changed += (ref int v) => { intSeen = v; v += 1; };
+        ((IDistinctTypedEventString)bothRef.Object).Changed += (ref string s) => { strSeen = s; s += "!"; };
+
+        var iVal = 10;
+        var sVal = "hi";
+        bothRef.RaiseChanged(ref iVal);
+        bothRef.RaiseChanged(ref sVal);
+
+        await Assert.That(intSeen).IsEqualTo(10);
+        await Assert.That(iVal).IsEqualTo(11);
+        await Assert.That(strSeen).IsEqualTo("hi");
+        await Assert.That(sVal).IsEqualTo("hi!");
+
+        var actionAndRef = Mock.Of<IDistinctTypedEventRoot, IDistinctTypedEventAction, IDistinctTypedEventInt>();
+        var actionFired = 0;
+        var refFired = 0;
+        ((IDistinctTypedEventAction)actionAndRef.Object).Changed += () => actionFired++;
+        ((IDistinctTypedEventInt)actionAndRef.Object).Changed += (ref int v) => { refFired = v; v = 55; };
+
+        var refArg = 5;
+        actionAndRef.RaiseChanged();
+        actionAndRef.RaiseChanged(ref refArg);
+
+        await Assert.That(actionFired).IsEqualTo(1);
+        await Assert.That(refFired).IsEqualTo(5);
+        await Assert.That(refArg).IsEqualTo(55);
+    }
+
+    [Test]
+    public async Task Nullable_Value_Type_Overloads_On_Secondary_Interfaces_Stay_Distinct()
+    {
+        var mock = Mock.Of<INullableValueRoot, INullableValueInt, INullableValueNullableInt>();
+        mock.Read(Arg.Is(5)).Returns(10);
+        mock.Read(Arg.Any<int?>()).Returns(20);
+
+        await Assert.That(((INullableValueInt)mock.Object).Read(5)).IsEqualTo(10);
+        await Assert.That(((INullableValueNullableInt)mock.Object).Read(null)).IsEqualTo(20);
+        await Assert.That(((INullableValueNullableInt)mock.Object).Read(5)).IsEqualTo(20);
+    }
+
+    [Test]
+    public async Task Secondary_Same_Name_Events_With_Different_Payload_Types_Dispatch_Independently()
+    {
+        var mock = Mock.Of<IDistinctPayloadEventRoot, IDistinctPayloadEventInt, IDistinctPayloadEventString>();
+        var intSeen = 0;
+        var strSeen = "";
+        ((IDistinctPayloadEventInt)mock.Object).Changed += v => intSeen = v;
+        ((IDistinctPayloadEventString)mock.Object).Changed += s => strSeen = s;
+
+        mock.RaiseChanged(42);
+        mock.RaiseChanged("value");
+
+        await Assert.That(intSeen).IsEqualTo(42);
+        await Assert.That(strSeen).IsEqualTo("value");
+    }
+
+    [Test]
+    public async Task Compatible_Explicit_Secondary_Events_Both_Fire_When_Primary_Has_Colliding_Method()
+    {
+        var mock = Mock.Of<IExplicitSharedEventRoot, IExplicitSharedEventB, IExplicitSharedEventC>();
+        var bCount = 0;
+        var cCount = 0;
+        ((IExplicitSharedEventB)mock.Object).Changed += () => bCount++;
+        ((IExplicitSharedEventC)mock.Object).Changed += () => cCount++;
+
+        mock.RaiseChanged();
+
+        await Assert.That(bCount).IsEqualTo(1);
+        await Assert.That(cCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Event_Raise_Helper_And_Matcher_Setup_Method_Stay_Unprefixed()
+    {
+        var mock = Mock.Of<IRawVsMatcherRoot, IRawVsMatcherEvent, IRawVsMatcherMethod>();
+        var raised = 0;
+        ((IRawVsMatcherEvent)mock.Object).Changed += v => raised = v;
+        mock.RaiseChanged(Arg.Any<int>()).Returns(77);
+
+        mock.RaiseChanged(12);
+        var result = ((IRawVsMatcherMethod)mock.Object).RaiseChanged(99);
+
+        await Assert.That(raised).IsEqualTo(12);
+        await Assert.That(result).IsEqualTo(77);
+    }
+
+    [Test]
+    public async Task Prefixed_Setup_Name_Is_Shared_Across_Signature_Distinct_Overloads()
+    {
+        var mock = Mock.Of<ISharedPrefixPrimary, ISharedPrefixSecondary>();
+        mock.Get(1).Returns(10);
+        mock.Get("a").Returns(20);
+        mock.ISharedPrefixSecondary_Get(1).Returns("one");
+        mock.ISharedPrefixSecondary_Get("a").Returns("alpha");
+
+        await Assert.That(mock.Object.Get(1)).IsEqualTo(10);
+        await Assert.That(mock.Object.Get("a")).IsEqualTo(20);
+        await Assert.That(((ISharedPrefixSecondary)mock.Object).Get(1)).IsEqualTo("one");
+        await Assert.That(((ISharedPrefixSecondary)mock.Object).Get("a")).IsEqualTo("alpha");
     }
 }

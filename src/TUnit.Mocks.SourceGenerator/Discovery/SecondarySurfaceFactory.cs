@@ -195,7 +195,10 @@ internal static class SecondarySurfaceFactory
         }
 
         var methods = ImmutableArray.CreateBuilder<MockMemberModel>();
-        foreach (var m in standalone.Methods)
+        var disambiguatedStandaloneMethods = MockMembersBuilder.ApplyOutDisambiguation(standalone.Methods).ToList();
+        var allocatedMethodPrefixes = new Dictionary<string, string>(System.StringComparer.Ordinal);
+        var allocatedMethodKeys = new HashSet<string>(System.StringComparer.Ordinal);
+        foreach (var m in disambiguatedStandaloneMethods)
         {
             // Static abstracts have no bridge on the multi path; explicit members are
             // interface-internal shims — both excluded, same as the single-type surface.
@@ -213,12 +216,36 @@ internal static class SecondarySurfaceFactory
             // ComputeMemberIdMap correlates by the ORIGINAL signature key, so the map is unaffected.
             var needsRename = context.PrimaryMethodNameParams.Contains(m.MethodKey)
                 || context.PrimaryNonMethodNames.Contains(m.Name);
-            methods.Add(needsRename
-                ? method with { Name = ChooseUniquePrefixedName(shortName, m.Name, reservedNames) }
-                : method);
+            if (!needsRename)
+            {
+                methods.Add(method);
+                continue;
+            }
+
+            // Reuse one allocated prefix across signature-distinct overloads of the same method
+            // (e.g. ISecondary_Get(int) and ISecondary_Get(string)) while escalating real signature
+            // conflicts or collisions with declared names.
+            string chosenName;
+            if (allocatedMethodPrefixes.TryGetValue(m.Name, out var existingPrefix)
+                && allocatedMethodKeys.Add(SecondarySurfaceCollisionResolver.SetupMethodKey(method with { Name = existingPrefix })))
+            {
+                chosenName = existingPrefix;
+            }
+            else
+            {
+                chosenName = ChooseUniquePrefixedName(shortName, m.Name, reservedNames);
+                if (!allocatedMethodPrefixes.ContainsKey(m.Name))
+                {
+                    allocatedMethodPrefixes[m.Name] = chosenName;
+                }
+                allocatedMethodKeys.Add(SecondarySurfaceCollisionResolver.SetupMethodKey(method with { Name = chosenName }));
+            }
+            methods.Add(method with { Name = chosenName });
         }
 
         var properties = ImmutableArray.CreateBuilder<MockMemberModel>();
+        string? allocatedIndexerPrefix = null;
+        var allocatedIndexerKeys = new HashSet<string>(System.StringComparer.Ordinal);
         foreach (var p in standalone.Properties)
         {
             // An explicit indexer with ids of its own has setups (see MockMembersBuilder.SurfaceProperties).
@@ -232,9 +259,28 @@ internal static class SecondarySurfaceFactory
             {
                 // The prefix keeps a second indexer with these parameters apart from the first one, and from
                 // the setups that other additional interfaces have for theirs.
-                properties.Add(p.ExplicitInterfaceName is not null || context.PrimaryIndexerParams.Contains(p.IndexerParamsKey)
-                    ? surface with { IndexerSurfacePrefix = ChooseUniqueIndexerPrefix(shortName, reservedNames) }
-                    : surface);
+                if (p.ExplicitInterfaceName is not null || context.PrimaryIndexerParams.Contains(p.IndexerParamsKey))
+                {
+                    string prefix;
+                    if (allocatedIndexerPrefix is not null
+                        && (!surface.HasGetter || !allocatedIndexerKeys.Contains(SecondarySurfaceCollisionResolver.IndexerGetterSetupKey(surface, allocatedIndexerPrefix)))
+                        && (!surface.HasSetter || !allocatedIndexerKeys.Contains(SecondarySurfaceCollisionResolver.IndexerSetterSetupKey(surface, allocatedIndexerPrefix))))
+                    {
+                        prefix = allocatedIndexerPrefix;
+                    }
+                    else
+                    {
+                        prefix = ChooseUniqueIndexerPrefix(shortName, reservedNames);
+                        allocatedIndexerPrefix ??= prefix;
+                    }
+                    if (surface.HasGetter) allocatedIndexerKeys.Add(SecondarySurfaceCollisionResolver.IndexerGetterSetupKey(surface, prefix));
+                    if (surface.HasSetter) allocatedIndexerKeys.Add(SecondarySurfaceCollisionResolver.IndexerSetterSetupKey(surface, prefix));
+                    properties.Add(surface with { IndexerSurfacePrefix = prefix });
+                }
+                else
+                {
+                    properties.Add(surface);
+                }
                 continue;
             }
             properties.Add(context.PrimaryNames.Contains(p.Name)

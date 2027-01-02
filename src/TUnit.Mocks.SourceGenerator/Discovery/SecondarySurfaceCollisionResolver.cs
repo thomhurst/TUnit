@@ -92,31 +92,61 @@ internal static class SecondarySurfaceCollisionResolver
 
                 var changed = false;
 
-                // Methods
-                var newMethods = ImmutableArray.CreateBuilder<MockMemberModel>(model.Methods.Length);
-                foreach (var m in model.Methods)
+                // Keep this surface's own keys separate from previously completed surfaces so valid
+                // same-surface overloads (including out-disambiguated overloads from ApplyOutDisambiguation)
+                // are never treated as cross-surface collisions.
+                var surfaceMethodKeys = new HashSet<string>(StringComparer.Ordinal);
+                var surfaceNonMethodNames = new HashSet<string>(StringComparer.Ordinal);
+                var surfaceAllNames = new HashSet<string>(StringComparer.Ordinal);
+
+                // Methods: apply same-surface out-overload disambiguation first so keys match the
+                // emitted extension signatures and preserved out parameters stay intact if a sibling
+                // overload is renamed.
+                var disambiguatedMethods = MockMembersBuilder.ApplyOutDisambiguation(model.Methods).ToList();
+                var allocatedMethodPrefixes = new Dictionary<string, string>(StringComparer.Ordinal);
+                var newMethods = ImmutableArray.CreateBuilder<MockMemberModel>(disambiguatedMethods.Count);
+                foreach (var m in disambiguatedMethods)
                 {
                     var setupKey = SetupMethodKey(m);
                     if (claimedMethodKeys.Contains(setupKey) || claimedNonMethodNames.Contains(m.Name))
                     {
-                        var renamedName = SecondarySurfaceFactory.ChooseUniquePrefixedName(shortName, m.Name, localReserved);
+                        string renamedName;
+                        if (allocatedMethodPrefixes.TryGetValue(m.Name, out var existingPrefix))
+                        {
+                            var candidateKey = SetupMethodKey(m with { Name = existingPrefix });
+                            if (!claimedMethodKeys.Contains(candidateKey) && !surfaceMethodKeys.Contains(candidateKey))
+                            {
+                                renamedName = existingPrefix;
+                            }
+                            else
+                            {
+                                renamedName = SecondarySurfaceFactory.ChooseUniquePrefixedName(shortName, m.Name, localReserved);
+                            }
+                        }
+                        else
+                        {
+                            renamedName = SecondarySurfaceFactory.ChooseUniquePrefixedName(shortName, m.Name, localReserved);
+                            allocatedMethodPrefixes[m.Name] = renamedName;
+                        }
+
                         var renamed = m with { Name = renamedName };
                         RecordDelegateRenames(model, m, renamed, ref delegateRenames);
                         newMethods.Add(renamed);
-                        claimedMethodKeys.Add(SetupMethodKey(renamed));
-                        claimedAllNames.Add(renamed.Name);
+                        surfaceMethodKeys.Add(SetupMethodKey(renamed));
+                        surfaceAllNames.Add(renamed.Name);
                         changed = true;
                     }
                     else
                     {
                         newMethods.Add(m);
-                        claimedMethodKeys.Add(setupKey);
-                        claimedAllNames.Add(m.Name);
+                        surfaceMethodKeys.Add(setupKey);
+                        surfaceAllNames.Add(m.Name);
                     }
                 }
 
                 // Properties & indexers
                 var newProps = ImmutableArray.CreateBuilder<MockMemberModel>(model.Properties.Length);
+                string? allocatedIndexerPrefix = null;
                 foreach (var p in model.Properties)
                 {
                     if (p.IsIndexer)
@@ -129,22 +159,33 @@ internal static class SecondarySurfaceCollisionResolver
                             || (p.HasSetter && (claimedMethodKeys.Contains(setterKey) || claimedNonMethodNames.Contains(setItemName)));
                         if (collides)
                         {
-                            var prefix = SecondarySurfaceFactory.ChooseUniqueIndexerPrefix(shortName, localReserved);
+                            string prefix;
+                            if (allocatedIndexerPrefix is not null
+                                && (!p.HasGetter || (!claimedMethodKeys.Contains(IndexerGetterSetupKey(p, allocatedIndexerPrefix)) && !surfaceMethodKeys.Contains(IndexerGetterSetupKey(p, allocatedIndexerPrefix))))
+                                && (!p.HasSetter || (!claimedMethodKeys.Contains(IndexerSetterSetupKey(p, allocatedIndexerPrefix)) && !surfaceMethodKeys.Contains(IndexerSetterSetupKey(p, allocatedIndexerPrefix)))))
+                            {
+                                prefix = allocatedIndexerPrefix;
+                            }
+                            else
+                            {
+                                prefix = SecondarySurfaceFactory.ChooseUniqueIndexerPrefix(shortName, localReserved);
+                                allocatedIndexerPrefix ??= prefix;
+                            }
                             var renamed = p with { IndexerSurfacePrefix = prefix };
                             newProps.Add(renamed);
-                            if (renamed.HasGetter) claimedMethodKeys.Add(IndexerGetterSetupKey(renamed, prefix));
-                            if (renamed.HasSetter) claimedMethodKeys.Add(IndexerSetterSetupKey(renamed, prefix));
-                            claimedAllNames.Add($"{prefix}Item");
-                            claimedAllNames.Add($"{prefix}SetItem");
+                            if (renamed.HasGetter) surfaceMethodKeys.Add(IndexerGetterSetupKey(renamed, prefix));
+                            if (renamed.HasSetter) surfaceMethodKeys.Add(IndexerSetterSetupKey(renamed, prefix));
+                            surfaceAllNames.Add($"{prefix}Item");
+                            surfaceAllNames.Add($"{prefix}SetItem");
                             changed = true;
                         }
                         else
                         {
                             newProps.Add(p);
-                            if (p.HasGetter) claimedMethodKeys.Add(getterKey);
-                            if (p.HasSetter) claimedMethodKeys.Add(setterKey);
-                            claimedAllNames.Add(itemName);
-                            claimedAllNames.Add(setItemName);
+                            if (p.HasGetter) surfaceMethodKeys.Add(getterKey);
+                            if (p.HasSetter) surfaceMethodKeys.Add(setterKey);
+                            surfaceAllNames.Add(itemName);
+                            surfaceAllNames.Add(setItemName);
                         }
                         continue;
                     }
@@ -154,8 +195,8 @@ internal static class SecondarySurfaceCollisionResolver
                         var renamedName = SecondarySurfaceFactory.ChooseUniquePrefixedName(shortName, p.Name, localReserved);
                         var renamed = p with { Name = renamedName };
                         newProps.Add(renamed);
-                        claimedNonMethodNames.Add(renamed.Name);
-                        claimedAllNames.Add(renamed.Name);
+                        surfaceNonMethodNames.Add(renamed.Name);
+                        surfaceAllNames.Add(renamed.Name);
                         changed = true;
                     }
                     else
@@ -163,8 +204,8 @@ internal static class SecondarySurfaceCollisionResolver
                         newProps.Add(p);
                         if (p.IsConfigurableSurfaceProperty)
                         {
-                            claimedNonMethodNames.Add(p.Name);
-                            claimedAllNames.Add(p.Name);
+                            surfaceNonMethodNames.Add(p.Name);
+                            surfaceAllNames.Add(p.Name);
                         }
                     }
                 }
@@ -183,17 +224,21 @@ internal static class SecondarySurfaceCollisionResolver
                         var renamedRaise = SecondarySurfaceFactory.ChooseUniquePrefixedName(shortName, $"Raise{e.Name}", localReserved);
                         var renamed = e with { RaiseMethodNameOverride = renamedRaise };
                         newEvents.Add(renamed);
-                        claimedMethodKeys.Add(EventRaiseSetupKey(renamed, renamedRaise));
-                        claimedAllNames.Add(renamedRaise);
+                        surfaceMethodKeys.Add(EventRaiseSetupKey(renamed, renamedRaise));
+                        surfaceAllNames.Add(renamedRaise);
                         changed = true;
                     }
                     else
                     {
                         newEvents.Add(e);
-                        claimedMethodKeys.Add(raiseKey);
-                        claimedAllNames.Add(raiseName);
+                        surfaceMethodKeys.Add(raiseKey);
+                        surfaceAllNames.Add(raiseName);
                     }
                 }
+
+                claimedMethodKeys.UnionWith(surfaceMethodKeys);
+                claimedNonMethodNames.UnionWith(surfaceNonMethodNames);
+                claimedAllNames.UnionWith(surfaceAllNames);
 
                 if (changed)
                 {
@@ -286,32 +331,42 @@ internal static class SecondarySurfaceCollisionResolver
 
     /// <summary>
     /// Computes the emitted setup extension signature key for <paramref name="method"/>, using
-    /// positional generic type-parameter names (from <see cref="MockMemberModel.MethodKey"/>) and
-    /// omitting <c>out</c> parameters (which setup extensions omit) so both <c>Get&lt;T&gt;(T)</c>
-    /// vs <c>Get&lt;U&gt;(U)</c> and <c>Get(out int)</c> vs <c>Get()</c> are detected as colliding.
+    /// positional generic type-parameter names (from <see cref="MockMemberModel.MethodKey"/>),
+    /// preserving <c>Nullable&lt;T&gt;</c> value types while erasing nullable reference annotations,
+    /// distinguishing <c>Arg&lt;T&gt;</c> / <c>RefStructArg&lt;T&gt;</c> / <c>out T</c> parameter
+    /// shapes, and omitting non-disambiguated <c>out</c> parameters.
     /// </summary>
-    private static string SetupMethodKey(MockMemberModel method)
+    internal static string SetupMethodKey(MockMemberModel method)
     {
         var typeParams = method.TypeParameters.Length > 0
             ? $"`{method.TypeParameters.Length.ToString(CultureInfo.InvariantCulture)}"
             : "";
 
         var positionalParams = SplitMethodKeyParameters(method.MethodKey);
-        if (positionalParams.Count == method.Parameters.Length)
+        var usePositional = positionalParams.Count == method.Parameters.Length;
+        var kept = new List<string>(method.Parameters.Length);
+        for (var i = 0; i < method.Parameters.Length; i++)
         {
-            var kept = new List<string>(method.Parameters.Length);
-            for (var i = 0; i < method.Parameters.Length; i++)
+            var p = method.Parameters[i];
+            // MethodKey already uses GetFullyQualifiedName() (preserves Nullable<T>, erases nullable reference annotations).
+            var typeKey = usePositional
+                ? positionalParams[i].TrimEnd('&')
+                : NormalizeSetupParamType(p.FullyQualifiedType, p.IsValueType);
+
+            if (p.Direction == ParameterDirection.Out)
             {
-                if (method.Parameters[i].Direction == ParameterDirection.Out) continue;
-                kept.Add(NormalizeSetupParamType(positionalParams[i].TrimEnd('&')));
+                if (method.KeepOutParamsInExtensionSignature)
+                {
+                    kept.Add($"out:{typeKey}");
+                }
+                continue;
             }
-            return $"M:{method.Name}{typeParams}({string.Join(",", kept)})";
+
+            var shape = p.IsRefStruct ? "refstruct:" : "arg:";
+            kept.Add($"{shape}{typeKey}");
         }
 
-        var fallback = string.Join(",", method.Parameters
-            .Where(p => p.Direction != ParameterDirection.Out)
-            .Select(p => NormalizeSetupParamType(p.FullyQualifiedType)));
-        return $"M:{method.Name}{typeParams}({fallback})";
+        return $"M:{method.Name}{typeParams}({string.Join(",", kept)})";
     }
 
     private static List<string> SplitMethodKeyParameters(string methodKey)
@@ -347,30 +402,43 @@ internal static class SecondarySurfaceCollisionResolver
         return result;
     }
 
-    private static string IndexerGetterSetupKey(MockMemberModel indexer, string prefix)
+    internal static string IndexerGetterSetupKey(MockMemberModel indexer, string prefix)
     {
         var paramTypes = string.Join(",", indexer.Parameters
-            .Select(p => NormalizeSetupParamType(p.FullyQualifiedType)));
+            .Select(p => $"arg:{NormalizeSetupParamType(p.FullyQualifiedType, p.IsValueType)}"));
         return $"M:{prefix}Item({paramTypes})";
     }
 
-    private static string IndexerSetterSetupKey(MockMemberModel indexer, string prefix)
+    internal static string IndexerSetterSetupKey(MockMemberModel indexer, string prefix)
     {
+        var valueType = ExtractIndexerUnannotatedValueType(indexer);
         var parts = indexer.Parameters
-            .Select(p => NormalizeSetupParamType(p.FullyQualifiedType))
-            .Append(NormalizeSetupParamType(indexer.ReturnType));
+            .Select(p => $"arg:{NormalizeSetupParamType(p.FullyQualifiedType, p.IsValueType)}")
+            .Append($"arg:{valueType}");
         return $"M:{prefix}SetItem({string.Join(",", parts)})";
+    }
+
+    private static string ExtractIndexerUnannotatedValueType(MockMemberModel indexer)
+    {
+        // UnannotatedPropertyKey for indexers is "I:[params]:{valueType}" using GetFullyQualifiedName(),
+        // which preserves Nullable<T> value types while erasing nullable reference annotations.
+        var sep = indexer.UnannotatedPropertyKey.LastIndexOf("]:", StringComparison.Ordinal);
+        if (sep >= 0 && sep + 2 < indexer.UnannotatedPropertyKey.Length)
+        {
+            return indexer.UnannotatedPropertyKey.Substring(sep + 2);
+        }
+        return indexer.ReturnType.TrimEnd('?');
     }
 
     private static string EventRaiseSetupKey(MockEventModel evt, string raiseName)
     {
         var paramTypes = string.Join(",", evt.RaiseParameterList
-            .Select(p => $"{p.Direction.KeywordPrefix()}{NormalizeSetupParamType(p.FullyQualifiedType)}"));
+            .Select(p => $"raw:{p.Direction.KeywordPrefix()}{NormalizeSetupParamType(p.FullyQualifiedType, p.IsValueType)}"));
         return $"M:{raiseName}({paramTypes})";
     }
 
-    private static string NormalizeSetupParamType(string typeName)
-        => typeName.TrimEnd('?');
+    private static string NormalizeSetupParamType(string typeName, bool isValueType)
+        => isValueType ? typeName : typeName.TrimEnd('?');
 
     private static void RecordDelegateRenames(
         MockTypeModel surface, MockMemberModel original, MockMemberModel renamed,

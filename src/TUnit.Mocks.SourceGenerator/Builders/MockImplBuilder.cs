@@ -110,12 +110,11 @@ internal static class MockImplBuilder
             }
 
             // Events — skip static abstract (they're in bridge DIMs)
-            var emittedEventRaises = new HashSet<string>(System.StringComparer.Ordinal);
             foreach (var evt in model.Events)
             {
                 if (evt.IsStaticAbstract) continue;
                 writer.AppendLine();
-                GenerateEvent(writer, evt, emitRaiseMethod: emittedEventRaises.Add(evt.Name));
+                GenerateEvent(writer, model, evt);
             }
 
             // IRaisable.RaiseEvent dispatch
@@ -550,18 +549,16 @@ internal static class MockImplBuilder
             }
 
             // Events — skip static abstract (they're in bridge DIMs)
-            var emittedEventRaises = new HashSet<string>(System.StringComparer.Ordinal);
             foreach (var evt in model.Events)
             {
                 if (evt.IsStaticAbstract) continue;
                 writer.AppendLine();
                 if (evt.OwnerTypeIndex > 0)
                 {
-                    GenerateEvent(writer, evt, emitRaiseMethod: emittedEventRaises.Add(evt.Name));
+                    GenerateEvent(writer, model, evt);
                 }
                 else
                 {
-                    emittedEventRaises.Add(evt.Name);
                     GeneratePartialEvent(writer, evt);
                 }
             }
@@ -1303,15 +1300,43 @@ internal static class MockImplBuilder
         return $"new object?[] {{ {args} }}";
     }
 
-    private static void GenerateEvent(CodeWriter writer, MockEventModel evt, bool emitRaiseMethod = true)
-    {
-        var backingField = evt.ExplicitInterfaceName is not null
-            ? $"_backing_{GetSafeName(evt.ExplicitInterfaceName)}_{evt.Name}"
-            : $"_backing_{evt.Name}";
+    internal static string GetEventBackingFieldName(MockEventModel evt)
+        => evt.SharedBackingFieldName
+            ?? (evt.ExplicitInterfaceName is not null
+                ? $"_backing_{GetSafeName(evt.ExplicitInterfaceName)}_{evt.Name}"
+                : $"_backing_{evt.Name}");
 
-        // Backing delegate field
-        writer.AppendLine($"private {evt.EventHandlerTypeNonNullable}? {backingField};");
-        writer.AppendLine();
+    internal static string GetEventRaiseMethodName(MockTypeModel model, MockEventModel evt)
+    {
+        if (evt.ExplicitInterfaceName is null)
+        {
+            return $"Raise_{evt.Name}";
+        }
+
+        foreach (var candidate in model.Events)
+        {
+            if (candidate.IsStaticAbstract || candidate.IsSharedEventAlias || candidate.Name != evt.Name)
+            {
+                continue;
+            }
+            return ReferenceEquals(candidate, evt)
+                ? $"Raise_{evt.Name}"
+                : $"Raise_{GetSafeName(evt.ExplicitInterfaceName)}_{evt.Name}";
+        }
+
+        return $"Raise_{evt.Name}";
+    }
+
+    private static void GenerateEvent(CodeWriter writer, MockTypeModel model, MockEventModel evt)
+    {
+        var backingField = GetEventBackingFieldName(evt);
+
+        // Backing delegate field (shared aliases reuse the primary slot's backing field)
+        if (!evt.IsSharedEventAlias)
+        {
+            writer.AppendLine($"private {evt.EventHandlerTypeNonNullable}? {backingField};");
+            writer.AppendLine();
+        }
 
         // Event add/remove accessors
         writer.AppendLineIfNotEmpty(evt.ObsoleteAttribute);
@@ -1328,10 +1353,10 @@ internal static class MockImplBuilder
         writer.AppendLine($"remove {{ {backingField} -= value; _engine.RecordEventSubscription(\"{evt.Name}\", false); }}");
         writer.CloseBrace();
 
-        if (emitRaiseMethod)
+        if (!evt.IsSharedEventAlias)
         {
             writer.AppendLine();
-            GenerateEventRaiseMethod(writer, evt, backingField);
+            GenerateEventRaiseMethod(writer, evt, backingField, GetEventRaiseMethodName(model, evt));
         }
     }
 
@@ -1353,13 +1378,14 @@ internal static class MockImplBuilder
         GenerateEventRaiseMethod(writer, evt);
     }
 
-    private static void GenerateEventRaiseMethod(CodeWriter writer, MockEventModel evt, string? backingField = null)
+    private static void GenerateEventRaiseMethod(CodeWriter writer, MockEventModel evt, string? backingField = null, string? raiseMethodName = null)
     {
         backingField ??= $"_backing_{evt.Name}";
+        raiseMethodName ??= $"Raise_{evt.Name}";
         writer.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
         var raiseParams = EventRaiserBuilder.GetParameters(evt);
         var raiseAccessModifier = evt.IsSignatureAccessibleFromAssembly ? "internal" : "private";
-        using (writer.Block($"{raiseAccessModifier} void Raise_{evt.Name}({raiseParams})"))
+        using (writer.Block($"{raiseAccessModifier} void {raiseMethodName}({raiseParams})"))
         {
             // Conditional invocation must still assign out parameters when there are no handlers.
             foreach (var parameter in evt.RaiseParameterList.Where(p => p.Direction == ParameterDirection.Out))
@@ -1378,16 +1404,44 @@ internal static class MockImplBuilder
         writer.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
         using (writer.Block("public void RaiseEvent(string eventName, object? args)"))
         {
-            var instanceEvents = new List<MockEventModel>();
-            var seenEventNames = new HashSet<string>(System.StringComparer.Ordinal);
+            var dispatchEntries = new List<(MockEventModel Event, List<string> Labels)>();
+            var seenBareNames = new HashSet<string>(System.StringComparer.Ordinal);
+            var seenDispatchLabels = new HashSet<string>(System.StringComparer.Ordinal);
             foreach (var evt in model.Events)
             {
-                if (!evt.IsStaticAbstract && seenEventNames.Add(evt.Name))
+                if (evt.IsStaticAbstract || evt.IsSharedEventAlias) continue;
+
+                var labels = new List<string>();
+                if (seenBareNames.Add(evt.Name) && seenDispatchLabels.Add(evt.Name))
                 {
-                    instanceEvents.Add(evt);
+                    labels.Add(evt.Name);
+                }
+                if (evt.OwnerTypeIndex > 0)
+                {
+                    var ownerLabel = $"{model.AdditionalInterfaceNames[evt.OwnerTypeIndex - 1]}.{evt.Name}";
+                    if (seenDispatchLabels.Add(ownerLabel))
+                    {
+                        labels.Add(ownerLabel);
+                    }
+                }
+                foreach (var extraOwnerIndex in evt.AdditionalOwnerTypeIndices)
+                {
+                    if (extraOwnerIndex > 0)
+                    {
+                        var extraLabel = $"{model.AdditionalInterfaceNames[extraOwnerIndex - 1]}.{evt.Name}";
+                        if (seenDispatchLabels.Add(extraLabel))
+                        {
+                            labels.Add(extraLabel);
+                        }
+                    }
+                }
+
+                if (labels.Count > 0)
+                {
+                    dispatchEntries.Add((evt, labels));
                 }
             }
-            if (instanceEvents.Count == 0)
+            if (dispatchEntries.Count == 0)
             {
                 writer.AppendLine("throw new global::System.InvalidOperationException($\"No event named '{eventName}' exists on this mock.\");");
             }
@@ -1395,9 +1449,13 @@ internal static class MockImplBuilder
             {
                 using (writer.Block("switch (eventName)"))
                 {
-                    foreach (var evt in instanceEvents)
+                    foreach (var (evt, labels) in dispatchEntries)
                     {
-                        writer.AppendLine($"case \"{evt.Name}\":");
+                        var raiseMethodName = GetEventRaiseMethodName(model, evt);
+                        foreach (var label in labels)
+                        {
+                            writer.AppendLine($"case \"{label}\":");
+                        }
                         writer.IncreaseIndent();
                         // Brace each case so locals (e.g. the `args` pattern variable below) get
                         // their own scope and don't collide across cases.
@@ -1413,7 +1471,7 @@ internal static class MockImplBuilder
                         else if (evt.RaiseParameterList.Length == 0)
                         {
                             // No-parameter event (e.g., Action)
-                            writer.AppendLine($"Raise_{evt.Name}();");
+                            writer.AppendLine($"{raiseMethodName}();");
                         }
                         else if (evt.RaiseParameterList.Length > 1)
                         {
@@ -1430,7 +1488,7 @@ internal static class MockImplBuilder
                                 // single-parameter dispatch path uses the same `args!` pattern.
                                 castArgs.Add($"({evt.RaiseParameterList[i].FullyQualifiedType})__argArray[{i.ToString(CultureInfo.InvariantCulture)}]!");
                             }
-                            writer.AppendLine($"Raise_{evt.Name}({string.Join(", ", castArgs)});");
+                            writer.AppendLine($"{raiseMethodName}({string.Join(", ", castArgs)});");
                             writer.DecreaseIndent();
                             writer.AppendLine("}");
                             writer.AppendLine("else");
@@ -1443,7 +1501,7 @@ internal static class MockImplBuilder
                         else
                         {
                             // Single-parameter event (e.g., EventHandler<TArgs>)
-                            writer.AppendLine($"Raise_{evt.Name}(({evt.RaiseParameterList[0].FullyQualifiedType})args!);");
+                            writer.AppendLine($"{raiseMethodName}(({evt.RaiseParameterList[0].FullyQualifiedType})args!);");
                         }
 
                         if (!evt.RequiresTypedRaise)
