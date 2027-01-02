@@ -233,6 +233,28 @@ public interface ISharedPrefixSecondary
     string Get(string s);
 }
 
+// Regression cases for Greptile round-4 findings
+public class VirtualEventBase
+{
+    public virtual event Action? Changed;
+    protected void InvokeChanged() => Changed?.Invoke();
+}
+public interface IVirtualEventExtra
+{
+    event Action Changed;
+}
+
+public interface ISameSurfaceRaiseRoot { }
+public interface ISameSurfaceRaiseClash
+{
+    event Action Ping;
+    void RaisePing();
+}
+public interface ISameSurfaceRaiseOther
+{
+    void Other();
+}
+
 public class Issue8273Tests
 {
     [Test]
@@ -598,5 +620,34 @@ public class Issue8273Tests
         await Assert.That(mock.Object.Get("a")).IsEqualTo(20);
         await Assert.That(((ISharedPrefixSecondary)mock.Object).Get(1)).IsEqualTo("one");
         await Assert.That(((ISharedPrefixSecondary)mock.Object).Get("a")).IsEqualTo("alpha");
+    }
+
+    [Test]
+    public async Task Class_Virtual_Event_Shares_Raise_With_Additional_Interface_Event()
+    {
+        var mock = Mock.Of<VirtualEventBase, IVirtualEventExtra>();
+        var baseFired = 0;
+        var extraFired = 0;
+        mock.Object.Changed += () => baseFired++;
+        ((IVirtualEventExtra)mock.Object).Changed += () => extraFired++;
+
+        mock.RaiseChanged();
+
+        await Assert.That(baseFired).IsEqualTo(1);
+        await Assert.That(extraFired).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Same_Secondary_Interface_Event_Raise_And_Method_Do_Not_Collide()
+    {
+        var mock = Mock.Of<ISameSurfaceRaiseRoot, ISameSurfaceRaiseClash, ISameSurfaceRaiseOther>();
+        var pinged = 0;
+        ((ISameSurfaceRaiseClash)mock.Object).Ping += () => pinged++;
+
+        mock.ISameSurfaceRaiseClash_RaisePing();
+        ((ISameSurfaceRaiseClash)mock.Object).RaisePing();
+
+        await Assert.That(pinged).IsEqualTo(1);
+        mock.RaisePing().WasCalled(Times.Once);
     }
 }

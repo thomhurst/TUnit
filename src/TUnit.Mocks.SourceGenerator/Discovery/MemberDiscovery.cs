@@ -804,8 +804,10 @@ internal static class MemberDiscovery
                         if (evt.IsAbstract || evt.IsVirtual || evt.IsOverride)
                         {
                             if (seenEvents.ContainsKey(key)) continue;
-                            seenEvents[key] = events.Count;
+                            var addedIndex = events.Count;
+                            seenEvents[key] = addedIndex;
                             events.Add(CreateEventModel(evt, null, compilationAssembly: compilationAssembly, compilation: compilation));
+                            state.SeenCompatibleEvents[$"{key}|{evt.Type.GetFullyQualifiedName()}"] = addedIndex;
                         }
                         else
                         {

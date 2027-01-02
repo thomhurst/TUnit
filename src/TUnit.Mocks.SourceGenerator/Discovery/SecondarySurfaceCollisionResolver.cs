@@ -155,8 +155,8 @@ internal static class SecondarySurfaceCollisionResolver
                         var setItemName = $"{p.IndexerSurfacePrefix}SetItem";
                         var getterKey = IndexerGetterSetupKey(p, p.IndexerSurfacePrefix);
                         var setterKey = IndexerSetterSetupKey(p, p.IndexerSurfacePrefix);
-                        var collides = (p.HasGetter && (claimedMethodKeys.Contains(getterKey) || claimedNonMethodNames.Contains(itemName)))
-                            || (p.HasSetter && (claimedMethodKeys.Contains(setterKey) || claimedNonMethodNames.Contains(setItemName)));
+                        var collides = (p.HasGetter && (claimedMethodKeys.Contains(getterKey) || claimedNonMethodNames.Contains(itemName) || surfaceMethodKeys.Contains(getterKey) || surfaceNonMethodNames.Contains(itemName)))
+                            || (p.HasSetter && (claimedMethodKeys.Contains(setterKey) || claimedNonMethodNames.Contains(setItemName) || surfaceMethodKeys.Contains(setterKey) || surfaceNonMethodNames.Contains(setItemName)));
                         if (collides)
                         {
                             string prefix;
@@ -219,7 +219,8 @@ internal static class SecondarySurfaceCollisionResolver
                 {
                     var raiseName = e.RaiseMethodNameOverride ?? $"Raise{e.Name}";
                     var raiseKey = EventRaiseSetupKey(e, raiseName);
-                    if (claimedMethodKeys.Contains(raiseKey) || claimedNonMethodNames.Contains(raiseName))
+                    if (claimedMethodKeys.Contains(raiseKey) || claimedNonMethodNames.Contains(raiseName)
+                        || surfaceMethodKeys.Contains(raiseKey) || surfaceNonMethodNames.Contains(raiseName))
                     {
                         var renamedRaise = SecondarySurfaceFactory.ChooseUniquePrefixedName(shortName, $"Raise{e.Name}", localReserved);
                         var renamed = e with { RaiseMethodNameOverride = renamedRaise };
