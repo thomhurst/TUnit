@@ -11,6 +11,7 @@ public sealed class TestingPlatformClient : IDisposable
 {
     private readonly TcpClient _tcpClient;
     private readonly TargetHandler _targetHandler = new();
+    private readonly object _disconnectionLock = new();
     private readonly StringBuilder _disconnectionReason = new();
 
     public TestingPlatformClient(JsonRpc jsonRpc, TcpClient tcpClient)
@@ -26,14 +27,26 @@ public sealed class TestingPlatformClient : IDisposable
 
         JsonRpcClient.Disconnected += JsonRpcClient_Disconnected;
         JsonRpcClient.StartListening();
+        _ = JsonRpcClient.Completion.ContinueWith(
+            static t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private void JsonRpcClient_Disconnected(object? sender, JsonRpcDisconnectedEventArgs e)
     {
-        _disconnectionReason.AppendLine("Disconnected reason:");
-        _disconnectionReason.AppendLine(e.Reason.ToString());
-        _disconnectionReason.AppendLine(e.Description);
-        _disconnectionReason.AppendLine(e.Exception?.ToString());
+        string reason;
+        lock (_disconnectionLock)
+        {
+            _disconnectionReason.AppendLine("Disconnected reason:");
+            _disconnectionReason.AppendLine(e.Reason.ToString());
+            _disconnectionReason.AppendLine(e.Description);
+            _disconnectionReason.AppendLine(e.Exception?.ToString());
+            reason = _disconnectionReason.ToString();
+        }
+
+        _targetHandler.FailAll(new InvalidOperationException(reason, e.Exception));
     }
 
     public JsonRpc JsonRpcClient { get; }
@@ -44,10 +57,25 @@ public sealed class TestingPlatformClient : IDisposable
         {
             return await func();
         }
-        catch (Exception ex) when (_disconnectionReason.Length > 0)
+        catch (Exception ex) when (TryGetDisconnectionReason(out var reason))
         {
-            throw new InvalidOperationException($"{ex.Message}\n{_disconnectionReason}", ex);
+            throw new InvalidOperationException($"{ex.Message}\n{reason}", ex);
         }
+    }
+
+    private bool TryGetDisconnectionReason(out string reason)
+    {
+        lock (_disconnectionLock)
+        {
+            if (_disconnectionReason.Length > 0)
+            {
+                reason = _disconnectionReason.ToString();
+                return true;
+            }
+        }
+
+        reason = string.Empty;
+        return false;
     }
 
     public void RegisterLogListener(LogsCollector listener)
@@ -129,6 +157,7 @@ public sealed class TestingPlatformClient : IDisposable
         private readonly ConcurrentDictionary<Guid, ResponseListener> _listeners = new();
         private readonly ConcurrentBag<LogsCollector> _logListeners = [];
         private readonly ConcurrentBag<TelemetryCollector> _telemetryPayloads = [];
+        private Exception? _failure;
 
         public void RegisterTelemetryListener(TelemetryCollector listener)
             => _telemetryPayloads.Add(listener);
@@ -137,7 +166,30 @@ public sealed class TestingPlatformClient : IDisposable
             => _logListeners.Add(listener);
 
         public void RegisterResponseListener(ResponseListener responseListener)
-            => _ = _listeners.TryAdd(responseListener.RequestId, responseListener);
+        {
+            if (!_listeners.TryAdd(responseListener.RequestId, responseListener))
+            {
+                return;
+            }
+
+            var failure = Volatile.Read(ref _failure);
+            if (failure is not null && _listeners.TryRemove(responseListener.RequestId, out var listener))
+            {
+                listener.Fail(failure);
+            }
+        }
+
+        public void FailAll(Exception exception)
+        {
+            Interlocked.CompareExchange(ref _failure, exception, null);
+            foreach (var key in _listeners.Keys)
+            {
+                if (_listeners.TryRemove(key, out var listener))
+                {
+                    listener.Fail(exception);
+                }
+            }
+        }
 
         [JsonRpcMethod("client/attachDebugger", UseSingleObjectParameterDeserialization = true)]
         public static Task AttachDebuggerAsync(AttachDebuggerInfo attachDebuggerInfo) => throw new NotImplementedException();
@@ -184,13 +236,15 @@ public sealed class TestingPlatformClient : IDisposable
 
 public abstract class ResponseListener(Guid requestId)
 {
-    private readonly TaskCompletionSource _allMessageReceived = new();
+    private readonly TaskCompletionSource _allMessageReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Guid RequestId { get; } = requestId;
 
     public abstract Task OnMessageReceiveAsync(object message);
 
-    internal void Complete() => _allMessageReceived.SetResult();
+    internal void Complete() => _allMessageReceived.TrySetResult();
+
+    internal void Fail(Exception exception) => _allMessageReceived.TrySetException(exception);
 
 #pragma warning disable VSTHRD003
     public Task WaitCompletionAsync() => _allMessageReceived.Task;

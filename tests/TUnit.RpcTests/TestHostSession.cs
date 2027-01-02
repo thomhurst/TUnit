@@ -135,12 +135,17 @@ internal sealed class TestHostSession : IAsyncDisposable
         return updates;
     }
 
-    public async Task<List<TestNodeUpdate>> RunAsync(TestNode[]? tests, CancellationToken cancellationToken, bool expectSessionFailure = false)
+    public async Task<List<TestNodeUpdate>> RunAsync(
+        TestNode[]? tests,
+        CancellationToken cancellationToken,
+        bool expectSessionFailure = false,
+        Action<TestNodeUpdate[]>? onUpdate = null)
     {
         var updates = new List<TestNodeUpdate>();
         var response = await Client.RunTestsAsync(Guid.NewGuid(), batch =>
         {
             lock (updates) updates.AddRange(batch);
+            onUpdate?.Invoke(batch);
             return Task.CompletedTask;
         }, tests, cancellationToken, expectSessionFailure);
 

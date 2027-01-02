@@ -43,10 +43,24 @@ public class Tests
             "fail-fast" => [stuck, fail, queued],
             _ => [stuck]
         };
-        var run = session.RunAsync(selected, abort.Token, expectSessionFailure: true);
+        var inProgress = mode == "abort"
+            ? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+            : null;
+        var run = session.RunAsync(selected, abort.Token, expectSessionFailure: true, onUpdate: inProgress is null ? null : batch =>
+        {
+            if (batch.Any(update => update.Node.Uid == stuck.Uid && update.Node.ExecutionState == "in-progress"))
+            {
+                inProgress.TrySetResult();
+            }
+        });
         if (pipe is not null)
         {
             await pipe.WaitForConnectionAsync(cancellationToken);
+            // Wait for MTP's 200ms idle update timer to finish writing the "in-progress" notification
+            // before sending $/cancelRequest. Cancelling the per-request token while MTP's
+            // TcpMessageHandler.WriteRequestAsync is between flushing Content-Length headers and
+            // writing the JSON body leaves an orphaned header on the TCP stream (#8280).
+            await Task.WhenAny(inProgress!.Task, run).WaitAsync(cancellationToken);
             await abort.CancelAsync();
         }
         var first = await run.WaitAsync(cancellationToken);
