@@ -31,6 +31,9 @@ internal abstract class SchedulerResource
     /// </summary>
     public virtual bool IsTakenForAll => false;
 
+    /// <summary>Whether tests wait on the resource.</summary>
+    protected bool HasWaiters => _waiters.Count > 0 || _aloneWaiters is { Count: > 0 };
+
     /// <summary>The name of the wait in the --parallel-constraint-report, if it is reported.</summary>
     public virtual string? ReportName => null;
 
@@ -238,8 +241,10 @@ internal sealed class LimiterResource(ParallelLimitLock limiter) : SchedulerReso
 /// A test with several keys that waits for one of them claims the others: a test ranked after
 /// it cannot take them meanwhile, or it could be overtaken again and again (#7088 order).
 /// Waiters look again in rank order when the key is given back, and claim again if they park
-/// again. A claim does not hold back a test added by a running test: the claimant may wait for
-/// that running test, which may wait for the test it added.
+/// again on a key. A claimant that parks on something else leaves its other keys unclaimed: the
+/// dispatcher then wakes their waiters, as nothing else would. A claim does not hold back a test
+/// added by a running test: the claimant may wait for that running test, which may wait for the
+/// test it added.
 /// </remarks>
 internal sealed class KeyResource(string key, ParallelismActivity activity) : SchedulerResource
 {
@@ -250,6 +255,12 @@ internal sealed class KeyResource(string key, ParallelismActivity activity) : Sc
 
     // A claim holds back only some tests.
     public override bool IsTakenForAll => _holder is not null;
+
+    /// <summary>
+    /// Whether tests wait for the key although no test holds or claims it: a claim dropped when
+    /// its test woke, and not made again when it parked on something else.
+    /// </summary>
+    public bool IsUnclaimedWithWaiters => _holder is null && _claimant is null && HasWaiters;
 
     public override bool IsFreeFor(SchedulerNode node)
         => _holder is null && (_claimant is null || !_claimant.StartsBefore(node) || node.AddedByRunningTest);

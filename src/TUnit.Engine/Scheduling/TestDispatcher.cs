@@ -320,14 +320,16 @@ internal sealed class TestDispatcher
             return;
         }
 
-        if (_logger.IsTraceEnabled)
-        {
-            await _logger.LogTraceAsync($"Scheduling {tests.Count} dynamic test(s)").ConfigureAwait(false);
-        }
-
         List<SchedulerNode> planned;
         try
         {
+            // Inside the try: the batch is off the queue, so a failing log must fail its tests
+            // too, or they would get no result.
+            if (_logger.IsTraceEnabled)
+            {
+                await _logger.LogTraceAsync($"Scheduling {tests.Count} dynamic test(s)").ConfigureAwait(false);
+            }
+
             planned = await _planDynamicTests(tests).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !_cancellationToken.IsCancellationRequested)
@@ -548,6 +550,20 @@ internal sealed class TestDispatcher
         }
 
         resource.AddWaiter(node);
+
+        // Waking dropped the test's claims on its other keys (see KeyResource). A key it did not
+        // claim again, and that no test holds, is never given back: its waiters look now.
+        if (node.Keys.Count > 1)
+        {
+            foreach (var other in node.Resources)
+            {
+                if (other is KeyResource { IsUnclaimedWithWaiters: true })
+                {
+                    _wakeRest.Add(other);
+                }
+            }
+        }
+
         return Outcome.Parked;
     }
 

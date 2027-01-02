@@ -357,6 +357,9 @@ internal static class SchedulingTestSupport
         /// <summary>Thrown when a batch of dynamic tests is planned, to fail that planning.</summary>
         public Exception? DynamicPlanningFailure { get; set; }
 
+        /// <summary>The dispatcher's logger; a quiet one by default.</summary>
+        public TUnitFrameworkLogger? Logger { get; set; }
+
         /// <summary>Thrown when the dispatcher reports tests it cannot schedule.</summary>
         public Exception? ReportFailure { get; set; }
 
@@ -376,7 +379,7 @@ internal static class SchedulingTestSupport
                     _unschedulableReported.TrySetResult();
                     return ReportFailure is { } failure ? throw failure : default;
                 },
-                CreateQuietLogger(),
+                Logger ?? CreateQuietLogger(),
                 Scopes);
 
             await dispatcher.RunAsync(nodes, cancellationToken).WaitAsync(TimeSpan.FromMinutes(2));

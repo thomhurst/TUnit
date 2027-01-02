@@ -309,6 +309,36 @@ public class TestDispatcherTests
         await Assert.That(firstWaiter.State).IsEqualTo(TestState.Passed);
     }
 
+    // A test waiting for key A claims its other key B, so a later test waits for B. When A is
+    // given back the claim ends; if the claimant then waits for a full [ParallelLimiter], B is
+    // free and no test will give it back: its waiter must start now. Here the test holding the
+    // limiter's place waits for it, so the run would hang otherwise.
+    [Test]
+    public async Task ClaimDroppedWhenTheClaimantWaitsForSomethingElse_LetsTheKeysWaitersIn()
+    {
+        var harness = new DispatcherHarness();
+        var releaseA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holdsA = CreateTest("holds-a", constraints: KeyedInOrder(1, "A"));
+        var needsBoth = CreateTest("needs-a-and-b", constraints: KeyedInOrder(2, "A", "B"));
+        needsBoth.Context.ParallelLimiter = new LimitOfOne();
+        var waitsForB = CreateTest("waits-for-b", constraints: KeyedInOrder(3, "B"));
+        var holdsPlace = CreateTest("holds-place");
+        holdsPlace.Context.ParallelLimiter = new LimitOfOne();
+        harness.Coordinator.SetExecutionTask(holdsA, releaseA.Task);
+        harness.Coordinator.SetExecutionTask(holdsPlace, harness.Coordinator.Started(waitsForB));
+
+        var run = harness.RunAsync([holdsA, needsBoth, waitsForB, holdsPlace]);
+        await Task.WhenAll(harness.Coordinator.Started(holdsA), harness.Coordinator.Started(holdsPlace)).WaitAsync(HangTimeout);
+        await Assert.That(harness.Coordinator.GetCallCount(waitsForB)).IsEqualTo(0);
+
+        releaseA.SetResult();
+        await run.WaitAsync(HangTimeout);
+
+        await Assert.That(needsBoth.State).IsEqualTo(TestState.Passed);
+        await Assert.That(waitsForB.State).IsEqualTo(TestState.Passed);
+        await Assert.That(harness.Coordinator.Overlapped(needsBoth, waitsForB)).IsFalse();
+    }
+
     // #7088: tests sharing a key start by [ExecutionPriority], then ascending Order.
     [Test]
     public async Task KeyedTests_StartByPriorityThenOrder()
@@ -813,6 +843,31 @@ public class TestDispatcherTests
             await harness.RunAsync([adder, running]);
             runningEndedFirst = running.State == TestState.Passed;
         }
+    }
+
+    // The dynamic tests are off the queue before they are planned: a trace log that fails
+    // first must fail them as well, not leave them without a result.
+    [Test]
+    public async Task FailingTraceLog_FailsTheDynamicTestsItWasAbout()
+    {
+        var harness = new DispatcherHarness();
+        harness.Logger = CreateRecordingLogger(message => message.Contains("dynamic test(s)", StringComparison.Ordinal)
+            ? throw new InvalidOperationException("log failed")
+            : Task.CompletedTask);
+        var adder = CreateTest("adder");
+        var added = CreateTest("added", addedBy: adder);
+        harness.Coordinator.OnStart = test =>
+        {
+            if (ReferenceEquals(test, adder))
+            {
+                harness.Queue.Enqueue(added);
+            }
+        };
+
+        await harness.RunAsync([adder]);
+
+        await Assert.That(harness.Unschedulable).Contains(added);
+        await Assert.That(adder.State).IsEqualTo(TestState.Passed);
     }
 
     // Any other failure of the dispatcher itself ends the run with that error, but only once
