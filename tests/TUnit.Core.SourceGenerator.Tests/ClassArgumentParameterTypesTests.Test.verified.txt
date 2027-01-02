@@ -1396,7 +1396,7 @@ internal static class TUnit_TestProject_Bugs__7440_GenericRefConstructorTests_T_
         Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
         Parameters = global::TUnit.Core.ParameterMetadataFactory.ForConstructor(typeof(global::TUnit.TestProject.Bugs._7440.GenericRefConstructorTests<>), true, new global::TUnit.Core.ParameterMetadata[]
         {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new global::TUnit.Core.GenericParameter(0, false, "T"), false)
+            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object).MakeByRefType(), "value", new global::TUnit.Core.GenericParameter(0, false, "T"), false)
         }),
         Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
         Parent = null

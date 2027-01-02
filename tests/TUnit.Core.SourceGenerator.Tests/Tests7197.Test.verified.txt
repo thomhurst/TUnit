@@ -53,7 +53,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "other", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7197.NullableValueTypeGenericMethod>(
             methodName: "Run<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7197.NullableValueTypeGenericMethod.Run<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 10,
             hasDataSource: true,

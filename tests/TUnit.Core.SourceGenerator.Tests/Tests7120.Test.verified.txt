@@ -52,7 +52,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7120.NullArgumentsGenericMethod>(
             methodName: "Run<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7120.NullArgumentsGenericMethod.Run<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 10,
             hasDataSource: true,
@@ -131,7 +131,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "other", new glo
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7120.NullElementGenericMethod>(
             methodName: "Run<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7120.NullElementGenericMethod.Run<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 23,
             hasDataSource: true,
@@ -245,7 +245,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7120.NullAndTypedRowsGenericMethod>(
             methodName: "Run<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7120.NullAndTypedRowsGenericMethod.Run<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 37,
             hasDataSource: true,
@@ -262,7 +262,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7120.NullAndTypedRowsGenericMethod>(
             methodName: "Run<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7120.NullAndTypedRowsGenericMethod.Run<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 37,
             hasDataSource: true,
@@ -270,6 +270,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.Core.ArgumentsAttribute(null),
 },
+            testDataSourceIndices: new int[] { 2 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
@@ -341,7 +342,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7120.ObjectParameterBeforeNullGenericMethod>(
             methodName: "Run<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7120.ObjectParameterBeforeNullGenericMethod.Run<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 50,
             hasDataSource: true,
@@ -420,7 +421,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "other", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7120.NullGenericBeforeObjectParameterMethod>(
             methodName: "Run<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7120.NullGenericBeforeObjectParameterMethod.Run<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 64,
             hasDataSource: true,
@@ -498,7 +499,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "second", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7120.NullAndValueForSameTypeParameterMethod>(
             methodName: "Run<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7120.NullAndValueForSameTypeParameterMethod.Run<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 78,
             hasDataSource: true,

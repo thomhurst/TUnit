@@ -23,7 +23,7 @@ internal static class TestIdentifierService
             vsb.Append(methodMetadata.Class.Namespace);
             vsb.Append('.');
             WriteTypeNameWithGenerics(ref vsb, metadata.TestClassType);
-            WriteTypeWithParameters(ref vsb, constructorParameters);
+            WriteTypeWithParameters(ref vsb, metadata.TestClassType, constructorParameters);
             vsb.Append('.');
             vsb.Append(combination.ClassDataSourceAttributeIndex);
             vsb.Append('.');
@@ -35,7 +35,7 @@ internal static class TestIdentifierService
             // e.g., GenericMethod<int> vs GenericMethod<string> should have different IDs
             AppendMethodTypeArguments(ref vsb, metadata, combination.ResolvedMethodGenericArguments);
 
-            WriteTypeWithParameters(ref vsb, methodParameters);
+            WriteTypeWithParameters(ref vsb, metadata.TestClassType, methodParameters);
             vsb.Append('.');
             vsb.Append(combination.MethodDataSourceAttributeIndex);
             vsb.Append('.');
@@ -88,11 +88,11 @@ internal static class TestIdentifierService
             vsb.Append(methodMetadata.Class.Namespace);
             vsb.Append('.');
             WriteTypeNameWithGenerics(ref vsb, metadata.TestClassType);
-            WriteTypeWithParameters(ref vsb, constructorParameters);
+            WriteTypeWithParameters(ref vsb, metadata.TestClassType, constructorParameters);
             vsb.Append('.');
             vsb.Append(metadata.TestMethodName);
             AppendMethodTypeArguments(ref vsb, metadata, null);
-            WriteTypeWithParameters(ref vsb, methodParameters);
+            WriteTypeWithParameters(ref vsb, metadata.TestClassType, methodParameters);
             vsb.Append("_Deferred");
 
             return vsb.ToString();
@@ -125,7 +125,7 @@ internal static class TestIdentifierService
             vsb.Append(methodMetadata.Class.Namespace);
             vsb.Append('.');
             WriteTypeNameWithGenerics(ref vsb, metadata.TestClassType);
-            WriteTypeWithParameters(ref vsb, constructorParameters);
+            WriteTypeWithParameters(ref vsb, metadata.TestClassType, constructorParameters);
             vsb.Append('.');
             vsb.Append(combination.ClassDataSourceIndex);
             vsb.Append('.');
@@ -133,7 +133,7 @@ internal static class TestIdentifierService
             vsb.Append('.');
             vsb.Append(metadata.TestMethodName);
             AppendMethodTypeArguments(ref vsb, metadata, null);
-            WriteTypeWithParameters(ref vsb, methodParameters);
+            WriteTypeWithParameters(ref vsb, metadata.TestClassType, methodParameters);
             vsb.Append('.');
             vsb.Append(combination.MethodDataSourceIndex);
             vsb.Append('.');
@@ -216,12 +216,16 @@ internal static class TestIdentifierService
         }
     }
 
-    private static void WriteTypeWithParameters(ref ValueStringBuilder vsb, ReadOnlySpan<ParameterMetadata> parameterTypes)
+    private static void WriteTypeWithParameters(ref ValueStringBuilder vsb, Type testClassType, ReadOnlySpan<ParameterMetadata> parameterTypes)
     {
         if (parameterTypes.Length == 0)
         {
             return;
         }
+
+        var classTypeArguments = testClassType.IsGenericType && !testClassType.ContainsGenericParameters
+            ? testClassType.GetGenericArguments()
+            : null;
 
         vsb.Append('(');
 
@@ -232,9 +236,83 @@ internal static class TestIdentifierService
                 vsb.Append(", ");
             }
 
-            vsb.Append(parameterTypes[i].Type.ToString());
+            WriteParameterType(ref vsb, parameterTypes[i], classTypeArguments);
         }
 
         vsb.Append(')');
+    }
+
+    private static void WriteParameterType(ref ValueStringBuilder vsb, ParameterMetadata parameter, Type[]? classTypeArguments)
+    {
+        if (parameter.TypeInfo is { } typeInfo)
+        {
+            WriteTypeInfo(ref vsb, typeInfo, classTypeArguments);
+            if (parameter.Type.IsByRef && typeInfo is not ConcreteType)
+            {
+                vsb.Append('&');
+            }
+            return;
+        }
+
+        vsb.Append(parameter.Type.ToString());
+    }
+
+    private static void WriteTypeInfo(ref ValueStringBuilder vsb, TypeInfo typeInfo, Type[]? classTypeArguments)
+    {
+        switch (typeInfo)
+        {
+            case ConcreteType concrete:
+                vsb.Append(concrete.Type.ToString());
+                break;
+            case GenericParameter gp:
+                if (!gp.IsMethodParameter
+                    && classTypeArguments is not null
+                    && (uint)gp.Position < (uint)classTypeArguments.Length)
+                {
+                    vsb.Append(classTypeArguments[gp.Position].ToString());
+                }
+                else
+                {
+                    vsb.Append(gp.Name ?? $"T{gp.Position}");
+                }
+                break;
+            case ArrayType array:
+                WriteArrayType(ref vsb, array, classTypeArguments);
+                break;
+            case ConstructedGeneric constructed:
+                vsb.Append(constructed.GenericDefinition.FullName ?? constructed.GenericDefinition.Name);
+                vsb.Append('[');
+                for (var i = 0; i < constructed.TypeArguments.Length; i++)
+                {
+                    if (i > 0)
+                    {
+                        vsb.Append(',');
+                    }
+                    WriteTypeInfo(ref vsb, constructed.TypeArguments[i], classTypeArguments);
+                }
+                vsb.Append(']');
+                break;
+            default:
+                vsb.Append(typeInfo.ToString());
+                break;
+        }
+    }
+
+    private static void WriteArrayType(ref ValueStringBuilder vsb, ArrayType array, Type[]? classTypeArguments)
+    {
+        WriteTypeInfo(ref vsb, array.ElementType, classTypeArguments);
+        vsb.Append('[');
+        if (array.Rank == 1)
+        {
+            if (!array.IsVector)
+            {
+                vsb.Append('*');
+            }
+        }
+        else
+        {
+            vsb.Append(',', array.Rank - 1);
+        }
+        vsb.Append(']');
     }
 }

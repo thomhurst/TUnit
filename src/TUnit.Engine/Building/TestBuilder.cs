@@ -326,10 +326,13 @@ internal sealed class TestBuilder : ITestBuilder
                             instanceForMethodDataSources = instanceResult.Instance;
                         }
 
-                        var methodDataAttributeIndex = 0;
+                        var methodDataPosition = 0;
                         foreach (var methodDataSource in await GetDataSourcesAsync(metadata.DataSources, cancellationToken))
                         {
-                            methodDataAttributeIndex++;
+                            var methodDataAttributeIndex = metadata.MethodDataSourceIndices is { } indices && methodDataPosition < indices.Length
+                                ? indices[methodDataPosition]
+                                : methodDataPosition + 1;
+                            methodDataPosition++;
 
                             var methodDataLoopIndex = 0;
                             var hasAnyMethodData = false;

@@ -29,7 +29,7 @@ internal class Tests7105 : TestsBase
         {
             var generated = string.Join(Environment.NewLine, generatedFiles);
 
-            await Assert.That(generated).Contains("methodTypeArgumentsIdentity: \"<global::TUnit.TestProject.Bugs._7105.First.SamePayload>\"");
-            await Assert.That(generated).Contains("methodTypeArgumentsIdentity: \"<global::TUnit.TestProject.Bugs._7105.Second.SamePayload>\"");
+            await Assert.That(generated).Contains("methodTypeArgumentsIdentity: \"<\" + (typeof(global::TUnit.TestProject.Bugs._7105.First.SamePayload).FullName ?? typeof(global::TUnit.TestProject.Bugs._7105.First.SamePayload).Name) + \">\"");
+            await Assert.That(generated).Contains("methodTypeArgumentsIdentity: \"<\" + (typeof(global::TUnit.TestProject.Bugs._7105.Second.SamePayload).FullName ?? typeof(global::TUnit.TestProject.Bugs._7105.Second.SamePayload).Name) + \">\"");
         });
 }

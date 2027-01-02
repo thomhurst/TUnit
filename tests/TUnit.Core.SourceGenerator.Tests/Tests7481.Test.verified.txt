@@ -67,7 +67,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7481.RepeatedTupleTypeParameterTests>(
             methodName: "Test<long>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7481.RepeatedTupleTypeParameterTests.Test<long>",
-            methodTypeArgumentsIdentity: "<long>",
+            methodTypeArgumentsIdentity: "<" + (typeof(long).FullName ?? typeof(long).Name) + ">",
             filePath: "",
             lineNumber: 14,
             hasDataSource: true,
@@ -82,7 +82,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7481.RepeatedTupleTypeParameterTests.LongThenInt()),
     },
 },
-            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::System.ValueTuple<long, long>), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<long, long>)) } } },
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::System.ValueTuple<long, long>) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,

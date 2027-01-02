@@ -216,7 +216,13 @@ internal static class CodeGenerationHelpers
         }
         if (typeParameter.DeclaringType != null)
         {
-            return typeParameter.DeclaringType.TypeParameters.IndexOf(typeParameter);
+            // CLR Type.GenericParameterPosition flattens containing type parameters outer-to-inner.
+            var offset = 0;
+            for (var containing = typeParameter.DeclaringType.ContainingType; containing != null; containing = containing.ContainingType)
+            {
+                offset += containing.TypeParameters.Length;
+            }
+            return offset + typeParameter.DeclaringType.TypeParameters.IndexOf(typeParameter);
         }
         return 0;
     }

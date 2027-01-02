@@ -48,7 +48,7 @@ internal static class TUnit_TestProject_ValueTaskResultTests_GenericMethodValueT
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.ValueTaskResultTests>(
             methodName: "GenericMethodValueTaskResult<int>",
             fullyQualifiedName: "TUnit.TestProject.ValueTaskResultTests.GenericMethodValueTaskResult<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 8,
             methodMetadata: __mm_0,

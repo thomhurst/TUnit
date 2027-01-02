@@ -98,7 +98,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7158.GenerateGenericTestTypedClassDataSourceTests>(
             methodName: "Run<Gen7158A>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7158.GenerateGenericTestTypedClassDataSourceTests.Run<Gen7158A>",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.Bugs._7158.Gen7158A>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::TUnit.TestProject.Bugs._7158.Gen7158A).FullName ?? typeof(global::TUnit.TestProject.Bugs._7158.Gen7158A).Name) + ">",
             filePath: "",
             lineNumber: 26,
             hasDataSource: true,
@@ -107,7 +107,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
     new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7158.Gen7158A>()
 {Shared = global::TUnit.Core.SharedType.None,},
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::TUnit.TestProject.Bugs._7158.Gen7158A), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7158.Gen7158A)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -116,7 +116,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7158.GenerateGenericTestTypedClassDataSourceTests>(
             methodName: "Run<Gen7158B>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7158.GenerateGenericTestTypedClassDataSourceTests.Run<Gen7158B>",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.Bugs._7158.Gen7158B>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::TUnit.TestProject.Bugs._7158.Gen7158B).FullName ?? typeof(global::TUnit.TestProject.Bugs._7158.Gen7158B).Name) + ">",
             filePath: "",
             lineNumber: 26,
             hasDataSource: true,
@@ -125,7 +125,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
     new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.Bugs._7158.Gen7158B>()
 {Shared = global::TUnit.Core.SharedType.None,},
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::TUnit.TestProject.Bugs._7158.Gen7158B), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7158.Gen7158B)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 1,

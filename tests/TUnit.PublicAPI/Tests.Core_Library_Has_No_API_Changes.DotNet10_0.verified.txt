@@ -1733,7 +1733,8 @@ namespace
                     .IDataSourceAttribute[]? classDataSources = null,
                     .InjectableProperty[]? injectableProperties = null,
                     string? methodTypeArgumentsIdentity = null,
-                    int inheritanceDepth = 0)
+                    int inheritanceDepth = 0,
+                    int[]? testDataSourceIndices = null)
             where T :  class { }
         public static .TestEntry<T> CreateWithClassMetadata<[.(..None | ..PublicParameterlessConstructor | ..PublicConstructors | ..PublicMethods | ..PublicProperties)]  T>(
                     string methodName,
@@ -1810,6 +1811,7 @@ namespace
         public string[] Properties { get; init; }
         public int RepeatCount { get; init; }
         public int StartColumnNumber { get; init; }
+        public int[]? TestDataSourceIndices { get; init; }
         public .IDataSourceAttribute[] TestDataSources { get; init; }
     }
     public class TestInstantiationException : .TestBuilderException

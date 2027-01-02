@@ -288,7 +288,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7490.InheritedArguments<bool>>(
             methodName: "GenericMethod<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7490.InheritedArguments<bool>.GenericMethod<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 15,
             hasDataSource: true,
@@ -309,7 +309,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7490.InheritedArguments<bool>>(
             methodName: "GenericMethod<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7490.InheritedArguments<bool>.GenericMethod<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 15,
             hasDataSource: true,
@@ -317,6 +317,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
 {
     new global::TUnit.Core.ArgumentsAttribute("method"),
 },
+            testDataSourceIndices: new int[] { 2 },
             classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(true),
@@ -401,7 +402,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7490.InheritedArguments<int>>(
             methodName: "GenericMethod<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7490.InheritedArguments<int>.GenericMethod<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 15,
             hasDataSource: true,
@@ -422,7 +423,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7490.InheritedArguments<int>>(
             methodName: "GenericMethod<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7490.InheritedArguments<int>.GenericMethod<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 15,
             hasDataSource: true,
@@ -430,6 +431,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
 {
     new global::TUnit.Core.ArgumentsAttribute("method"),
 },
+            testDataSourceIndices: new int[] { 2 },
             classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(42),
@@ -514,7 +516,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7490.InheritedArguments<string>>(
             methodName: "GenericMethod<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7490.InheritedArguments<string>.GenericMethod<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 15,
             hasDataSource: true,
@@ -535,7 +537,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7490.InheritedArguments<string>>(
             methodName: "GenericMethod<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7490.InheritedArguments<string>.GenericMethod<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 15,
             hasDataSource: true,
@@ -543,6 +545,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
 {
     new global::TUnit.Core.ArgumentsAttribute("method"),
 },
+            testDataSourceIndices: new int[] { 2 },
             classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute("base"),

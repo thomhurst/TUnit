@@ -86,7 +86,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7105.GenericMethodNames>(
             methodName: "Method<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7105.GenericMethodNames.Method<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 11,
             hasDataSource: true,
@@ -103,7 +103,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7105.GenericMethodNames>(
             methodName: "Method<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7105.GenericMethodNames.Method<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 11,
             hasDataSource: true,
@@ -111,6 +111,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.Core.ArgumentsAttribute("s"),
 },
+            testDataSourceIndices: new int[] { 2 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
@@ -262,7 +263,7 @@ internal static class TUnit_TestProject_Bugs__7105_GenericMethodNames_Generated_
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7105.GenericMethodNames>(
             methodName: "Generated<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7105.GenericMethodNames.Generated<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 17,
             methodMetadata: __mm_0,
@@ -274,7 +275,7 @@ internal static class TUnit_TestProject_Bugs__7105_GenericMethodNames_Generated_
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7105.GenericMethodNames>(
             methodName: "Generated<GenericNamePayload>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7105.GenericMethodNames.Generated<GenericNamePayload>",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.Bugs._7105.GenericNamePayload>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::TUnit.TestProject.Bugs._7105.GenericNamePayload).FullName ?? typeof(global::TUnit.TestProject.Bugs._7105.GenericNamePayload).Name) + ">",
             filePath: "",
             lineNumber: 17,
             methodMetadata: __mm_0,
@@ -286,7 +287,7 @@ internal static class TUnit_TestProject_Bugs__7105_GenericMethodNames_Generated_
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7105.GenericMethodNames>(
             methodName: "Generated<List<int>>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7105.GenericMethodNames.Generated<List<int>>",
-            methodTypeArgumentsIdentity: "<global::System.Collections.Generic.List<int>>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::System.Collections.Generic.List<int>).FullName ?? typeof(global::System.Collections.Generic.List<int>).Name) + ">",
             filePath: "",
             lineNumber: 17,
             methodMetadata: __mm_0,
@@ -298,7 +299,7 @@ internal static class TUnit_TestProject_Bugs__7105_GenericMethodNames_Generated_
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7105.GenericMethodNames>(
             methodName: "Generated<int?>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7105.GenericMethodNames.Generated<int?>",
-            methodTypeArgumentsIdentity: "<int?>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int?).FullName ?? typeof(int?).Name) + ">",
             filePath: "",
             lineNumber: 17,
             methodMetadata: __mm_0,
@@ -404,7 +405,7 @@ internal static class TUnit_TestProject_Bugs__7105_GenericMethodNames_SameSimple
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7105.GenericMethodNames>(
             methodName: "SameSimpleName<SamePayload>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7105.GenericMethodNames.SameSimpleName<SamePayload>",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.Bugs._7105.First.SamePayload>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::TUnit.TestProject.Bugs._7105.First.SamePayload).FullName ?? typeof(global::TUnit.TestProject.Bugs._7105.First.SamePayload).Name) + ">",
             filePath: "",
             lineNumber: 25,
             methodMetadata: __mm_0,
@@ -416,7 +417,7 @@ internal static class TUnit_TestProject_Bugs__7105_GenericMethodNames_SameSimple
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7105.GenericMethodNames>(
             methodName: "SameSimpleName<SamePayload>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7105.GenericMethodNames.SameSimpleName<SamePayload>",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.Bugs._7105.Second.SamePayload>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::TUnit.TestProject.Bugs._7105.Second.SamePayload).FullName ?? typeof(global::TUnit.TestProject.Bugs._7105.Second.SamePayload).Name) + ">",
             filePath: "",
             lineNumber: 25,
             methodMetadata: __mm_0,

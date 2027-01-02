@@ -54,7 +54,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "second", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.DerivedSourceDeferredRowsTests>(
             methodName: "Both_sources_join_explicit_types<string>",
             fullyQualifiedName: "TUnit.TestProject.DerivedSourceDeferredRowsTests.Both_sources_join_explicit_types<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 14,
             hasDataSource: true,
@@ -69,7 +69,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "second", new
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.DerivedSourceDeferredRowsTests.ObjectRows()),
     },
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(string), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(string)) }, __mm_0.Parameters[1] with { Type = typeof(string), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(string)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
