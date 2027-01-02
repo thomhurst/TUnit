@@ -7,6 +7,7 @@ using TUnit.Core.Helpers;
 using TUnit.Core.Interfaces;
 using TUnit.Core.PropertyInjection;
 using TUnit.Core.Tracking;
+using TUnit.Engine.Scheduling;
 #if NET
 using System.Diagnostics;
 using System.Threading;
@@ -32,6 +33,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     private readonly Lazy<PropertyInjector> _propertyInjector;
     private readonly ObjectGraphDiscoveryService _objectGraphDiscoveryService;
     private readonly ObjectTracker _objectTracker;
+    private readonly MaxParallelismLimiter _maxParallelismLimiter;
 
     // Track initialization state per object. ConditionalWeakTable compares keys by reference, so objects
     // with custom Equals never share initialization state, and it does not keep per-test objects alive
@@ -49,11 +51,13 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     public ObjectLifecycleService(
         Lazy<PropertyInjector> propertyInjector,
         ObjectGraphDiscoveryService objectGraphDiscoveryService,
-        ObjectTracker objectTracker)
+        ObjectTracker objectTracker,
+        MaxParallelismLimiter maxParallelismLimiter)
     {
         _propertyInjector = propertyInjector;
         _objectGraphDiscoveryService = objectGraphDiscoveryService;
         _objectTracker = objectTracker;
+        _maxParallelismLimiter = maxParallelismLimiter;
     }
 
     private PropertyInjector PropertyInjector => _propertyInjector.Value;
@@ -236,15 +240,39 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     /// Initializes an object and its nested IAsyncInitializer objects for execution.
     /// Used to initialize data source objects before they are passed to the test constructor.
     /// </summary>
-    public async Task InitializeObjectForExecutionAsync(object? obj, CancellationToken cancellationToken = default)
+    public async Task InitializeObjectForExecutionAsync(object? obj, TestContext testContext)
     {
         if (obj is null)
         {
             return;
         }
 
-        await InitializeNestedObjectsForExecutionAsync(obj, cancellationToken);
-        await ObjectInitializer.InitializeAsync(obj, cancellationToken);
+        var test = testContext.InternalExecutableTest;
+
+        // There is no per-test token yet: the test's own cancellation starts with its class instance.
+        var cancellationToken = testContext.ClassContext.AssemblyContext.TestSessionContext.RunCancellationToken;
+
+        try
+        {
+            ObjectGraph? graph = null;
+            if (ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
+            {
+                graph = await InitializeNestedObjectsForExecutionAsync(obj, test, cancellationToken);
+            }
+
+            var initialization = ObjectInitializer.InitializeAsync(obj, cancellationToken, test);
+            if (!initialization.IsCompleted && graph is { } nested && obj is not (IDisposable or IAsyncDisposable))
+            {
+                // Cleanup does not wait for the root, so the objects it uses wait for it.
+                HoldGraph(nested, [obj]);
+            }
+
+            await (initialization.IsCompleted ? initialization : AwaitInitializationAsync(initialization.AsTask(), test));
+        }
+        catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested && exception is not RunCanceledException)
+        {
+            throw new RunCanceledException(cancellationToken);
+        }
     }
 
     /// <summary>
@@ -313,26 +341,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
         for (var i = values.Count - 1; i >= 0; i--)
         {
-            var objectsAtLevel = values[i];
-
-            // Initialize all objects at this level in parallel
-            var tasks = new List<Task>(objectsAtLevel.Count);
-            foreach (var obj in objectsAtLevel)
-            {
-                if (disposalOnly?.Contains(obj) == true)
-                {
-                    continue;
-                }
-
-                // Tracked objects were discovered before execution and are already
-                // ordered deepest-first, so nested graph traversal would be redundant.
-                tasks.Add(InitializeObjectWithSpanAsync(obj, testContext, cancellationToken, includeNestedObjects: false));
-            }
-
-            if (tasks.Count > 0)
-            {
-                await Task.WhenAll(tasks);
-            }
+            await InitializeTrackedLevelAsync(values[i], disposalOnly, testContext, cancellationToken);
         }
 
         // Finally initialize the test class and its nested objects.
@@ -341,6 +350,143 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         var classInstance = testContext.Metadata.TestDetails.ClassInstance;
         await InitializeObjectWithSpanAsync(classInstance, testContext, cancellationToken);
     }
+
+    // Its own async method keeps changes to ambient state made by getters local to this level.
+    private async Task InitializeTrackedLevelAsync(HashSet<object> objectsAtLevel, HashSet<object>? disposalOnly, TestContext testContext, CancellationToken cancellationToken)
+    {
+        // Initialize all objects at this level in parallel
+        var tasks = new List<Task>(objectsAtLevel.Count);
+        foreach (var obj in objectsAtLevel)
+        {
+            if (disposalOnly?.Contains(obj) == true)
+            {
+                continue;
+            }
+
+            // Tracked objects were discovered before execution and are already
+            // ordered deepest-first, so nested graph traversal would be redundant.
+            tasks.Add(InitializeObjectWithSpanAsync(obj, testContext, cancellationToken, includeNestedObjects: false));
+        }
+
+        if (tasks.Count > 0)
+        {
+            HoldTrackedParents(objectsAtLevel, testContext);
+            await AwaitInitializationAsync(Task.WhenAll(tasks), testContext.InternalExecutableTest);
+        }
+    }
+
+    // Cancellation ends the wait for these initializers before they have stopped. Until they have, the
+    // objects that contain them must not be disposed. Unrelated fixtures must not wait for each other, so only
+    // the objects that tracking found them in wait. Getters are not read again: by now they can return
+    // something else or throw. This is only needed while an initializer that can be cancelled is still running.
+    private static void HoldTrackedParents(HashSet<object> started, TestContext testContext)
+    {
+        if (testContext.CancellableInitializerContainers is not { } containers
+            || ObjectInitializer.GetPendingCancellableInitializations(started) is null)
+        {
+            return;
+        }
+
+        var nested = new HashSet<object>(ReferenceEqualityComparer<object>.Instance);
+        var queue = new Queue<object>();
+        foreach (var parent in containers.Keys)
+        {
+            if (parent is not (IDisposable or IAsyncDisposable))
+            {
+                continue;
+            }
+
+            nested.Clear();
+            queue.Enqueue(parent);
+            while (queue.Count > 0)
+            {
+                if (!containers.TryGetValue(queue.Dequeue(), out var children))
+                {
+                    continue;
+                }
+
+                foreach (var child in children)
+                {
+                    if (!ReferenceEquals(child, parent) && nested.Add(child))
+                    {
+                        queue.Enqueue(child);
+                    }
+                }
+            }
+
+            if (ObjectInitializer.GetPendingCancellableInitializations(nested) is { } pending)
+            {
+                SharedFixtureRegistry.AddNestedInitializations(parent, pending);
+            }
+        }
+
+        // Cleanup does not wait for an object that is not disposed, so the objects that a running one uses wait for it.
+        foreach (var obj in started)
+        {
+            if (obj is IDisposable or IAsyncDisposable
+                || !containers.ContainsKey(obj)
+                || ObjectInitializer.GetPendingCancellableInitializations([obj]) is not { } running)
+            {
+                continue;
+            }
+
+            HoldDescendants(obj, containers, running);
+        }
+    }
+
+    private static void HoldDescendants(object root, Dictionary<object, HashSet<object>> containers, List<Task> running)
+    {
+        var seen = new HashSet<object>(ReferenceEqualityComparer<object>.Instance) { root };
+        var queue = new Queue<object>();
+        queue.Enqueue(root);
+        while (queue.Count > 0)
+        {
+            if (!containers.TryGetValue(queue.Dequeue(), out var children))
+            {
+                continue;
+            }
+
+            foreach (var child in children)
+            {
+                if (!seen.Add(child))
+                {
+                    continue;
+                }
+
+                if (child is IDisposable or IAsyncDisposable)
+                {
+                    SharedFixtureRegistry.AddNestedInitializations(child, running);
+                }
+
+                queue.Enqueue(child);
+            }
+        }
+    }
+
+    // The same for a graph with one root. As for an eager fixture, nothing in it is disposed until all of
+    // it has stopped.
+    private static void HoldGraph(ObjectGraph graph, IReadOnlyCollection<object> started)
+    {
+        if (ObjectInitializer.GetPendingCancellableInitializations(started) is not { } pending)
+        {
+            return;
+        }
+
+        foreach (var depth in graph.GetDepthsDescending())
+        {
+            foreach (var obj in graph.GetObjectsAtDepth(depth))
+            {
+                SharedFixtureRegistry.AddNestedInitializations(obj, pending);
+            }
+        }
+    }
+
+    // Unless this test has run an initializer itself, other tests are starting these shared fixtures
+    // and it only waits, so it leaves its parallel slot to a test that can run.
+    private ValueTask AwaitInitializationAsync(Task initialization, AbstractExecutableTest? test)
+        => initialization.IsCompleted || test is null or { HasRunInitializers: true }
+            ? new ValueTask(initialization)
+            : _maxParallelismLimiter.AwaitSharedWorkAsync(initialization, test);
 
     /// <summary>
     /// Initializes an object and its nested objects, wrapped in a scope-aware OpenTelemetry span.
@@ -357,12 +503,12 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             if (testContext.InternalDiscoveredTest?.TestExecutor is ITestInstancePropertyExecutor executor)
             {
                 var graph = await DiscoverWithExecutorAsync(obj, testContext, executor, cancellationToken);
-                await InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, cancellationToken);
+                await InitializeGraphAsync(graph, static (nested, token) => ObjectInitializer.InitializeAsync(nested, token), cancellationToken);
             }
             else
             {
                 await _objectGraphDiscoveryService.VisitTestInstanceGraphAsync(obj, testContext, null,
-                    static (graph, token) => InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, token), cancellationToken);
+                    static (graph, token) => InitializeGraphAsync(graph, static (nested, nestedToken) => ObjectInitializer.InitializeAsync(nested, nestedToken), token), cancellationToken);
             }
         }
 
@@ -370,19 +516,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         var sharedType = TraceScopeRegistry.GetSharedType(obj);
         var activitySource = TUnitActivitySource.GetSourceForSharedType(sharedType);
 
-        // Only the first caller for a given object creates a trace span.
-        // GetValue is atomic — exactly one concurrent caller's factory runs.
-        // Interlocked.Exchange ensures exactly one caller wins the gate even if
-        // multiple threads pass the TryGetValue fast-path simultaneously.
-        var isFirstCaller = false;
-        if (obj is IAsyncInitializer && activitySource.HasListeners()
-            && !_spannedObjects.TryGetValue(obj, out _))
-        {
-            var box = _spannedObjects.GetValue(obj, _ => new StrongBox<int>(1));
-            isFirstCaller = Interlocked.Exchange(ref box.Value, 0) == 1;
-        }
-
-        if (isFirstCaller)
+        if (TryClaimSpan(obj, activitySource))
         {
             await InitializeWithSpanAsync(obj, testContext, sharedType, activitySource, cancellationToken);
         }
@@ -393,6 +527,47 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 #else
         await InitializeInstanceOrObjectAsync(obj, testContext, cancellationToken);
 #endif
+    }
+
+#if NET
+    // Only the first caller for a given object creates a trace span.
+    // GetValue is atomic — exactly one concurrent caller's factory runs.
+    // Interlocked.Exchange ensures exactly one caller wins the gate even if
+    // multiple threads pass the TryGetValue fast-path simultaneously.
+    private bool TryClaimSpan(object obj, ActivitySource activitySource)
+    {
+        if (obj is not IAsyncInitializer || !activitySource.HasListeners() || _spannedObjects.TryGetValue(obj, out _))
+        {
+            return false;
+        }
+
+        var box = _spannedObjects.GetValue(obj, _ => new StrongBox<int>(1));
+        return Interlocked.Exchange(ref box.Value, 0) == 1;
+    }
+#endif
+
+    /// <summary>
+    /// Initializes one object of an eager fixture, before the tests that need it. No test, class or
+    /// assembly has started yet, so its span goes under the session.
+    /// </summary>
+    internal Task InitializeEagerlyAsync(object obj, TestSessionContext session, CancellationToken cancellationToken)
+    {
+#if NET
+        var sharedType = TraceScopeRegistry.GetSharedType(obj);
+        var activitySource = TUnitActivitySource.GetSourceForSharedType(sharedType);
+
+        if (TryClaimSpan(obj, activitySource))
+        {
+            return TUnitActivitySource.RunWithSpanAsync(
+                activitySource,
+                $"initialize {TUnitActivitySource.GetReadableTypeName(obj.GetType())}",
+                session.Activity?.Context ?? default,
+                [new(TUnitActivitySource.TagTraceScope, TUnitActivitySource.GetScopeTag(sharedType))],
+                () => ObjectInitializer.InitializeEagerlyAsync(obj, cancellationToken).AsTask());
+        }
+#endif
+
+        return ObjectInitializer.InitializeEagerlyAsync(obj, cancellationToken).AsTask();
     }
 
     private static ValueTask InitializeInstanceOrObjectAsync(object obj, TestContext context,
@@ -408,7 +583,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             return InitializeInstanceWithExecutor(executor, obj, context, testToken.CanBeCanceled ? testToken : cancellationToken);
         }
 
-        return ObjectInitializer.InitializeAsync(obj, cancellationToken);
+        return ObjectInitializer.InitializeAsync(obj, cancellationToken, context.InternalExecutableTest);
     }
 
     private async ValueTask<ObjectGraph> DiscoverWithExecutorAsync(object instance, TestContext context,
@@ -520,12 +695,33 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     /// <summary>
     /// Initializes nested objects during execution phase - all IAsyncInitializer objects.
     /// </summary>
-    private Task InitializeNestedObjectsForExecutionAsync(object rootObject, CancellationToken cancellationToken)
+    private async Task<ObjectGraph> InitializeNestedObjectsForExecutionAsync(object rootObject, AbstractExecutableTest? test, CancellationToken cancellationToken)
     {
-        return InitializeNestedObjectsAsync(
-            rootObject,
-            ObjectInitializer.InitializeAsync,
-            cancellationToken);
+        // Keep changes to ambient state made by getters local to nested initialization.
+        var graph = _objectGraphDiscoveryService.DiscoverNestedObjectGraph(rootObject, CancellationToken.None);
+
+        foreach (var depth in graph.GetDepthsDescending())
+        {
+            if (depth == 0)
+            {
+                continue; // The root is initialized by the caller
+            }
+
+            var objectsAtDepth = graph.GetObjectsAtDepth(depth);
+            var tasks = new List<Task>();
+            foreach (var obj in objectsAtDepth)
+            {
+                tasks.Add(ObjectInitializer.InitializeAsync(obj, cancellationToken, test).AsTask());
+            }
+
+            if (tasks.Count > 0)
+            {
+                HoldGraph(graph, objectsAtDepth);
+                await AwaitInitializationAsync(Task.WhenAll(tasks), test);
+            }
+        }
+
+        return graph;
     }
 
     #endregion
@@ -728,6 +924,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
             if (tasks.Count > 0)
             {
+                HoldGraph(graph, objectsAtDepth);
                 await Task.WhenAll(tasks);
             }
         }

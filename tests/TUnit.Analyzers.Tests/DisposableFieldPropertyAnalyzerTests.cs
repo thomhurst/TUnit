@@ -877,6 +877,82 @@ public class DisposableFieldPropertyAnalyzerTests
     }
 
     [Test]
+    public async Task New_Disposable_In_CancellableAsyncInitializer_Flags_Issue()
+    {
+        await Verifier
+            .VerifyAnalyzerAsync(
+                """
+                using System;
+                using System.Net.Http;
+                using System.Threading;
+                using System.Threading.Tasks;
+                using TUnit.Core;
+                using TUnit.Core.Interfaces;
+
+                public class DisposableFieldTests : ICancellableAsyncInitializer
+                {
+                    private HttpClient? {|#0:_httpClient|};
+
+                    public Task InitializeAsync() => InitializeAsync(CancellationToken.None);
+
+                    public Task InitializeAsync(CancellationToken cancellationToken)
+                    {
+                        _httpClient = new HttpClient();
+                        return Task.CompletedTask;
+                    }
+
+                    [Test]
+                    public void Test1()
+                    {
+                    }
+                }
+                """,
+
+                Verifier.Diagnostic(Rules.Dispose_Member_In_Cleanup)
+                    .WithLocation(0)
+                    .WithArguments("_httpClient")
+            );
+    }
+
+    [Test]
+    [Arguments("ICancellableAsyncInitializer")]
+    [Arguments("IAsyncInitializer, ICancellableAsyncInitializer")]
+    public async Task Unrelated_InitializeAsync_Overload_Is_Not_An_Initializer(string interfaces)
+    {
+        await Verifier
+            .VerifyAnalyzerAsync(
+                $$"""
+                using System.Net.Http;
+                using System.Threading;
+                using System.Threading.Tasks;
+                using TUnit.Core;
+                using TUnit.Core.Interfaces;
+
+                public class DisposableFieldTests : {{interfaces}}
+                {
+                    private HttpClient? _httpClient;
+
+                    public Task InitializeAsync() => InitializeAsync(CancellationToken.None);
+
+                    public Task InitializeAsync(CancellationToken cancellationToken) => InitializeAsync(1);
+
+                    public Task InitializeAsync(int attempts)
+                    {
+                        _httpClient = new HttpClient();
+                        _httpClient.Dispose();
+                        return Task.CompletedTask;
+                    }
+
+                    [Test]
+                    public void Test1()
+                    {
+                    }
+                }
+                """
+            );
+    }
+
+    [Test]
     public async Task New_Disposable_In_AsyncInitializer_No_Issue_When_Cleaned_Up()
     {
         await Verifier

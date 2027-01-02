@@ -1041,12 +1041,12 @@ public class TestRunnerTests
     internal static AbstractExecutableTest CreateTest(
         string testId,
         AbstractExecutableTest[]? dependencies = null,
-        TestDependency[]? dependencyMetadata = null, IServiceProvider? services = null, AbstractExecutableTest? addedBy = null)
+        TestDependency[]? dependencyMetadata = null, IServiceProvider? services = null, AbstractExecutableTest? addedBy = null, Type? testClass = null, TestSessionContext? session = null)
     {
-        var metadata = CreateMetadata(testId, dependencyMetadata);
+        var metadata = CreateMetadata(testId, dependencyMetadata, testClass);
         var beforeDiscoveryContext = new BeforeTestDiscoveryContext { TestFilter = null };
         var discoveryContext = new TestDiscoveryContext(beforeDiscoveryContext) { TestFilter = null };
-        var sessionContext = new TestSessionContext(discoveryContext)
+        var sessionContext = session ?? new TestSessionContext(discoveryContext)
         {
             Id = Guid.NewGuid().ToString(),
             TestFilter = null
@@ -1084,7 +1084,7 @@ public class TestRunnerTests
         Metadata = TestDependency.FromMethodName(dependency.Metadata.TestMethodName)
     };
 
-    private static TestMetadata<TestRunnerTests> CreateMetadata(string testId, TestDependency[]? dependencies)
+    private static TestMetadata<TestRunnerTests> CreateMetadata(string testId, TestDependency[]? dependencies, Type? testClass)
     {
         var classMetadata = new ClassMetadata
         {
@@ -1103,7 +1103,7 @@ public class TestRunnerTests
 
         return new TestMetadata<TestRunnerTests>
         {
-            TestClassType = typeof(TestRunnerTests),
+            TestClassType = testClass ?? typeof(TestRunnerTests),
             TestMethodName = testId,
             TestName = testId,
             Dependencies = dependencies ?? [],

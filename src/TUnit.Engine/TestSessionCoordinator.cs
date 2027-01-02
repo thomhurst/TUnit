@@ -31,6 +31,7 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
     private readonly ObjectTracker _objectTracker;
     private readonly DeferredTestExpander _deferredTestExpander;
     private readonly TestDependencyResolver _dependencyResolver;
+    private readonly EagerFixtureInitializer _eagerFixtureInitializer;
 
     public TestSessionCoordinator(EventReceiverOrchestrator eventReceiverOrchestrator,
         TUnitFrameworkLogger logger,
@@ -42,7 +43,8 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
         IStaticPropertyInitializer staticPropertyInitializer,
         ObjectTracker objectTracker,
         DeferredTestExpander deferredTestExpander,
-        TestDependencyResolver dependencyResolver)
+        TestDependencyResolver dependencyResolver,
+        EagerFixtureInitializer eagerFixtureInitializer)
     {
         _eventReceiverOrchestrator = eventReceiverOrchestrator;
         _logger = logger;
@@ -55,6 +57,7 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
         _objectTracker = objectTracker;
         _deferredTestExpander = deferredTestExpander;
         _dependencyResolver = dependencyResolver;
+        _eagerFixtureInitializer = eagerFixtureInitializer;
     }
 
     public async Task ExecuteTests(
@@ -96,6 +99,9 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
         }
         finally
         {
+            // A fixture that no test ended up needing can still be starting.
+            await _eagerFixtureInitializer.WaitAsync().ConfigureAwait(false);
+
             // Dispose anything still ref-counted (e.g. consumers were cancelled or filtered out)
             // and reset the static shared-instance caches so a subsequent run request in the same
             // process (IDE server mode) creates fresh fixtures instead of reusing disposed ones.
@@ -316,6 +322,7 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
             {
                 var children = await _deferredTestExpander.ExpandAsync(placeholder, cancellationToken);
                 testList.AddRange(children);
+                _eagerFixtureInitializer.Start(children);
                 if (children.Count == 0)
                 {
                     placeholder.CompleteExpansionWithoutChildren();

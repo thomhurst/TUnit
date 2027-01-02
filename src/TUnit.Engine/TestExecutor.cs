@@ -9,6 +9,7 @@ using TUnit.Core.Hooks;
 using TUnit.Core.Interfaces;
 using TUnit.Core.Services;
 using TUnit.Engine.Helpers;
+using TUnit.Engine.Scheduling;
 using TUnit.Engine.Services;
 #if NET
 using System.Diagnostics;
@@ -37,6 +38,7 @@ internal class TestExecutor
     internal DispatchedFixtureCleanup FixtureCleanup => _afterHookPairTracker.FixtureCleanup;
     private readonly IContextProvider _contextProvider;
     private readonly EventReceiverOrchestrator _eventReceiverOrchestrator;
+    private readonly MaxParallelismLimiter _maxParallelismLimiter;
 
     // Cached hook-factory delegates so the per-test before-hook awaits don't allocate a fresh closure
     // each time (these run on the hot path and the factory is only invoked on the first cache miss).
@@ -56,7 +58,8 @@ internal class TestExecutor
         BeforeHookTaskCache beforeHookTaskCache,
         AfterHookPairTracker afterHookPairTracker,
         IContextProvider contextProvider,
-        EventReceiverOrchestrator eventReceiverOrchestrator)
+        EventReceiverOrchestrator eventReceiverOrchestrator,
+        MaxParallelismLimiter maxParallelismLimiter)
     {
         _hookExecutor = hookExecutor;
         _lifecycleCoordinator = lifecycleCoordinator;
@@ -64,6 +67,7 @@ internal class TestExecutor
         _afterHookPairTracker = afterHookPairTracker;
         _contextProvider = contextProvider;
         _eventReceiverOrchestrator = eventReceiverOrchestrator;
+        _maxParallelismLimiter = maxParallelismLimiter;
 
         _beforeTestSessionHookFactory = ct => _hookExecutor.ExecuteBeforeTestSessionHooksAsync(ct);
         _beforeAssemblyHookFactory = (assembly, ct) => _hookExecutor.ExecuteBeforeAssemblyHooksAsync(assembly, ct);
@@ -92,7 +96,8 @@ internal class TestExecutor
         // Get or create and cache Before hooks - these run only once
         await _beforeHookTaskCache.GetOrCreateBeforeTestSessionTask(
             _beforeTestSessionHookFactory,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            out _).ConfigureAwait(false);
 
         // Register After Session hook to run on cancellation (guarantees cleanup)
         _afterHookPairTracker.RegisterAfterTestSessionHook(
@@ -114,9 +119,11 @@ internal class TestExecutor
 
         if (HasTestSessionHooks())
         {
-            await _beforeHookTaskCache.GetOrCreateBeforeTestSessionTask(
+            var hooks = _beforeHookTaskCache.GetOrCreateBeforeTestSessionTask(
                 _beforeTestSessionHookFactory,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                out var startedHere);
+            await AwaitBeforeHooksAsync(hooks, startedHere, test).ConfigureAwait(false);
         }
 
         // Flow AsyncLocals captured by BeforeTestSession into the BeforeAssembly hook, and likewise
@@ -128,10 +135,12 @@ internal class TestExecutor
         var hasAssemblyHooks = HasAssemblyHooks(testClass.Assembly);
         if (hasAssemblyHooks)
         {
-            await _beforeHookTaskCache.GetOrCreateBeforeAssemblyTask(
+            var hooks = _beforeHookTaskCache.GetOrCreateBeforeAssemblyTask(
                 testClass.Assembly,
                 _beforeAssemblyHookFactory,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                out var startedHere);
+            await AwaitBeforeHooksAsync(hooks, startedHere, test).ConfigureAwait(false);
         }
 #if NET
         else
@@ -145,7 +154,8 @@ internal class TestExecutor
         var hasClassHooks = HasClassHooks(testClass);
         if (hasClassHooks)
         {
-            await _beforeHookTaskCache.GetOrCreateBeforeClassTask(testClass, _hookExecutor, cancellationToken).ConfigureAwait(false);
+            var hooks = _beforeHookTaskCache.GetOrCreateBeforeClassTask(testClass, _hookExecutor, cancellationToken, out var startedHere);
+            await AwaitBeforeHooksAsync(hooks, startedHere, test).ConfigureAwait(false);
         }
 #if NET
         else
@@ -159,6 +169,13 @@ internal class TestExecutor
         // into the constructor. Restoring here wouldn't persist — the ambient ExecutionContext is
         // reset when this async method returns to the caller.
     }
+
+    // The test that started the hooks does their work, so it keeps its parallel slot. The others
+    // only wait, for as long as a container start in the hook takes, and leave theirs meanwhile.
+    private ValueTask AwaitBeforeHooksAsync(ValueTask hooks, bool startedHere, AbstractExecutableTest test)
+        => startedHere || hooks.IsCompleted
+            ? hooks
+            : _maxParallelismLimiter.AwaitSharedWorkAsync(hooks.AsTask(), test);
 
     /// <summary>
     /// Creates a test executor delegate that wraps the provided executor with hook orchestration.
@@ -197,7 +214,8 @@ internal class TestExecutor
                 await _beforeHookTaskCache.GetOrCreateBeforeAssemblyTask(
                     testAssembly,
                     _beforeAssemblyHookFactory,
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    out _).ConfigureAwait(false);
             }
 #if NET
             else
@@ -229,7 +247,7 @@ internal class TestExecutor
 
             if (hasClassHooks)
             {
-                await _beforeHookTaskCache.GetOrCreateBeforeClassTask(testClass, _hookExecutor, cancellationToken).ConfigureAwait(false);
+                await _beforeHookTaskCache.GetOrCreateBeforeClassTask(testClass, _hookExecutor, cancellationToken, out _).ConfigureAwait(false);
             }
 #if NET
             else
@@ -428,6 +446,10 @@ internal class TestExecutor
             capturedException = ex;
         }
         catch (OperationCanceledException) when (executableTest.Context.IsTestCancellationRequested)
+        {
+            executableTest.SetResult(TestState.Cancelled);
+        }
+        catch (RunCanceledException)
         {
             executableTest.SetResult(TestState.Cancelled);
         }
@@ -863,6 +885,9 @@ internal class TestExecutor
             try
             {
                 var instance = test.Context.Metadata.TestDetails.ClassInstance;
+
+                // Cancelling the run ends the test before a class that initializes itself has stopped.
+                await ObjectInitializer.WaitBeforeDisposalAsync(instance).ConfigureAwait(false);
 
                 if (test.Context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
                 {

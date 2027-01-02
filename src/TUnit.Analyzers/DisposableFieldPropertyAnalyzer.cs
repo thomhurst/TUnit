@@ -173,17 +173,14 @@ public class DisposableFieldPropertyAnalyzer : ConcurrentDiagnosticAnalyzer
 
         var isHookMethod = methodSymbol.IsHookMethod(context.Compilation, out _, out var level, out _);
 
-        // Check for IAsyncInitializer.InitializeAsync()
+        // Check for IAsyncInitializer.InitializeAsync() and ICancellableAsyncInitializer.InitializeAsync(CancellationToken)
         var isInitializeAsyncMethod = false;
-        if (methodSymbol is { Name: "InitializeAsync", Parameters.IsDefaultOrEmpty: true })
+        if (methodSymbol.Name == "InitializeAsync" &&
+            (ImplementsInitializer("TUnit.Core.Interfaces.IAsyncInitializer") ||
+             ImplementsInitializer("TUnit.Core.Interfaces.ICancellableAsyncInitializer")))
         {
-            var asyncInitializer = context.Compilation.GetTypeByMetadataName("TUnit.Core.Interfaces.IAsyncInitializer");
-            if (asyncInitializer != null && methodSymbol.ContainingType.Interfaces.Any(x =>
-                SymbolEqualityComparer.Default.Equals(x, asyncInitializer)))
-            {
-                isInitializeAsyncMethod = true;
-                level = HookLevel.Test;
-            }
+            isInitializeAsyncMethod = true;
+            level = HookLevel.Test;
         }
 
         if (!isHookMethod && methodSymbol.MethodKind != MethodKind.Constructor && !isInitializeAsyncMethod)
@@ -234,6 +231,16 @@ public class DisposableFieldPropertyAnalyzer : ConcurrentDiagnosticAnalyzer
                     createdObjects.TryAdd(propertyReferenceOperation.Property, level);
                 }
             }
+        }
+
+        // An unrelated overload can have the same name.
+        bool ImplementsInitializer(string interfaceName)
+        {
+            var type = methodSymbol.ContainingType;
+            return context.Compilation.GetTypeByMetadataName(interfaceName) is { } initializer &&
+                type.Interfaces.Contains(initializer, SymbolEqualityComparer.Default) &&
+                initializer.GetMembers("InitializeAsync").Any(member =>
+                    SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(member), methodSymbol));
         }
     }
 

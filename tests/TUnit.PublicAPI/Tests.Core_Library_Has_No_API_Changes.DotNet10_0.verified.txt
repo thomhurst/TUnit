@@ -287,6 +287,7 @@ namespace
         [.("Trimming", "IL2026:Members annotated with \'RequiresUnreferencedCodeAttribute\' require dynamic" +
             " access otherwise can break functionality when trimming application code", Justification="Non-params constructor calls params one with proper annotations.")]
         public ClassDataSourceAttribute([.(..None | ..PublicParameterlessConstructor | ..PublicConstructors | ..NonPublicConstructors | ..PublicProperties | ..NonPublicProperties)]  type, [.(..None | ..PublicParameterlessConstructor | ..PublicConstructors | ..NonPublicConstructors | ..PublicProperties | ..NonPublicProperties)]  type2, [.(..None | ..PublicParameterlessConstructor | ..PublicConstructors | ..NonPublicConstructors | ..PublicProperties | ..NonPublicProperties)]  type3, [.(..None | ..PublicParameterlessConstructor | ..PublicConstructors | ..NonPublicConstructors | ..PublicProperties | ..NonPublicProperties)]  type4, [.(..None | ..PublicParameterlessConstructor | ..PublicConstructors | ..NonPublicConstructors | ..PublicProperties | ..NonPublicProperties)]  type5) { }
+        public bool Eager { get; set; }
         public string[] Keys { get; set; }
         public .SharedType[] Shared { get; set; }
         [.("Trimming", "IL2062:The parameter of method has a DynamicallyAccessedMembersAttribute, but the" +
@@ -301,6 +302,7 @@ namespace
     {
         public ClassDataSourceAttribute() { }
         public  ClassType { get; }
+        public bool Eager { get; set; }
         public string Key { get; set; }
         public .SharedType Shared { get; set; }
         protected override .<<T>> GenerateDataSources(.DataGeneratorMetadata dataGeneratorMetadata) { }
@@ -313,6 +315,7 @@ namespace
         where T2 : new()
     {
         public ClassDataSourceAttribute() { }
+        public bool Eager { get; set; }
         public string[] Keys { get; set; }
         public .SharedType[] Shared { get; set; }
         protected override .<<<T1, T2>>> GenerateDataSources(.DataGeneratorMetadata dataGeneratorMetadata) { }
@@ -326,6 +329,7 @@ namespace
         where T3 : new()
     {
         public ClassDataSourceAttribute() { }
+        public bool Eager { get; set; }
         public string[] Keys { get; set; }
         public .SharedType[] Shared { get; set; }
         protected override .<<<T1, T2, T3>>> GenerateDataSources(.DataGeneratorMetadata dataGeneratorMetadata) { }
@@ -340,6 +344,7 @@ namespace
         where T4 : new()
     {
         public ClassDataSourceAttribute() { }
+        public bool Eager { get; set; }
         public string[] Keys { get; set; }
         public .SharedType[] Shared { get; set; }
         protected override .<<<T1, T2, T3, T4>>> GenerateDataSources(.DataGeneratorMetadata dataGeneratorMetadata) { }
@@ -355,6 +360,7 @@ namespace
         where T5 : new()
     {
         public ClassDataSourceAttribute() { }
+        public bool Eager { get; set; }
         public string[] Keys { get; set; }
         public .SharedType[] Shared { get; set; }
         protected override .<<<T1, T2, T3, T4, T5>>> GenerateDataSources(.DataGeneratorMetadata dataGeneratorMetadata) { }
@@ -828,6 +834,15 @@ namespace
         public string TestId { get; set; }
         public int TestLineNumber { get; set; }
         public override .<.DiscoveryResult> GetTests() { }
+    }
+    public sealed class FixtureInitialization
+    {
+        public  Duration { get; }
+        public ? Exception { get; }
+        public  FixtureType { get; }
+        public bool IsEager { get; }
+        public .SharedType Shared { get; }
+        public  StartTime { get; }
     }
     [(.Class | .Method, AllowMultiple=true)]
     public sealed class GenerateGenericTestAttribute : 
@@ -1923,6 +1938,7 @@ namespace
     {
         public .<.TestContext> AllTests { get; }
         public .<.AssemblyHookContext> Assemblies { get; }
+        public .<.FixtureInitialization> FixtureInitializations { get; }
         public required string Id { get; init; }
         public .CancellationToken SessionCancellationToken { get; }
         public .<.ClassHookContext> TestClasses { get; }
@@ -2770,6 +2786,10 @@ namespace .Interfaces
     public interface IAsyncInitializer
     {
         . InitializeAsync();
+    }
+    public interface ICancellableAsyncInitializer : .
+    {
+        . InitializeAsync(.CancellationToken cancellationToken);
     }
     public interface IClassConstructor
     {

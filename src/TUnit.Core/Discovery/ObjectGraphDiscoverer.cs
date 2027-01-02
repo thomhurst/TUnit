@@ -596,7 +596,7 @@ internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
 
         TryAddObjectFunc tryAdd = (obj, depth) => TryAddToHashSet(visitedObjects, depth, obj);
         RootObjectCallback onRootObjectAdded = discoverNested
-            ? obj => DiscoverNestedObjectsForTracking(obj, visitedObjects, 1, cancellationToken)
+            ? obj => DiscoverNestedObjectsForTracking(obj, visitedObjects, 1, cancellationToken, containers: testContext)
             : static _ => { };
 
         // Collect root-level objects and discover nested objects for tracking
@@ -715,23 +715,67 @@ internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
     /// Discovers nested objects for tracking (uses HashSet pattern for compatibility with TestContext.TrackedObjects).
     /// Uses consolidated TraverseInjectableProperties and TraverseInitializerProperties methods.
     /// </summary>
+    /// <param name="containers">
+    /// The test whose <see cref="TestContext.CancellableInitializerContainers"/> records which object holds which
+    /// <see cref="ICancellableAsyncInitializer"/>, or <c>null</c> to record nothing.
+    /// </param>
     private void DiscoverNestedObjectsForTracking(
         object obj,
         IDictionary<int, HashSet<object>> visitedObjects,
         int currentDepth,
         CancellationToken cancellationToken,
-        bool retainPartialGraphOnError = false)
+        bool retainPartialGraphOnError = false,
+        TestContext? containers = null)
     {
         if (!CheckRecursionDepth(obj, currentDepth)) return;
         cancellationToken.ThrowIfCancellationRequested();
         if (!MayHaveNestedObjects(obj.GetType())) return;
 
-        bool TryAdd(object value, int depth) => TryAddToHashSet(visitedObjects, depth, value);
-        void Recurse(object value, int depth) =>
-            DiscoverNestedObjectsForTracking(value, visitedObjects, depth, cancellationToken, retainPartialGraphOnError);
+        bool TryAdd(object value, int depth)
+        {
+            if (TryAddToHashSet(visitedObjects, depth, value))
+            {
+                return true;
+            }
+
+            // Found before at this depth, so its own children were recorded then.
+            RecordCancellableInitializerContainer(containers, obj, value);
+            return false;
+        }
+
+        void Recurse(object value, int depth)
+        {
+            DiscoverNestedObjectsForTracking(value, visitedObjects, depth, cancellationToken, retainPartialGraphOnError, containers);
+            // After its children, so it is known whether one of them holds a cancellable initializer.
+            RecordCancellableInitializerContainer(containers, obj, value);
+        }
 
         TraverseInjectableProperties(obj, TryAdd, Recurse, currentDepth, cancellationToken, useSourceRegistrarCheck: true, retainPartialGraphOnError);
         TraverseInitializerProperties(obj, TryAdd, Recurse, currentDepth, cancellationToken, retainPartialGraphOnError);
+    }
+
+    // Records the edge only when the child is or holds a cancellable initializer, or the parent is one that can still use
+    // the child while it stops, so a graph without one allocates nothing.
+    private static void RecordCancellableInitializerContainer(TestContext? testContext, object parent, object child)
+    {
+        if (testContext is null || ReferenceEquals(parent, child))
+        {
+            return;
+        }
+
+        var containers = testContext.CancellableInitializerContainers;
+        if (child is not ICancellableAsyncInitializer && parent is not ICancellableAsyncInitializer && containers?.ContainsKey(child) != true)
+        {
+            return;
+        }
+
+        containers ??= testContext.CancellableInitializerContainers = new Dictionary<object, HashSet<object>>(ReferenceComparer);
+        if (!containers.TryGetValue(parent, out var children))
+        {
+            containers[parent] = children = new HashSet<object>(ReferenceComparer);
+        }
+
+        children.Add(child);
     }
 
     /// <summary>

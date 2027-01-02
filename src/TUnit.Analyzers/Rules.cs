@@ -189,6 +189,9 @@ public static class Rules
     public static readonly DiagnosticDescriptor AmbiguousMethodDataSourceOverload =
         CreateDescriptor(DiagnosticIds.AmbiguousMethodDataSourceOverload, UsageCategory, DiagnosticSeverity.Error);
 
+    public static readonly DiagnosticDescriptor EagerWithoutSharing =
+        CreateDescriptor(DiagnosticIds.EagerWithoutSharing, UsageCategory, DiagnosticSeverity.Warning);
+
     private static DiagnosticDescriptor CreateDescriptor(string diagnosticId, string category, DiagnosticSeverity severity,
         string[]? customTags = null, string? helpLinkUri = null, string? resourcePrefix = null)
     {

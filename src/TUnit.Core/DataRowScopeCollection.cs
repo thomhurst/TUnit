@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using TUnit.Core.Discovery;
+using TUnit.Core.Interfaces;
 
 namespace TUnit.Core;
 
@@ -160,6 +161,8 @@ internal sealed class DataRowScopeCollection
         private readonly HashSet<object> _roots = new(Helpers.ReferenceEqualityComparer<object>.Instance);
         private readonly HashSet<object> _pinnedObjects = new(Helpers.ReferenceEqualityComparer<object>.Instance);
         private readonly ConditionalWeakTable<object, object> _ownedObjects = new();
+        // The owned objects that disposal may have to wait for. The table above cannot be enumerated on .NET Standard 2.0.
+        private readonly List<WeakReference<object>> _ownedInitializers = [];
         private static readonly object Membership = new();
         private int _disposed;
         private int _references = 1;
@@ -245,10 +248,12 @@ internal sealed class DataRowScopeCollection
                         ExternalObjectOwnership.Unregister(instance, this);
                 }
                 owned.ExceptWith(injected);
+                _ownedInitializers.RemoveAll(static reference => !reference.TryGetTarget(out _));
                 foreach (var instance in owned)
                 {
                     if (_ownedObjects.TryGetValue(instance, out _)) continue;
                     _ownedObjects.Add(instance, Membership);
+                    if (instance is IAsyncInitializer) _ownedInitializers.Add(new WeakReference<object>(instance));
                     ExternalObjectOwnership.Register(instance, this);
                 }
             }
@@ -295,6 +300,24 @@ internal sealed class DataRowScopeCollection
             });
         }
 
+        // Every object of the scope that disposal may have to wait for. A root counts even if it has no
+        // initializer, because a fixture outside the scope can use it while that fixture initializes.
+        // An initializer that has not returned is kept alive by its task, so its weak reference is too.
+        private List<object> GetObjectsToWaitFor()
+        {
+            lock (_ownershipLock)
+            {
+                List<object> objects = [.. _roots];
+                foreach (var reference in _ownedInitializers)
+                {
+                    // An object that turned out to be injected is no longer owned.
+                    if (reference.TryGetTarget(out var instance) && _ownedObjects.TryGetValue(instance, out _))
+                        objects.Add(instance);
+                }
+                return objects;
+            }
+        }
+
         internal void RetainDiscoveryReference() => Interlocked.Increment(ref _references);
 
         internal ValueTask DisposeAsync()
@@ -303,6 +326,11 @@ internal sealed class DataRowScopeCollection
         internal async ValueTask ReleaseReferenceAsync()
         {
             if (Interlocked.Decrement(ref _references) != 0) return;
+            if (_scope is not (IAsyncDisposable or IDisposable)) return;
+
+            // The scope disposes these itself, without the tracker, so wait here for those still in use.
+            foreach (var instance in GetObjectsToWaitFor())
+                await ObjectInitializer.WaitBeforeDisposalAsync(instance).ConfigureAwait(false);
 
             if (_scope is IAsyncDisposable asyncDisposable)
             {

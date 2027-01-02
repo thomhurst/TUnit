@@ -251,6 +251,7 @@ public partial class TestContext : Context,
         // Tracked objects were untracked (and disposed when no longer shared) during cleanup.
         Volatile.Write(ref _trackedObjects, null);
         DisposalOnlyTrackedObjects = null;
+        CancellableInitializerContainers = null;
         details.ReleaseInjectedPropertyArguments();
     }
 
@@ -585,6 +586,13 @@ public partial class TestContext : Context,
     /// disposal but are not initialized for execution. Null when there are none.
     /// </summary>
     internal HashSet<object>? DisposalOnlyTrackedObjects { get; set; }
+
+    /// <summary>
+    /// For each tracked object that holds an <see cref="ICancellableAsyncInitializer"/>, the objects directly inside
+    /// it that are or hold one, as found when the objects were tracked. Lets disposal of a parent wait for a child
+    /// that cancellation stopped waiting for, without reading its properties again. Null when there are none.
+    /// </summary>
+    internal Dictionary<object, HashSet<object>>? CancellableInitializerContainers { get; set; }
 
     /// <summary>
     /// Sets the output captured during test building phase.

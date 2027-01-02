@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using TUnit.Core;
 using TUnit.Core.Interfaces;
 using TUnit.Core.Tracking;
@@ -14,6 +15,9 @@ internal sealed class PlaywrightFixtureLifecycle
 
     internal bool IsInitialized => _initialization?.Status == TaskStatus.RanToCompletion;
 
+    /// <summary>The initialization of the current attempt, or <c>null</c> if none has started.</summary>
+    internal Task? Initialization => Volatile.Read(ref _initialization);
+
     /// <summary>
     /// The test whose failure capture applies to the current initialization, or <c>null</c>.
     /// Set before the fixture initializes.
@@ -25,11 +29,16 @@ internal sealed class PlaywrightFixtureLifecycle
 
     /// <param name="fixture">The fixture to initialize.</param>
     /// <param name="context">The test attempt that needs it.</param>
+    /// <param name="test">The test to tell that it runs the initializer, if this call starts it.</param>
     /// <param name="dependencyReset">
     /// Whether a dependency was disposed after the last attempt, so the cached initialization
     /// refers to closed resources. Applies only once that initialization has completed.
     /// </param>
-    internal Task InitializeAsync(IAsyncInitializer fixture, TestContext context, bool dependencyReset = false)
+    /// <param name="ownerToken">
+    /// The token of the test that owns the fixture, which stops an <see cref="ICancellableAsyncInitializer"/> along
+    /// with the run. None for a caller that only waits.
+    /// </param>
+    internal Task InitializeAsync(IAsyncInitializer fixture, TestContext context, AbstractExecutableTest? test = null, bool dependencyReset = false, CancellationToken ownerToken = default)
     {
         lock (_lock)
         {
@@ -76,13 +85,21 @@ internal sealed class PlaywrightFixtureLifecycle
                 PlaywrightRecordingScope.For(context).Register(SettleAsync, () => CompleteAsync((IAsyncDisposable)fixture), fixture is PageFixture ? PlaywrightCleanupOrder.Page : PlaywrightCleanupOrder.Context);
             }
 
+            test?.HasRunInitializers = true;
+
             // Cache failures within an attempt, just like ordinary fixture initialization.
-            _initialization = InvokeAsync(fixture);
+            _initialization = InvokeAsync(fixture, context.ClassContext.AssemblyContext.TestSessionContext, ownerToken);
             return _initialization;
         }
     }
 
-    private static async Task InvokeAsync(IAsyncInitializer fixture) => await fixture.InitializeAsync().ConfigureAwait(false);
+    private static async Task InvokeAsync(IAsyncInitializer fixture, TestSessionContext session, CancellationToken ownerToken)
+    {
+        if (await ObjectInitializer.InvokeAndRecordAsync(fixture, session, ownerToken).ConfigureAwait(false) is { } exception)
+        {
+            ExceptionDispatchInfo.Capture(exception).Throw();
+        }
+    }
 
     /// <summary>
     /// Waits for setup to finish. Cancellation can stop the caller waiting while asynchronous

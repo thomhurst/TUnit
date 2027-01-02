@@ -8,6 +8,7 @@ using TUnit.Core.Tracking;
 using TUnit.Engine.Helpers;
 using TUnit.Engine.Interfaces;
 using TUnit.Engine.Logging;
+using TUnit.Engine.Scheduling;
 
 namespace TUnit.Engine.Services.TestExecution;
 
@@ -254,6 +255,10 @@ internal sealed class TestCoordinator : ITestCoordinator
             _stateManager.MarkSkipped(test, ex.Message);
 
             await _eventReceiverOrchestrator.InvokeTestSkippedEventReceiversAsync(test.Context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (RunCanceledException)
+        {
+            test.SetResult(TestState.Cancelled);
         }
         catch (Exception ex)
         {

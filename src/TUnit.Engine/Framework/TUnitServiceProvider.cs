@@ -56,6 +56,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
     public ITestFinder TestFinder { get; }
     public TUnitInitializer Initializer { get; }
     public CancellationTokenSource FailFastCancellationSource { get; }
+    private readonly CancellationTokenSource _runCancellationSource;
     public ParallelLimitLockProvider ParallelLimitLockProvider { get; }
     public ObjectLifecycleService ObjectLifecycleService { get; }
     public bool SessionFailed { get; set; }
@@ -123,6 +124,10 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
 
         var objectTracker = new ObjectTracker(trackableObjectGraphProvider, disposer);
 
+        // One --maximum-parallel-tests budget shared by the unconstrained and keyed
+        // NotInParallel schedulers, whose phases run concurrently (#7074).
+        var maxParallelismLimiter = new MaxParallelismLimiter(() => TestScheduler.GetParallelismLimits(Logger, CommandLineOptions));
+
         // Use Lazy<T> to break circular dependency between PropertyInjector and ObjectLifecycleService
         // PropertyInjector now depends on IInitializationCallback interface (implemented by ObjectLifecycleService)
         // This follows Dependency Inversion Principle and improves testability
@@ -130,7 +135,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var lazyInitializationCallback = new Lazy<IInitializationCallback>(() => objectLifecycleServiceInstance!);
         var lazyPropertyInjector = new Lazy<PropertyInjector>(() => new PropertyInjector(lazyInitializationCallback, TestSessionId));
 
-        objectLifecycleServiceInstance = new ObjectLifecycleService(lazyPropertyInjector, objectGraphDiscoveryService, objectTracker);
+        objectLifecycleServiceInstance = new ObjectLifecycleService(lazyPropertyInjector, objectGraphDiscoveryService, objectTracker, maxParallelismLimiter);
         ObjectLifecycleService = Register(objectLifecycleServiceInstance);
 
         // Register the test argument registration service to handle object registration for shared instances
@@ -182,7 +187,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var beforeHookTaskCache = Register(new BeforeHookTaskCache());
         var afterHookPairTracker = Register(new AfterHookPairTracker());
 
-        TestExecutor = Register(new TestExecutor(hookExecutor, lifecycleCoordinator, beforeHookTaskCache, afterHookPairTracker, ContextProvider, EventReceiverOrchestrator));
+        TestExecutor = Register(new TestExecutor(hookExecutor, lifecycleCoordinator, beforeHookTaskCache, afterHookPairTracker, ContextProvider, EventReceiverOrchestrator, maxParallelismLimiter));
 
         var testStateManager = Register(new TestStateManager());
         var testContextRestorer = Register(new TestContextRestorer());
@@ -217,7 +222,8 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
                 EventReceiverOrchestrator));
 
         var dependencyResolver = Register(new TestDependencyResolver());
-        DiscoveryService = Register(new TestDiscoveryService(TestExecutor, TestBuilderPipeline, TestFilterService, dependencyExpander, dependencyResolver, TestShard.FromOptions(CommandLineOptions)));
+        var eagerFixtureInitializer = Register(new EagerFixtureInitializer(ObjectLifecycleService, objectGraphDiscoveryService, ContextProvider.TestSessionContext));
+        DiscoveryService = Register(new TestDiscoveryService(TestExecutor, TestBuilderPipeline, TestFilterService, dependencyExpander, dependencyResolver, eagerFixtureInitializer, TestShard.FromOptions(CommandLineOptions)));
 #if NET
         DiscoveryService.Impact = Register(new ImpactSession(CommandLineOptions, Logger));
         MessageBus.Impact = DiscoveryService.Impact;
@@ -245,15 +251,16 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var sessionUid = context.Request.Session.SessionUid;
         var isFailFastEnabled = CommandLineOptions.TryGetOptionArgumentList(FailFastCommandProvider.FailFast, out _);
         FailFastCancellationSource = Register(new CancellationTokenSource());
+
+        // What stops the whole run, for fixtures, which can outlive the request that started them.
+        _runCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken.Token, FailFastCancellationSource.Token);
+        ContextProvider.TestSessionContext.RunCancellationToken = _runCancellationSource.Token;
+        ContextProvider.TestSessionContext.EngineLogger = Logger;
 #if NET
         DiscoveryService.Impact.FailFast = FailFastCancellationSource.Token;
 #endif
 
         var notInParallelLock = Register(new NotInParallelLock());
-
-        // One --maximum-parallel-tests budget shared by the unconstrained and keyed
-        // NotInParallel schedulers, whose phases run concurrently (#7074).
-        var maxParallelismLimiter = new MaxParallelismLimiter(() => TestScheduler.GetParallelismLimits(Logger, CommandLineOptions));
 
         var testRunner = Register(
             new TestRunner(
@@ -307,7 +314,8 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
             staticPropertyInitializer,
             objectTracker,
             deferredTestExpander,
-            dependencyResolver));
+            dependencyResolver,
+            eagerFixtureInitializer));
 
         Register<ITestRegistry>(new TestRegistry(TestBuilderPipeline, testCoordinator, dynamicTestQueue, TestFilterService, objectTracker, Logger, TestSessionId, CancellationToken.Token));
 
@@ -390,6 +398,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
             }
         }
 
+        _runCancellationSource.Dispose();
         _services.Clear();
     }
 }

@@ -648,6 +648,8 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
 
         if (shouldDispose && externalOwner is null && !ExternalObjectOwnership.IsOwned(obj))
         {
+            await ObjectInitializer.WaitBeforeDisposalAsync(obj).ConfigureAwait(false);
+
 #if NET
             if (TryGetSharedDisposeScope(obj, out var sharedType))
             {
