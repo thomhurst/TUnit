@@ -22,6 +22,7 @@ internal sealed class ConsoleStreamWriter : TextWriter
 
     private readonly Stream _stream;
     private readonly Encoding _encoding;
+    private readonly ThreadLocal<char> _pendingHighSurrogate = new();
 
     public ConsoleStreamWriter(Stream stream, Encoding? encoding = null)
     {
@@ -150,40 +151,100 @@ internal sealed class ConsoleStreamWriter : TextWriter
         return Task.CompletedTask;
     }
 
-    public override void Flush() => _stream.Flush();
+    public override void Flush()
+    {
+        var pending = _pendingHighSurrogate.Value;
+        if (pending != '\0')
+        {
+            _pendingHighSurrogate.Value = '\0';
+            WriteRawChars([pending], 0, 1, string.Empty);
+        }
 
-    public override Task FlushAsync() => _stream.FlushAsync();
+        _stream.Flush();
+    }
+
+    public override Task FlushAsync()
+    {
+        Flush();
+        return _stream.FlushAsync();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Flush();
+            _pendingHighSurrogate.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
 
     private void WriteString(string? value, bool appendNewLine)
     {
-        var newLine = appendNewLine ? NewLine : string.Empty;
+        var pending = _pendingHighSurrogate.Value;
         var valueLen = value?.Length ?? 0;
-        var totalChars = valueLen + newLine.Length;
+        var newLine = appendNewLine ? NewLine : string.Empty;
+
+        // Defer a trailing high surrogate on partial writes so a low surrogate in the next sequential
+        // write on this thread encodes as a single valid UTF-8 code point rather than U+FFFD (#8277).
+        var deferTrailing = !appendNewLine && valueLen > 0 && char.IsHighSurrogate(value![valueLen - 1]);
+        var trailing = deferTrailing ? value![valueLen - 1] : '\0';
+        if (deferTrailing)
+        {
+            valueLen--;
+        }
+
+        _pendingHighSurrogate.Value = trailing;
+
+        var prefixLen = pending != '\0' ? 1 : 0;
+        var totalChars = prefixLen + valueLen + newLine.Length;
         if (totalChars == 0)
         {
             return;
         }
 
-        var maxBytes = _encoding.GetMaxByteCount(totalChars);
-        var bytes = ArrayPool<byte>.Shared.Rent(maxBytes);
-        try
+        if (prefixLen == 0)
         {
-            var offset = 0;
-            if (valueLen > 0)
+            var maxBytes = _encoding.GetMaxByteCount(totalChars);
+            var bytes = ArrayPool<byte>.Shared.Rent(maxBytes);
+            try
             {
-                offset = _encoding.GetBytes(value!, 0, valueLen, bytes, 0);
-            }
+                var offset = 0;
+                if (valueLen > 0)
+                {
+                    offset = _encoding.GetBytes(value!, 0, valueLen, bytes, 0);
+                }
 
-            if (newLine.Length > 0)
+                if (newLine.Length > 0)
+                {
+                    offset += _encoding.GetBytes(newLine, 0, newLine.Length, bytes, offset);
+                }
+
+                _stream.Write(bytes, 0, offset);
+            }
+            finally
             {
-                offset += _encoding.GetBytes(newLine, 0, newLine.Length, bytes, offset);
+                ArrayPool<byte>.Shared.Return(bytes);
             }
-
-            _stream.Write(bytes, 0, offset);
         }
-        finally
+        else
         {
-            ArrayPool<byte>.Shared.Return(bytes);
+            var chars = ArrayPool<char>.Shared.Rent(prefixLen + valueLen);
+            try
+            {
+                chars[0] = pending;
+                if (valueLen > 0)
+                {
+                    value!.CopyTo(0, chars, 1, valueLen);
+                }
+
+                WriteRawChars(chars, 0, prefixLen + valueLen, newLine);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(chars);
+            }
         }
     }
 
@@ -209,21 +270,58 @@ internal sealed class ConsoleStreamWriter : TextWriter
             throw new ArgumentException("Offset and length were out of bounds for the array.");
         }
 
+        var pending = _pendingHighSurrogate.Value;
         var newLine = appendNewLine ? NewLine : string.Empty;
-        var totalChars = count + newLine.Length;
-        if (totalChars == 0)
+
+        var deferTrailing = !appendNewLine && count > 0 && char.IsHighSurrogate(buffer[index + count - 1]);
+        var trailing = deferTrailing ? buffer[index + count - 1] : '\0';
+        if (deferTrailing)
+        {
+            count--;
+        }
+
+        _pendingHighSurrogate.Value = trailing;
+
+        var prefixLen = pending != '\0' ? 1 : 0;
+        if (prefixLen + count + newLine.Length == 0)
         {
             return;
         }
 
-        var maxBytes = _encoding.GetMaxByteCount(totalChars);
+        if (prefixLen == 0)
+        {
+            WriteRawChars(buffer, index, count, newLine);
+        }
+        else
+        {
+            var chars = ArrayPool<char>.Shared.Rent(prefixLen + count);
+            try
+            {
+                chars[0] = pending;
+                if (count > 0)
+                {
+                    Array.Copy(buffer, index, chars, 1, count);
+                }
+
+                WriteRawChars(chars, 0, prefixLen + count, newLine);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(chars);
+            }
+        }
+    }
+
+    private void WriteRawChars(char[] chars, int index, int count, string newLine)
+    {
+        var maxBytes = _encoding.GetMaxByteCount(count + newLine.Length);
         var bytes = ArrayPool<byte>.Shared.Rent(maxBytes);
         try
         {
             var offset = 0;
             if (count > 0)
             {
-                offset = _encoding.GetBytes(buffer, index, count, bytes, 0);
+                offset = _encoding.GetBytes(chars, index, count, bytes, 0);
             }
 
             if (newLine.Length > 0)
@@ -242,33 +340,62 @@ internal sealed class ConsoleStreamWriter : TextWriter
 #if NET
     private void WriteSpan(ReadOnlySpan<char> buffer, bool appendNewLine)
     {
+        var pending = _pendingHighSurrogate.Value;
         var newLine = appendNewLine ? NewLine : string.Empty;
-        var totalChars = buffer.Length + newLine.Length;
+
+        var deferTrailing = !appendNewLine && !buffer.IsEmpty && char.IsHighSurrogate(buffer[^1]);
+        var trailing = deferTrailing ? buffer[^1] : '\0';
+        if (deferTrailing)
+        {
+            buffer = buffer[..^1];
+        }
+
+        _pendingHighSurrogate.Value = trailing;
+
+        var prefixLen = pending != '\0' ? 1 : 0;
+        var totalChars = prefixLen + buffer.Length + newLine.Length;
         if (totalChars == 0)
         {
             return;
         }
 
-        var maxBytes = _encoding.GetMaxByteCount(totalChars);
-        var bytes = ArrayPool<byte>.Shared.Rent(maxBytes);
-        try
+        if (prefixLen == 0)
         {
-            var offset = 0;
-            if (!buffer.IsEmpty)
+            var maxBytes = _encoding.GetMaxByteCount(totalChars);
+            var bytes = ArrayPool<byte>.Shared.Rent(maxBytes);
+            try
             {
-                offset = _encoding.GetBytes(buffer, bytes);
-            }
+                var offset = 0;
+                if (!buffer.IsEmpty)
+                {
+                    offset = _encoding.GetBytes(buffer, bytes);
+                }
 
-            if (newLine.Length > 0)
+                if (newLine.Length > 0)
+                {
+                    offset += _encoding.GetBytes(newLine.AsSpan(), bytes.AsSpan(offset));
+                }
+
+                _stream.Write(bytes, 0, offset);
+            }
+            finally
             {
-                offset += _encoding.GetBytes(newLine.AsSpan(), bytes.AsSpan(offset));
+                ArrayPool<byte>.Shared.Return(bytes);
             }
-
-            _stream.Write(bytes, 0, offset);
         }
-        finally
+        else
         {
-            ArrayPool<byte>.Shared.Return(bytes);
+            var chars = ArrayPool<char>.Shared.Rent(prefixLen + buffer.Length);
+            try
+            {
+                chars[0] = pending;
+                buffer.CopyTo(chars.AsSpan(1));
+                WriteRawChars(chars, 0, prefixLen + buffer.Length, newLine);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(chars);
+            }
         }
     }
 #endif

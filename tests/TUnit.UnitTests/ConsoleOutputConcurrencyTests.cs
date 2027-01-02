@@ -121,6 +121,26 @@ public class ConsoleOutputConcurrencyTests
         await Assert.That(combined).IsEqualTo("ABCEF\nX\nhello 🌍 日本語\n234\nspan-end\nasync-line\n");
     }
 
+    [Test]
+    public async Task ConsoleStreamWriter_Preserves_Surrogate_Pairs_Split_Across_Sequential_Writes()
+    {
+        var stream = new RecordingWriteStream();
+        using var writer = new ConsoleStreamWriter(stream) { NewLine = "\n" };
+
+        const string emoji = "🌍";
+        foreach (var c in emoji)
+        {
+            writer.Write(c);
+        }
+
+        writer.Write(" hi" + emoji[0]);
+        writer.Write(emoji[1] + "!");
+        writer.WriteLine();
+
+        var combined = string.Concat(stream.Writes);
+        await Assert.That(combined).IsEqualTo("🌍 hi🌍!\n");
+    }
+
     private sealed class RecordingWriteStream : Stream
     {
         public ConcurrentQueue<string> Writes { get; } = new();
