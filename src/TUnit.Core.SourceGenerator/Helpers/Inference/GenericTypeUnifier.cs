@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace TUnit.Inference;
@@ -10,7 +11,7 @@ namespace TUnit.Inference;
 // - Structure is matched recursively through arrays (same rank), Nullable<T> (a non-nullable value binds to T?),
 //   and constructed generics with the same definition. A constructed parameter type that the argument type
 //   does not share also matches through the argument's base classes and interfaces (List<int> binds to
-//   IEnumerable<T>), taking the first supertype that unifies.
+//   IEnumerable<T>), requiring all successful matches to agree.
 // - Parts of the parameter type that mention no target type parameter do not constrain inference. Callers
 //   that need them checked pass requireAssignableClosedParts.
 // - As in C# method type inference, a bare value (or a value bound to T?) gives a lower bound, while a type
@@ -23,26 +24,30 @@ internal static class GenericTypeUnifier
     internal sealed class Bindings<TType> where TType : class
     {
         private readonly IEqualityComparer<TType> _comparer;
-        private readonly List<TType> _parameters = [];
-        private readonly List<List<TType>> _candidates = [];
-        private readonly List<List<TType>> _exact = [];
+        private readonly List<Entry> _entries = [];
+
+        private readonly struct Entry(TType parameter, List<TType> lower, List<TType> exact)
+        {
+            internal TType Parameter { get; } = parameter;
+            internal List<TType> Lower { get; } = lower;
+            internal List<TType> Exact { get; } = exact;
+        }
 
         internal Bindings(IEqualityComparer<TType> comparer) => _comparer = comparer;
 
-        internal int Count => _parameters.Count;
+        internal int Count => _entries.Count;
 
         internal void Add(TType typeParameter, TType candidate, bool exact = false)
         {
             var index = IndexOf(typeParameter);
             if (index < 0)
             {
-                _parameters.Add(typeParameter);
-                _candidates.Add([]);
-                _exact.Add([]);
-                index = _parameters.Count - 1;
+                index = Count;
+                _entries.Add(new Entry(typeParameter, [], []));
             }
 
-            AddDistinct(exact ? _exact[index] : _candidates[index], candidate);
+            var entry = _entries[index];
+            AddDistinct(exact ? entry.Exact : entry.Lower, candidate);
         }
 
         private void AddDistinct(List<TType> list, TType candidate)
@@ -60,46 +65,54 @@ internal static class GenericTypeUnifier
 
         internal bool Contains(TType typeParameter) => IndexOf(typeParameter) >= 0;
 
-
-        internal Bindings<TType> Clone()
+        // Unification only appends distinct bounds and new parameters. Each nested search owns its counts.
+        internal void Save(Span<(int Lower, int Exact)> counts)
         {
-            var clone = new Bindings<TType>(_comparer);
-            for (var i = 0; i < _parameters.Count; i++)
+            for (var i = 0; i < Count; i++)
             {
-                clone._parameters.Add(_parameters[i]);
-                clone._candidates.Add([.. _candidates[i]]);
-                clone._exact.Add([.. _exact[i]]);
-            }
-
-            return clone;
-        }
-
-        internal void CopyFrom(Bindings<TType> other)
-        {
-            _parameters.Clear();
-            _candidates.Clear();
-            _exact.Clear();
-            for (var i = 0; i < other._parameters.Count; i++)
-            {
-                _parameters.Add(other._parameters[i]);
-                _candidates.Add([.. other._candidates[i]]);
-                _exact.Add([.. other._exact[i]]);
+                counts[i] = (_entries[i].Lower.Count, _entries[i].Exact.Count);
             }
         }
 
-        internal TType ParameterAt(int index) => _parameters[index];
+        internal void Restore(ReadOnlySpan<(int Lower, int Exact)> counts)
+        {
+            _entries.RemoveRange(counts.Length, Count - counts.Length);
+            for (var i = 0; i < counts.Length; i++)
+            {
+                var entry = _entries[i];
+                var (lower, exact) = counts[i];
+                entry.Lower.RemoveRange(lower, entry.Lower.Count - lower);
+                entry.Exact.RemoveRange(exact, entry.Exact.Count - exact);
+            }
+        }
+
+        // Only needed if another matching supertype follows a successful one.
+        internal Bindings<TType> CopyOriginal(ReadOnlySpan<(int Lower, int Exact)> counts)
+        {
+            var copy = new Bindings<TType>(_comparer);
+            for (var i = 0; i < counts.Length; i++)
+            {
+                var entry = _entries[i];
+                copy._entries.Add(new Entry(entry.Parameter, entry.Lower.GetRange(0, counts[i].Lower),
+                    entry.Exact.GetRange(0, counts[i].Exact)));
+            }
+
+            return copy;
+        }
+
+        internal TType ParameterAt(int index) => _entries[index].Parameter;
 
         internal bool SameAs(Bindings<TType> other)
         {
-            if (other._parameters.Count != _parameters.Count)
+            if (other.Count != Count)
             {
                 return false;
             }
 
-            for (var i = 0; i < _parameters.Count; i++)
+            foreach (var entry in _entries)
             {
-                var j = other.IndexOf(_parameters[i]);
-                if (j < 0 || !SameSet(_candidates[i], other._candidates[j]) || !SameSet(_exact[i], other._exact[j]))
+                var j = other.IndexOf(entry.Parameter);
+                if (j < 0 || !SameSet(entry.Lower, other._entries[j].Lower) || !SameSet(entry.Exact, other._entries[j].Exact))
                 {
                     return false;
                 }
@@ -136,15 +149,15 @@ internal static class GenericTypeUnifier
             return true;
         }
 
-        internal List<TType> LowerBoundsAt(int index) => _candidates[index];
+        internal List<TType> LowerBoundsAt(int index) => _entries[index].Lower;
 
-        internal List<TType> ExactBoundsAt(int index) => _exact[index];
+        internal List<TType> ExactBoundsAt(int index) => _entries[index].Exact;
 
         private int IndexOf(TType typeParameter)
         {
-            for (var i = 0; i < _parameters.Count; i++)
+            for (var i = 0; i < Count; i++)
             {
-                if (_comparer.Equals(_parameters[i], typeParameter))
+                if (_comparer.Equals(_entries[i].Parameter, typeParameter))
                 {
                     return i;
                 }
@@ -226,37 +239,44 @@ internal static class GenericTypeUnifier
         // Every supertype with the parameter's definition must agree, as the generator's and reflection's tuple
         // candidates require, so the result never depends on enumeration order. Disagreeing supertypes (an object
         // implementing both ITag<int> and ITag<string>) are ambiguous and do not unify.
-        Bindings<TType>? agreed = null;
+        Span<(int Lower, int Exact)> counts = bindings.Count <= 8
+            ? stackalloc (int, int)[bindings.Count]
+            : new (int, int)[bindings.Count];
+        bindings.Save(counts);
+        var matched = false;
+        Bindings<TType>? scratch = null;
         foreach (var supertype in model.GetSupertypes(argumentType))
         {
-            // Only a supertype with the parameter's definition can match; skip the others before copying the bindings.
             if (!model.TryGetConstructed(supertype, out var supertypeDefinition, out _)
                 || !model.Comparer.Equals(supertypeDefinition, parameterDefinition))
             {
                 continue;
             }
 
-            var attempt = bindings.Clone();
+            // Keep the first success in place. Compare later matches against it from the same starting bounds.
+            var attempt = matched ? (scratch ??= bindings.CopyOriginal(counts)) : bindings;
             if (!TryUnifyConstructed(model, parameterDefinition, parameterArguments, supertype, attempt, isTarget, requireAssignableClosedParts, exact, closedPartConvert))
             {
+                attempt.Restore(counts);
                 continue;
             }
 
-            if (agreed is not null && !agreed.SameAs(attempt))
+            if (!matched)
             {
+                matched = true;
+            }
+            else if (!bindings.SameAs(attempt))
+            {
+                bindings.Restore(counts);
                 return false;
             }
-
-            agreed = attempt;
+            else
+            {
+                attempt.Restore(counts);
+            }
         }
 
-        if (agreed is null)
-        {
-            return false;
-        }
-
-        bindings.CopyFrom(agreed);
-        return true;
+        return matched;
     }
 
     /// <summary>

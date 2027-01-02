@@ -15,6 +15,11 @@ public class GenericTypeUnifierTests
         public sealed class Inner<V>;
     }
 
+    private interface IRow<A, B, C>;
+    private sealed class Partial : IRow<List<int>, string, int>;
+    private sealed class Ambiguous : IRow<int, string, int>, IRow<long, string, int>;
+    private sealed class Agreeing : IRow<int, string, int>, IRow<int, string, long>;
+
     private struct Value;
 
     private interface ITag<TTag>;
@@ -103,6 +108,46 @@ public class GenericTypeUnifierTests
         await Assert.That(Infer((T.MakeArrayType(), typeof(int)))).IsNull();
         // Array elements are exact bounds.
         await Assert.That(Infer((T.MakeArrayType(), typeof(int[])), (T.MakeArrayType(), typeof(long[])))).IsNull();
+    }
+
+    [Test]
+    public async Task Failed_Supertype_Restores_Existing_And_New_Bounds()
+    {
+        var model = ReflectionTypeModel.Instance;
+        var bindings = new GenericTypeUnifier.Bindings<Type>(model.Comparer);
+        bindings.Add(T, typeof(short));
+        var nested = typeof(IEnumerable<>).MakeGenericType(T);
+        var parameter = typeof(IRow<,,>).MakeGenericType(nested, U, typeof(string));
+
+        // The nested enumerable adds an exact bound to T and the second column binds U before the last fails.
+        await Assert.That(GenericTypeUnifier.TryUnify(model, parameter, typeof(Partial), bindings,
+            requireAssignableClosedParts: true)).IsFalse();
+        await Assert.That(bindings.Contains(U)).IsFalse();
+        await Assert.That(GenericTypeUnifier.TryResolve(model, bindings, out var resolved)).IsTrue();
+        await Assert.That(resolved[T]).IsEqualTo(typeof(short));
+    }
+
+    [Test]
+    public async Task Ambiguous_Supertypes_Restore_The_Original_Bounds()
+    {
+        var model = ReflectionTypeModel.Instance;
+        var bindings = new GenericTypeUnifier.Bindings<Type>(model.Comparer);
+        bindings.Add(T, typeof(short));
+        var parameter = typeof(IRow<,,>).MakeGenericType(T, U, typeof(int));
+
+        await Assert.That(GenericTypeUnifier.TryUnify(model, parameter, typeof(Ambiguous), bindings)).IsFalse();
+        await Assert.That(bindings.Contains(U)).IsFalse();
+        await Assert.That(GenericTypeUnifier.TryResolve(model, bindings, out var resolved)).IsTrue();
+        await Assert.That(resolved[T]).IsEqualTo(typeof(short));
+    }
+
+    [Test]
+    public async Task Agreeing_Supertypes_Keep_The_Inferred_Bounds()
+    {
+        // The closed third column does not constrain inference.
+        var parameter = typeof(IRow<,,>).MakeGenericType(T, U, typeof(int));
+        var resolved = Infer((T, typeof(short)), (parameter, typeof(Agreeing)));
+        await Assert.That(resolved![T]).IsEqualTo(typeof(int));
     }
 
     [Test]
