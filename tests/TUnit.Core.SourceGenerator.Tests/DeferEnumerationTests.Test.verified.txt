@@ -50,7 +50,8 @@ internal static class TUnit_TestProject_DeferEnumerationTests_DeferEnumerationTe
             {
                 return
                 [
-                    new global::TUnit.Core.TestAttribute()
+                    new global::TUnit.Core.TestAttribute(),
+                    new global::TUnit.Core.NotInParallelAttribute()
                 ];
             }
             case 1:
@@ -108,7 +109,7 @@ internal static class TUnit_TestProject_DeferEnumerationTests_DeferEnumerationTe
             __builder.Create(
                 methodName: "DeferredWithRepeat",
                 fullyQualifiedName: "TUnit.TestProject.DeferEnumerationTests.DeferEnumerationTests.DeferredWithRepeat",
-                lineNumber: 16,
+                lineNumber: 19,
                 repeatCount: 2,
                 testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {

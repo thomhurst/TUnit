@@ -13,6 +13,20 @@ namespace TUnit.Engine.Tests;
 public class DeferEnumerationTests(TestMode testMode) : InvokableTestBase(testMode)
 {
     [Test]
+    public async Task Discovery_Failure_Is_Isolated_To_One_Row_And_Both_Arguments_Are_Disposed()
+    {
+        // The rejected row and its placeholder fail. The sibling and disposal check pass.
+        await RunTestsWithFilter(
+            "/*/*/DeferredDiscoveryFailureTests/*",
+            [
+                result => result.ResultSummary.Counters.Total.ShouldBe(4),
+                result => result.ResultSummary.Counters.Passed.ShouldBe(2),
+                result => result.ResultSummary.Counters.Failed.ShouldBe(2),
+                result => result.Results.Count(x => x.Output?.ErrorInfo?.Message?.Contains("Deferred row discovery failed") == true).ShouldBe(1)
+            ]);
+    }
+
+    [Test]
     public async Task Dependency_Waits_For_All_Deferred_Cases()
     {
         await RunTestsWithFilter(
