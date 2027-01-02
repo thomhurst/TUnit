@@ -1,5 +1,8 @@
 var builder = WebApplication.CreateBuilder(args);
 
+// An application can explicitly register Kestrel without opting the test factory into it.
+builder.WebHost.UseKestrel();
+
 builder.Services.AddHttpClient("downstream")
     .ConfigurePrimaryHttpMessageHandler(() => new HeaderEchoHandler());
 
@@ -30,6 +33,7 @@ app.MapGet("/cookie/get", (HttpContext context) =>
     Results.Text(context.Request.Cookies.TryGetValue("tunit-cookie", out var value) ? value : "<none>"));
 
 app.MapGet("/redirect", () => Results.Redirect("/ping"));
+app.MapGet("/external-redirect", (int port) => Results.Redirect($"http://127.0.0.1:{port}/"));
 app.MapGet("/redirect-to-echo-headers", () => Results.Redirect("/echo-headers"));
 
 // Echoes the request headers the test client sent, so tests can assert that TUnit's

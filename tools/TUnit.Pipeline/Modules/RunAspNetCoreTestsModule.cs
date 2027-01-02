@@ -9,6 +9,10 @@ namespace TUnit.Pipeline.Modules;
 
 public class RunAspNetCoreTestsModule : TestBaseModule
 {
+    // MVC Testing 8 needs a separate Kestrel adapter. Exercise it on Linux.
+    protected override IEnumerable<string> TestableFrameworks =>
+        IsLinux ? [.. ModernFrameworks, "net8.0"] : ModernFrameworks;
+
     protected override async Task<(DotNetRunOptions Options, CommandExecutionOptions? ExecutionOptions)> GetTestOptions(IModuleContext context, string framework, CancellationToken cancellationToken)
     {
         var project = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.FindFile(x => x.Name == "TUnit.AspNetCore.Tests.csproj").AssertExists();
