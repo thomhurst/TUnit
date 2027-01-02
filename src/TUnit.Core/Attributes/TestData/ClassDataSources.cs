@@ -91,6 +91,13 @@ internal class ClassDataSources
     {
         try
         {
+            // Activator.CreateInstance<T>() for Nullable<T> returns null, because default(Nullable<T>) is null.
+            // Construct the underlying struct so [ClassDataSource<T?>] injects an instance.
+            if (Nullable.GetUnderlyingType(typeof(T)) is { } underlyingType)
+            {
+                return (T)Activator.CreateInstance(underlyingType)!;
+            }
+
             // The compiler resolves T's constructor, so nothing depends on run-time constructor metadata.
             return Activator.CreateInstance<T>()!;
         }
@@ -105,6 +112,11 @@ internal class ClassDataSources
     {
         try
         {
+            if (Nullable.GetUnderlyingType(type) is { } underlyingType)
+            {
+                return Activator.CreateInstance(underlyingType)!;
+            }
+
             // Just create the instance - initialization happens in the Engine
             return Activator.CreateInstance(type)!;
         }
