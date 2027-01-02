@@ -360,4 +360,18 @@ public class Issue8273Tests
         await Assert.That(((IOverloadedIndexerValues)mock.Object)[1]).IsEqualTo(100);
         await Assert.That(((IOverloadedIndexerValues)mock.Object)["key"]).IsEqualTo("val");
     }
+
+    [Test]
+    public async Task Primary_And_Additional_Interface_Sharing_Typed_Ref_Event_Compiles()
+    {
+        var mock = Mock.Of<ITypedComboB, ITypedComboC>();
+        var seen = 0;
+        mock.Object.Changed += (ref int v) => { seen = v; v = 99; };
+
+        var val = 7;
+        mock.RaiseChanged(ref val);
+
+        await Assert.That(seen).IsEqualTo(7);
+        await Assert.That(val).IsEqualTo(99);
+    }
 }

@@ -464,12 +464,14 @@ internal static class MemberDiscovery
                                 {
                                     RecordAdditionalWrapperInterfaceForEvent(state.Events, evt.Name, interfaceFqn);
                                 }
-                                // When another additional interface declares the same typed-raise event,
-                                // record its owner index so the combo impl satisfies its raiser contract too (#8273).
+                                // When another additional interface declares the same typed-raise event
+                                // (and the primary does not already own it), record its owner index so
+                                // the combo impl satisfies its raiser contract too (#8273).
                                 if (ownerTypeIndex > 0)
                                 {
                                     var existingEvt = state.Events[existingIndex.Value];
-                                    if (existingEvt.OwnerTypeIndex != ownerTypeIndex
+                                    if (existingEvt.OwnerTypeIndex > 0
+                                        && existingEvt.OwnerTypeIndex != ownerTypeIndex
                                         && !existingEvt.AdditionalOwnerTypeIndices.AsImmutableArray().Contains(ownerTypeIndex))
                                     {
                                         state.Events[existingIndex.Value] = existingEvt with
