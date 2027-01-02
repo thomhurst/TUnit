@@ -8,6 +8,7 @@ using TUnit.Core.Tracking;
 using TUnit.Engine.Helpers;
 using TUnit.Engine.Interfaces;
 using TUnit.Engine.Logging;
+using TUnit.Engine.Scheduling;
 
 namespace TUnit.Engine.Services.TestExecution;
 
@@ -25,6 +26,7 @@ internal sealed class TestCoordinator : ITestCoordinator
     private readonly ObjectTracker _objectTracker;
     private readonly TUnitFrameworkLogger _logger;
     private readonly EventReceiverOrchestrator _eventReceiverOrchestrator;
+    private readonly CancellationToken _failFastToken;
 
     public TestCoordinator(
         TestStateManager stateManager,
@@ -34,7 +36,8 @@ internal sealed class TestCoordinator : ITestCoordinator
         TestInitializer testInitializer,
         ObjectTracker objectTracker,
         TUnitFrameworkLogger logger,
-        EventReceiverOrchestrator eventReceiverOrchestrator)
+        EventReceiverOrchestrator eventReceiverOrchestrator,
+        CancellationToken failFastToken)
     {
         _stateManager = stateManager;
         _messageBus = messageBus;
@@ -44,6 +47,7 @@ internal sealed class TestCoordinator : ITestCoordinator
         _objectTracker = objectTracker;
         _logger = logger;
         _eventReceiverOrchestrator = eventReceiverOrchestrator;
+        _failFastToken = failFastToken;
     }
 
     // Dedup happens in TestRunner via its own ConcurrentDictionary<string, TCS<bool>> —
@@ -254,6 +258,20 @@ internal sealed class TestCoordinator : ITestCoordinator
             _stateManager.MarkSkipped(test, ex.Message);
 
             await _eventReceiverOrchestrator.InvokeTestSkippedEventReceiversAsync(test.Context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ParallelSlotWaitCanceledException)
+        {
+            // The same result as TestScheduler gives the tests that the cancelled run never
+            // started. No event receivers either: any number of tests can arrive here at once.
+            if (_failFastToken.IsCancellationRequested)
+            {
+                test.Context.SkipReason = TestRunner.FailFastSkipReason;
+                _stateManager.MarkSkipped(test, TestRunner.FailFastSkipReason);
+            }
+            else
+            {
+                test.SetResult(TestState.Cancelled);
+            }
         }
         catch (Exception ex)
         {

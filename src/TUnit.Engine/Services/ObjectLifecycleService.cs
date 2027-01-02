@@ -7,6 +7,7 @@ using TUnit.Core.Helpers;
 using TUnit.Core.Interfaces;
 using TUnit.Core.PropertyInjection;
 using TUnit.Core.Tracking;
+using TUnit.Engine.Scheduling;
 #if NET
 using System.Diagnostics;
 using System.Threading;
@@ -32,6 +33,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     private readonly Lazy<PropertyInjector> _propertyInjector;
     private readonly ObjectGraphDiscoveryService _objectGraphDiscoveryService;
     private readonly ObjectTracker _objectTracker;
+    private readonly MaxParallelismLimiter _maxParallelismLimiter;
 
     // Track initialization state per object. ConditionalWeakTable compares keys by reference, so objects
     // with custom Equals never share initialization state, and it does not keep per-test objects alive
@@ -49,11 +51,13 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     public ObjectLifecycleService(
         Lazy<PropertyInjector> propertyInjector,
         ObjectGraphDiscoveryService objectGraphDiscoveryService,
-        ObjectTracker objectTracker)
+        ObjectTracker objectTracker,
+        MaxParallelismLimiter maxParallelismLimiter)
     {
         _propertyInjector = propertyInjector;
         _objectGraphDiscoveryService = objectGraphDiscoveryService;
         _objectTracker = objectTracker;
+        _maxParallelismLimiter = maxParallelismLimiter;
     }
 
     private PropertyInjector PropertyInjector => _propertyInjector.Value;
@@ -236,15 +240,22 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     /// Initializes an object and its nested IAsyncInitializer objects for execution.
     /// Used to initialize data source objects before they are passed to the test constructor.
     /// </summary>
-    public async Task InitializeObjectForExecutionAsync(object? obj, CancellationToken cancellationToken = default)
+    public async Task InitializeObjectForExecutionAsync(object? obj, TestContext testContext)
     {
         if (obj is null)
         {
             return;
         }
 
-        await InitializeNestedObjectsForExecutionAsync(obj, cancellationToken);
-        await ObjectInitializer.InitializeAsync(obj, cancellationToken);
+        var test = testContext.InternalExecutableTest;
+
+        if (ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
+        {
+            await InitializeNestedObjectsForExecutionAsync(obj, test);
+        }
+
+        var initialization = ObjectInitializer.InitializeAsync(obj, CancellationToken.None, test);
+        await (initialization.IsCompleted ? initialization : AwaitInitializationAsync(initialization.AsTask(), test));
     }
 
     /// <summary>
@@ -331,7 +342,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
             if (tasks.Count > 0)
             {
-                await Task.WhenAll(tasks);
+                await AwaitInitializationAsync(Task.WhenAll(tasks), testContext.InternalExecutableTest);
             }
         }
 
@@ -341,6 +352,13 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         var classInstance = testContext.Metadata.TestDetails.ClassInstance;
         await InitializeObjectWithSpanAsync(classInstance, testContext, cancellationToken);
     }
+
+    // Unless this test has run an initializer itself, other tests are starting these shared fixtures
+    // and it only waits, so it leaves its parallel slot to a test that can run.
+    private ValueTask AwaitInitializationAsync(Task initialization, AbstractExecutableTest? test)
+        => initialization.IsCompleted || test is null or { HasRunInitializers: true }
+            ? new ValueTask(initialization)
+            : _maxParallelismLimiter.AwaitSharedWorkAsync(initialization, test);
 
     /// <summary>
     /// Initializes an object and its nested objects, wrapped in a scope-aware OpenTelemetry span.
@@ -357,12 +375,12 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             if (testContext.InternalDiscoveredTest?.TestExecutor is ITestInstancePropertyExecutor executor)
             {
                 var graph = await DiscoverWithExecutorAsync(obj, testContext, executor, cancellationToken);
-                await InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, cancellationToken);
+                await InitializeGraphAsync(graph, static (nested, token) => ObjectInitializer.InitializeAsync(nested, token), cancellationToken);
             }
             else
             {
                 await _objectGraphDiscoveryService.VisitTestInstanceGraphAsync(obj, testContext, null,
-                    static (graph, token) => InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, token), cancellationToken);
+                    static (graph, token) => InitializeGraphAsync(graph, static (nested, nestedToken) => ObjectInitializer.InitializeAsync(nested, nestedToken), token), cancellationToken);
             }
         }
 
@@ -408,7 +426,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             return InitializeInstanceWithExecutor(executor, obj, context, testToken.CanBeCanceled ? testToken : cancellationToken);
         }
 
-        return ObjectInitializer.InitializeAsync(obj, cancellationToken);
+        return ObjectInitializer.InitializeAsync(obj, cancellationToken, context.InternalExecutableTest);
     }
 
     private async ValueTask<ObjectGraph> DiscoverWithExecutorAsync(object instance, TestContext context,
@@ -520,12 +538,29 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     /// <summary>
     /// Initializes nested objects during execution phase - all IAsyncInitializer objects.
     /// </summary>
-    private Task InitializeNestedObjectsForExecutionAsync(object rootObject, CancellationToken cancellationToken)
+    private async Task InitializeNestedObjectsForExecutionAsync(object rootObject, AbstractExecutableTest? test)
     {
-        return InitializeNestedObjectsAsync(
-            rootObject,
-            ObjectInitializer.InitializeAsync,
-            cancellationToken);
+        // Keep changes to ambient state made by getters local to nested initialization.
+        var graph = _objectGraphDiscoveryService.DiscoverNestedObjectGraph(rootObject, CancellationToken.None);
+
+        foreach (var depth in graph.GetDepthsDescending())
+        {
+            if (depth == 0)
+            {
+                continue; // The root is initialized by the caller
+            }
+
+            var tasks = new List<Task>();
+            foreach (var obj in graph.GetObjectsAtDepth(depth))
+            {
+                tasks.Add(ObjectInitializer.InitializeAsync(obj, CancellationToken.None, test).AsTask());
+            }
+
+            if (tasks.Count > 0)
+            {
+                await AwaitInitializationAsync(Task.WhenAll(tasks), test);
+            }
+        }
     }
 
     #endregion

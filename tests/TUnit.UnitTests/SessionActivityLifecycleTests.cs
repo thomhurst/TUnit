@@ -327,7 +327,7 @@ public class SessionActivityLifecycleTests
     /// Minimal <see cref="IContextProvider"/> stub that returns a fixed
     /// <see cref="TestSessionContext"/>. Other members throw if called.
     /// </summary>
-    private sealed class StubContextProvider(TestSessionContext sessionContext) : IContextProvider
+    internal sealed class StubContextProvider(TestSessionContext sessionContext) : IContextProvider
     {
         private readonly ConcurrentDictionary<Assembly, AssemblyHookContext> _assemblyContexts = new();
         private readonly ConcurrentDictionary<Type, ClassHookContext> _classContexts = new();
@@ -371,9 +371,9 @@ public class SessionActivityLifecycleTests
 
     /// <summary>
     /// No-op <see cref="IHookDelegateBuilder"/> stub. All collection methods
-    /// return empty lists — no hooks are registered in these unit tests.
+    /// return empty lists, except for the [Before(Class)] hook a test passes in.
     /// </summary>
-    private sealed class StubHookDelegateBuilder : IHookDelegateBuilder
+    internal sealed class StubHookDelegateBuilder(NamedHookDelegate<ClassHookContext>? beforeClass = null) : IHookDelegateBuilder
     {
         public ValueTask InitializeAsync() => default;
 
@@ -398,7 +398,7 @@ public class SessionActivityLifecycleTests
         public IReadOnlyList<NamedHookDelegate<TestContext>> GetCachedBeforeEveryTestHooks() => [];
         public IReadOnlyList<NamedHookDelegate<TestContext>> GetCachedAfterEveryTestHooks() => [];
         public ValueTask<IReadOnlyList<NamedHookDelegate<ClassHookContext>>> CollectBeforeClassHooksAsync(Type testClassType) =>
-            new([]);
+            new(beforeClass is { } hook ? [hook] : []);
         public ValueTask<IReadOnlyList<NamedHookDelegate<ClassHookContext>>> CollectAfterClassHooksAsync(Type testClassType) =>
             new([]);
         public ValueTask<IReadOnlyList<NamedHookDelegate<ClassHookContext>>> CollectBeforeEveryClassHooksAsync() =>

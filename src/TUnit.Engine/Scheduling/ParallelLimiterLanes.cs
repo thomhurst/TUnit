@@ -26,8 +26,10 @@ internal readonly record struct ParallelLane(AbstractExecutableTest[] Tests, int
 /// A lane has as many workers as its limiter admits tests, so a worker that takes a slot
 /// finds the limiter free, and the remaining slots go to the other lanes.
 /// <para>
-/// The same holds while limits change: a lane under a limit that can move runs on an
-/// <see cref="ElasticLane"/>, which adds and retires workers as the limit does.
+/// The same holds while the tests run: an <see cref="ElasticLane"/> adds and retires workers as
+/// a limit moves, and adds one for each test that has given its slot back to wait for another
+/// test or its shared fixture. Under a fixed limit too: with a set number of workers, such tests
+/// would occupy them all, and no worker would be left to use the slots.
 /// </para>
 /// </remarks>
 internal static class ParallelLimiterLanes
@@ -242,16 +244,16 @@ internal static class ParallelLimiterLanes
 
         if (Split(tests, maxParallelism, lockProvider) is not { } lanes)
         {
-            // The workers number the slots, whether or not the budget is resized, so none of
-            // them queues for long and they need not wait in turn.
-            return RunLaneAsync(new ParallelLane(tests, maxParallelism), limiter, turn: null, executeTest, cancellationToken);
+            // A turn for a single lane too. Its workers number the slots, but the tests that gave
+            // a slot back come on top of them, and keyed tests queue for the same slots.
+            return ElasticLane.RunAsync(new ParallelLane(tests, maxParallelism), limiter, new SemaphoreSlim(1, 1), executeTest, cancellationToken);
         }
 
         var laneTasks = new Task[lanes.Count];
 
         for (var i = 0; i < laneTasks.Length; i++)
         {
-            laneTasks[i] = RunLaneAsync(lanes[i], limiter, new SemaphoreSlim(1, 1), executeTest, cancellationToken);
+            laneTasks[i] = ElasticLane.RunAsync(lanes[i], limiter, new SemaphoreSlim(1, 1), executeTest, cancellationToken);
         }
 
         return Task.WhenAll(laneTasks);
@@ -301,82 +303,4 @@ internal static class ParallelLimiterLanes
             limiter.Release();
         }
     }
-
-    private static Task RunLaneAsync(
-        ParallelLane lane,
-        MaxParallelismLimiter limiter,
-        SemaphoreSlim? turn,
-        Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest,
-        CancellationToken cancellationToken)
-    {
-#if NET
-        if (!limiter.Limits.IsResizable && lane.Limiter is not { IsAdaptive: true })
-        {
-            if (limiter.Report is { } report && lane.Limiter is { } constraint)
-            {
-                return RunObservedFixedLaneAsync(lane, limiter, turn, executeTest, cancellationToken, report, constraint);
-            }
-            return RunFixedLaneAsync(lane, limiter, turn, executeTest, cancellationToken);
-        }
-#endif
-
-        // A limit that can change. Also netstandard2.0, which has no Parallel.ForEachAsync.
-        return ElasticLane.RunAsync(lane, limiter, turn, executeTest, cancellationToken);
-    }
-
-#if NET
-    private static async Task RunObservedFixedLaneAsync(
-        ParallelLane lane, MaxParallelismLimiter limiter, SemaphoreSlim? turn,
-        Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest, CancellationToken token,
-        ConstraintReport report, ParallelLimitLock constraint)
-    {
-        var claimed = 0;
-        using var observation = report.ObserveLane(constraint, lane.Tests, () => Volatile.Read(ref claimed));
-        IEnumerable<AbstractExecutableTest> ObserveClaims()
-        {
-            foreach (var test in lane.Tests)
-            {
-                Interlocked.Increment(ref claimed);
-                report.LimiterChanged(constraint);
-                yield return test;
-            }
-        }
-        await RunFixedLaneAsync(lane, limiter, turn, executeTest, token, ObserveClaims()).ConfigureAwait(false);
-    }
-
-    private static Task RunFixedLaneAsync(
-        ParallelLane lane,
-        MaxParallelismLimiter limiter,
-        SemaphoreSlim? turn,
-        Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest,
-        CancellationToken cancellationToken,
-        IEnumerable<AbstractExecutableTest>? observedTests = null)
-    {
-        // MaxDegreeOfParallelism bounds this lane's workers; the shared limiter bounds the
-        // session, because the other lanes, the keyed phase and dynamic batches run
-        // concurrently with this one.
-        // An uncontended wait for a slot completes synchronously without allocating.
-        return Parallel.ForEachAsync(
-            observedTests ?? lane.Tests,
-            new ParallelOptions
-            {
-                MaxDegreeOfParallelism = lane.Workers,
-                CancellationToken = cancellationToken
-            },
-            async (test, ct) =>
-            {
-                await WaitForSlotAsync(limiter, turn, ct, test).ConfigureAwait(false);
-                test.HoldsParallelSlot = true;
-                try
-                {
-                    await executeTest(test, ct).ConfigureAwait(false);
-                }
-                finally
-                {
-                    ReleaseSlot(test, limiter);
-                }
-            }
-        );
-    }
-#endif
 }

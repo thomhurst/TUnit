@@ -49,6 +49,39 @@ public abstract class AbstractExecutableTest
     // and takes one again afterwards. Only the flow that runs the test reads or writes this.
     internal bool HoldsParallelSlot { get; set; }
 
+    // The turn of the lane whose worker took that slot, or null when the test came from no lane.
+    // The test waits for it again when it takes a slot again, so that tests which return
+    // together do not fill the queue for slots ahead of other lanes and keyed tests.
+    internal SemaphoreSlim? SlotTurn { get; set; }
+
+    // Counts the tests of that lane that wait for another test or for constraint keys before they
+    // enter their [ParallelLimiter]. Null when the test came from no lane.
+    internal System.Runtime.CompilerServices.StrongBox<int>? LaneWaitsBeforeLimiter { get; set; }
+
+    // How much keyed [NotInParallel] work is queued behind this test. It ranks the test's waits
+    // for a slot, the first one and each one after it gave the slot back. 0 without keys.
+    internal int SlotBacklog { get; set; }
+
+    // The test whose worker took the slot this test runs in: the test itself, or the test that
+    // runs it inline as a dependency. Set by TestRunner while the test executes, and null when
+    // the slot must be kept throughout or none was taken.
+    internal AbstractExecutableTest? SlotOwner { get; set; }
+
+    // Stops the wait for that slot when the test takes one again. Set with SlotOwner.
+    internal CancellationToken SlotCancellationToken { get; set; }
+
+    // Whether this test ran the initializer of a fixture, rather than waiting for one that another
+    // test ran. Such a test can own what it started (a container, say), so it keeps its slot from
+    // then on: the parallel test budget is what bounds how many of those exist at once.
+    internal bool HasRunInitializers { get; set; }
+
+    // Records a queued wait for a slot while constraint keys are held, for the constraint report.
+    internal Func<IDisposable>? ObserveSlotWait { get; set; }
+
+    // Stopwatch ticks spent without a slot while another test ran a shared fixture or hook, and
+    // while queued for a slot afterwards. Read by TestRunner when telemetry is active.
+    internal long SharedWorkWaitTicks { get; set; }
+
     // The test that added this one while it ran, or null. It can be waiting for this test, so
     // NotInParallelLock lets this test join it ahead of a queued global [NotInParallel] test.
     internal AbstractExecutableTest? AddedBy { get; init; }

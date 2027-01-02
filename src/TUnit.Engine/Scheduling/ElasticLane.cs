@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using TUnit.Core;
 
 namespace TUnit.Engine.Scheduling;
@@ -41,6 +42,9 @@ internal sealed class ElasticLane
     // a limit changes: never for a test.
     private readonly Lock _workersLock = new();
     private int _workers;
+
+    // Tests of this lane that wait for another test and have not entered the limiter yet.
+    private readonly StrongBox<int> _waitsBeforeLimiter = new();
     private bool _completed;
     private IDisposable? _observedLane;
     private Exception? _failure;
@@ -92,13 +96,27 @@ internal sealed class ElasticLane
     {
         get
         {
-            var wanted = Math.Min(_limiter.CurrentLimit, _limiterLock?.CurrentLimit ?? _mostWorkers);
+            var ownCap = _limiterLock?.CurrentLimit;
+            var wanted = Math.Min(_limiter.CurrentLimit, ownCap ?? _mostWorkers);
 
             // A worker whose test waits for another test has given its slot back. One more
             // worker for each, so that slot is used while the lane has tests queued. They
             // retire again as the waits end. Counted for the whole session, so a lane can
             // have a worker more than it can use for a moment: it waits for a slot.
-            return Math.Max(1, wanted + _limiter.DependencyWaits);
+            // Summed as long: an adaptive lane reports int.MaxValue as its limit, and a sum
+            // that wrapped negative would read as "one worker" exactly when the lane is
+            // allowed every worker it can use.
+            var withWaiters = wanted + (long) _limiter.DependencyWaits;
+
+            // Hundreds of tests of other lanes can be waiting for a shared fixture, and those of
+            // this lane wait for one inside its [ParallelLimiter]. A worker for each of them would
+            // take a slot, find the limiter full and give the slot back. Only a test that waits
+            // before it enters the limiter leaves a place there for another worker.
+            var allowed = ownCap is { } cap
+                ? Math.Min(withWaiters, cap + (long) Volatile.Read(ref _waitsBeforeLimiter.Value))
+                : withWaiters;
+
+            return (int) Math.Max(1, Math.Min(int.MaxValue, allowed));
         }
     }
 
@@ -243,6 +261,8 @@ internal sealed class ElasticLane
                 }
 
                 test.HoldsParallelSlot = true;
+                test.SlotTurn = _turn;
+                test.LaneWaitsBeforeLimiter = _waitsBeforeLimiter;
 
                 try
                 {

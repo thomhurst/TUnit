@@ -1,5 +1,7 @@
 using TUnit.Core;
 using TUnit.Core.Interfaces;
+using TUnit.Core.Tracking;
+using TUnit.Engine.Interfaces;
 using TUnit.Engine.Scheduling;
 
 namespace TUnit.UnitTests;
@@ -792,6 +794,142 @@ public class ParallelLimiterLanesTests
         }
     }
 
+    // Tests that gave their slot back return together when the fixture they waited for is ready.
+    [Test]
+    public async Task TakeSlotAgainAsync_OnlyOneTestOfALaneWaitsForASlotAtATime()
+    {
+        var limiter = new MaxParallelismLimiter(() => 1);
+        await limiter.WaitAsync(CancellationToken.None);
+        using var turn = new SemaphoreSlim(1, 1);
+
+        var returning = new Task[5];
+        for (var i = 0; i < returning.Length; i++)
+        {
+            var test = CreateTest($"returning-{i}");
+            test.SlotTurn = turn;
+            returning[i] = limiter.TakeSlotAgainAsync(test, CancellationToken.None, observeSlotWait: null).AsTask();
+        }
+
+        var keyed = limiter.WaitAsync(CancellationToken.None);
+
+        // The keyed test would hang here if all five returning tests were ahead of it.
+        limiter.Release();
+        await returning[0].WaitAsync(HangTimeout);
+        limiter.Release();
+        await keyed.WaitAsync(HangTimeout);
+        await Assert.That(returning.Count(x => x.IsCompleted)).IsEqualTo(1);
+
+        for (var i = 1; i < returning.Length; i++)
+        {
+            limiter.Release();
+            await returning[i].WaitAsync(HangTimeout);
+        }
+    }
+
+    // Without a turn, the test above says nothing about what a run does.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RunAsync_GivesTheTestsOfALaneOneTurn(bool withLimitedLane)
+    {
+        var limiter = new MaxParallelismLimiter(() => 2);
+        var unlimited = Enumerable.Range(0, 4).Select(i => CreateTest($"unlimited-{i}")).ToArray();
+        var limited = withLimitedLane
+            ? Enumerable.Range(0, 4).Select(i => CreateTest($"limited-{i}", new LimitOfOne())).ToArray()
+            : [];
+
+        await ParallelLimiterLanes.RunAsync([.. unlimited, .. limited], limiter, (_, _) => default, CancellationToken.None).WaitAsync(HangTimeout);
+
+        await Assert.That(unlimited[0].SlotTurn).IsNotNull();
+        await Assert.That(unlimited.Select(test => test.SlotTurn).Distinct().Count()).IsEqualTo(1);
+
+        if (withLimitedLane)
+        {
+            await Assert.That(limited[0].SlotTurn).IsNotNull();
+            await Assert.That(limited.Select(test => test.SlotTurn).Distinct().Count()).IsEqualTo(1);
+            await Assert.That(limited[0].SlotTurn).IsNotSameReferenceAs(unlimited[0].SlotTurn);
+        }
+    }
+
+    [Test]
+    public async Task RunAsync_WaitsOfOtherTests_AddNoWorkersBeyondTheLanesOwnLimit()
+    {
+        var limiter = new MaxParallelismLimiter(() => 8);
+        var running = 0;
+        var mostRunning = 0;
+
+        // Tests of another lane that wait for a shared fixture.
+        for (var i = 0; i < 50; i++)
+        {
+            limiter.BeginDependencyWait();
+        }
+
+        // The callback does not enter the limiter, so the tests that run at once are the
+        // workers of the lane that hold a slot.
+        var tests = Enumerable.Range(0, 200).Select(i => CreateTest($"limited-{i}", new LimitOfOne())).ToArray();
+        await ParallelLimiterLanes.RunAsync(tests, limiter, async (_, _) =>
+        {
+            InterlockedMax(ref mostRunning, Interlocked.Increment(ref running));
+            await Task.Yield();
+            Interlocked.Decrement(ref running);
+        }, CancellationToken.None, new ParallelLimitLockProvider()).WaitAsync(HangTimeout);
+
+        await Assert.That(mostRunning).IsEqualTo(1);
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(8);
+    }
+
+    // The dependency runs in another flow and ends only once the independent test has run.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RunAsync_TestThatWaitsForADependencyBeforeItsLimiter_LeavesItsPlaceToTheNext(bool resizable)
+    {
+        var limiter = new MaxParallelismLimiter(() => resizable ? new ParallelismLimits(4, 1, 8) : ParallelismLimits.Fixed(4));
+        var lockProvider = new ParallelLimitLockProvider();
+        var dependencyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var independentRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dependency = CreateTest("dependency");
+        var dependent = TestRunnerTests.CreateTest("dependent", [dependency]);
+        dependent.Context.ParallelLimiter = new LimitOfOne();
+        var independent = CreateTest("independent", new LimitOfOne());
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([dependency, dependent, independent]);
+
+        var runner = CreateRunner(async test =>
+        {
+            if (ReferenceEquals(test, dependency))
+            {
+                dependencyStarted.TrySetResult();
+                await independentRan.Task;
+            }
+            else if (ReferenceEquals(test, independent))
+            {
+                independentRan.TrySetResult();
+            }
+
+            test.SetResult(TestState.Passed);
+        }, limiter, lockProvider);
+
+        var running = runner.ExecuteTestAsync(dependency, CancellationToken.None).AsTask();
+        await dependencyStarted.Task.WaitAsync(HangTimeout);
+        var run = ParallelLimiterLanes.RunAsync([dependent, independent], limiter,
+            (test, token) => runner.ExecuteTestAsync(test, slotOwner: test, token), CancellationToken.None, lockProvider);
+
+        try
+        {
+            await independentRan.Task.WaitAsync(HangTimeout);
+        }
+        finally
+        {
+            independentRan.TrySetResult();
+        }
+
+        await Task.WhenAll(running, run).WaitAsync(HangTimeout);
+        await Assert.That(dependent.State).IsEqualTo(TestState.Passed);
+        await Assert.That(limiter.DependencyWaits).IsEqualTo(0);
+        await Assert.That(dependent.LaneWaitsBeforeLimiter!.Value).IsEqualTo(0);
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(4);
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         int current;
@@ -799,6 +937,16 @@ public class ParallelLimiterLanesTests
                && Interlocked.CompareExchange(ref target, value, current) != current)
         {
         }
+    }
+
+    private static TestRunner CreateRunner(Func<AbstractExecutableTest, Task> body, MaxParallelismLimiter limiter, ParallelLimitLockProvider lockProvider)
+        => new(new DelegateCoordinator(body), isFailFastEnabled: false, new CancellationTokenSource(),
+            ConstraintKeySchedulerTests.CreateQuietLogger(), new ObjectTracker(new(), GlobalContext.Current.Disposer),
+            lockProvider, new NotInParallelLock(), limiter);
+
+    private sealed class DelegateCoordinator(Func<AbstractExecutableTest, Task> body) : ITestCoordinator
+    {
+        public ValueTask ExecuteTestAsync(AbstractExecutableTest test, CancellationToken cancellationToken) => new(body(test));
     }
 
     private static AbstractExecutableTest CreateTest(string testId, IParallelLimit? parallelLimiter = null)

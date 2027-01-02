@@ -123,6 +123,10 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
 
         var objectTracker = new ObjectTracker(trackableObjectGraphProvider, disposer);
 
+        // One --maximum-parallel-tests budget shared by the unconstrained and keyed
+        // NotInParallel schedulers, whose phases run concurrently (#7074).
+        var maxParallelismLimiter = new MaxParallelismLimiter(() => TestScheduler.GetParallelismLimits(Logger, CommandLineOptions));
+
         // Use Lazy<T> to break circular dependency between PropertyInjector and ObjectLifecycleService
         // PropertyInjector now depends on IInitializationCallback interface (implemented by ObjectLifecycleService)
         // This follows Dependency Inversion Principle and improves testability
@@ -130,7 +134,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var lazyInitializationCallback = new Lazy<IInitializationCallback>(() => objectLifecycleServiceInstance!);
         var lazyPropertyInjector = new Lazy<PropertyInjector>(() => new PropertyInjector(lazyInitializationCallback, TestSessionId));
 
-        objectLifecycleServiceInstance = new ObjectLifecycleService(lazyPropertyInjector, objectGraphDiscoveryService, objectTracker);
+        objectLifecycleServiceInstance = new ObjectLifecycleService(lazyPropertyInjector, objectGraphDiscoveryService, objectTracker, maxParallelismLimiter);
         ObjectLifecycleService = Register(objectLifecycleServiceInstance);
 
         // Register the test argument registration service to handle object registration for shared instances
@@ -182,7 +186,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var beforeHookTaskCache = Register(new BeforeHookTaskCache());
         var afterHookPairTracker = Register(new AfterHookPairTracker());
 
-        TestExecutor = Register(new TestExecutor(hookExecutor, lifecycleCoordinator, beforeHookTaskCache, afterHookPairTracker, ContextProvider, EventReceiverOrchestrator));
+        TestExecutor = Register(new TestExecutor(hookExecutor, lifecycleCoordinator, beforeHookTaskCache, afterHookPairTracker, ContextProvider, EventReceiverOrchestrator, maxParallelismLimiter));
 
         var testStateManager = Register(new TestStateManager());
         var testContextRestorer = Register(new TestContextRestorer());
@@ -228,6 +232,8 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
 
         var testInitializer = new TestInitializer(EventReceiverOrchestrator, ObjectLifecycleService);
 
+        FailFastCancellationSource = Register(new CancellationTokenSource());
+
         // Create the new TestCoordinator that orchestrates the granular services
         var testCoordinator = Register<ITestCoordinator>(
             new TestCoordinator(
@@ -238,22 +244,18 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
                 testInitializer,
                 objectTracker,
                 Logger,
-                EventReceiverOrchestrator));
+                EventReceiverOrchestrator,
+                FailFastCancellationSource.Token));
 
         // Create the HookOrchestratingTestExecutorAdapter
         // Note: We'll need to update this to handle dynamic dependencies properly
         var sessionUid = context.Request.Session.SessionUid;
         var isFailFastEnabled = CommandLineOptions.TryGetOptionArgumentList(FailFastCommandProvider.FailFast, out _);
-        FailFastCancellationSource = Register(new CancellationTokenSource());
 #if NET
         DiscoveryService.Impact.FailFast = FailFastCancellationSource.Token;
 #endif
 
         var notInParallelLock = Register(new NotInParallelLock());
-
-        // One --maximum-parallel-tests budget shared by the unconstrained and keyed
-        // NotInParallel schedulers, whose phases run concurrently (#7074).
-        var maxParallelismLimiter = new MaxParallelismLimiter(() => TestScheduler.GetParallelismLimits(Logger, CommandLineOptions));
 
         var testRunner = Register(
             new TestRunner(

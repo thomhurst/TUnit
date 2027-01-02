@@ -239,7 +239,7 @@ public class ObjectInitializerTests
         var lifecycle = (ObjectLifecycleService)TestContext.Current!.ServiceProvider.GetService(typeof(ObjectLifecycleService))!;
         var argument = new ArgumentWithAmbientState();
 
-        await lifecycle.InitializeObjectForExecutionAsync(argument);
+        await lifecycle.InitializeObjectForExecutionAsync(argument, TestContext.Current);
 
         await Assert.That(argument.GetterCalled).IsTrue();
         await Assert.That(argument.ValueAtInitialization).IsEqualTo("original");
@@ -456,7 +456,7 @@ public class ObjectInitializerTests
     {
         public bool IsInitialized => false;
         public override Task InitializeAsync() => throw new InvalidOperationException("The attempt initializer should run.");
-        public ValueTask InitializeForTestAttemptAsync(TestContext context, CancellationToken cancellationToken) => new(WaitForCancellationAsync(cancellationToken));
+        public ValueTask InitializeForTestAttemptAsync(TestContext context, AbstractExecutableTest? test, CancellationToken cancellationToken) => new(WaitForCancellationAsync(cancellationToken));
     }
 
     private class CancellableInitializer : IAsyncInitializer

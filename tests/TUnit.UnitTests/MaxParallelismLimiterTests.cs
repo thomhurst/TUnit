@@ -35,6 +35,26 @@ public class MaxParallelismLimiterTests
         await Assert.That(slots.AvailableSlots).IsEqualTo(2);
     }
 
+    [Test]
+    public async Task TakeSlotAgain_KeepsTheRankOfALongKeyedChain()
+    {
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(1, 1, 2) { PreferKeyedChains = true });
+        limiter.EnableKeyedAdmission();
+        await limiter.WaitAsync(CancellationToken.None);
+
+        var older = limiter.WaitAsync(CancellationToken.None, TestRunnerTests.CreateTest("older"));
+        var chained = TestRunnerTests.CreateTest("chained");
+        chained.SlotBacklog = 9;
+        var returning = limiter.TakeSlotAgainAsync(chained, CancellationToken.None, observeSlotWait: null).AsTask();
+
+        limiter.Release();
+        await returning.WaitAsync(TimeSpan.FromMinutes(1));
+        await Assert.That(older.IsCompleted).IsFalse();
+
+        limiter.Release();
+        await older.WaitAsync(TimeSpan.FromMinutes(1));
+    }
+
     private static MaxParallelismLimiter CreateAdaptive(int initial = 2, int minimum = 1, int maximum = 8)
         => new(() => new ParallelismLimits(initial, minimum, maximum));
 

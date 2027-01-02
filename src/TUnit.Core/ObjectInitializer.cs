@@ -54,11 +54,16 @@ internal static class ObjectInitializer
     /// </summary>
     /// <param name="obj">The object to potentially initialize.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    internal static ValueTask InitializeAsync(object? obj, CancellationToken cancellationToken = default)
+    /// <param name="test">
+    /// The test that needs the object, which is told when this call is what runs the initializer.
+    /// Passed in because <see cref="TestContext.Current"/> can be another test's here: hooks
+    /// replay the context they were captured in.
+    /// </param>
+    internal static ValueTask InitializeAsync(object? obj, CancellationToken cancellationToken = default, AbstractExecutableTest? test = null)
     {
         if (obj is ITestAttemptInitializer attemptInitializer && TestContext.Current is { } context)
         {
-            var initialization = attemptInitializer.InitializeForTestAttemptAsync(context, cancellationToken);
+            var initialization = attemptInitializer.InitializeForTestAttemptAsync(context, test, cancellationToken);
             return cancellationToken.CanBeCanceled && !initialization.IsCompletedSuccessfully
                 ? new ValueTask(initialization.AsTask().WaitAsync(cancellationToken))
                 : initialization;
@@ -69,7 +74,7 @@ internal static class ObjectInitializer
             return default;
         }
 
-        return InitializeCoreAsync(obj, asyncInitializer, cancellationToken);
+        return InitializeCoreAsync(obj, asyncInitializer, cancellationToken, test);
     }
 
     // The test owns this fixture. Cancellation may stop its work, but disposal must wait for the
@@ -78,7 +83,7 @@ internal static class ObjectInitializer
     {
         if (fixture is ITestAttemptInitializer attemptInitializer)
         {
-            return attemptInitializer.InitializeForTestAttemptAsync(context, cancellationToken);
+            return attemptInitializer.InitializeForTestAttemptAsync(context, test: null, cancellationToken);
         }
 
         return fixture is IAsyncInitializer initializer ? InitializeCoreAsync(fixture, initializer, CancellationToken.None) : default;
@@ -128,7 +133,8 @@ internal static class ObjectInitializer
     private static async ValueTask InitializeCoreAsync(
         object obj,
         IAsyncInitializer asyncInitializer,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AbstractExecutableTest? test = null)
     {
         if (!InitializationTasks.TryGetValue(obj, out var initializationTask))
         {
@@ -140,6 +146,7 @@ internal static class ObjectInitializer
             {
                 // Only the caller that published the task runs InitializeAsync - inline up to its
                 // first await, as before, but with no lock held (#6904).
+                test?.HasRunInitializers = true;
                 _ = RunInitializerAsync(asyncInitializer, completionSource);
             }
         }

@@ -1,4 +1,5 @@
 ﻿using TUnit.Core;
+using TUnit.Engine.Scheduling;
 
 namespace TUnit.Engine.Services.TestExecution;
 
@@ -27,7 +28,8 @@ internal static class RetryHelper
                     return;
                 }
 
-                if (attempt >= maxRetries)
+                // The run is over, so another attempt would be cancelled in the same place.
+                if (attempt >= maxRetries || ex is ParallelSlotWaitCanceledException)
                 {
                     throw;
                 }

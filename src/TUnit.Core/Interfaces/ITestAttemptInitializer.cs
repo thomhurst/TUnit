@@ -9,5 +9,7 @@ internal interface ITestAttemptInitializer : IAsyncInitializer
 {
     bool IsInitialized { get; }
     // Return the entire operation, including cleanup on cancellation. ObjectInitializer handles cancellable waits for shared callers.
-    ValueTask InitializeForTestAttemptAsync(TestContext context, CancellationToken cancellationToken);
+    // Set HasRunInitializers on the test, if given, only when this call starts the initializer, before it does:
+    // a test that waits for another test's initialization gives up its parallel slot meanwhile.
+    ValueTask InitializeForTestAttemptAsync(TestContext context, AbstractExecutableTest? test, CancellationToken cancellationToken);
 }

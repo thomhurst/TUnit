@@ -246,7 +246,7 @@ internal sealed class TestScheduler : ITestScheduler
         // Fail-fast is the user's request to stop after a failure, so its unstarted tests are
         // skipped; any other cancellation aborted the run, so those tests are cancelled.
         var skipReason = _testRunner.IsFailFastTriggered
-            ? "Test was not run because --fail-fast stopped the test run after a failure"
+            ? TestRunner.FailFastSkipReason
             : null;
 
         foreach (var test in executableTests)
