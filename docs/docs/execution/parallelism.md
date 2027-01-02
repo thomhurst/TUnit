@@ -266,7 +266,7 @@ TUNIT_ADAPTIVE_PARALLELISM=1 dotnet run --project MyTests
 
 You can also set `context.Settings.Parallelism.Adaptive = true` in a `[Before(HookType.TestDiscovery)]` hook.
 
-Adaptive parallelism does not change the order in which tests start. With or without it, keyed `[NotInParallel]` tests start before unconstrained tests of equal `[ExecutionPriority]`, so tests that must run one after another begin early.
+With or without adaptive parallelism, TUnit tries ungrouped keyed `[NotInParallel]` tests before unconstrained tests of equal `[ExecutionPriority]`, so tests that must run one after another can begin early. This is a priority, not a guaranteed start order: dependencies, and keys, limiters or slots that are still taken, can let other tests start first.
 
 The run starts at the limit a run without adaptive parallelism uses: `--maximum-parallel-tests` when you set it, or 2 x the processor count. A move away from that limit has to pay for itself. TUnit measures throughput, changes the limit, measures again, and puts the limit back if the change did not help. Ordinarily a trial starts once two measurements in a row agree, so a suite whose throughput is still changing (a shared fixture starting, for example) is left alone until it settles.
 
