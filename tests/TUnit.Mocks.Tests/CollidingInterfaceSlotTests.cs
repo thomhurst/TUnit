@@ -1,8 +1,4 @@
 using TUnit.Mocks.Exceptions;
-using NumberSurface = TUnit.Mocks.Generated.TUnit_Mocks_Tests_SlotBlocked__TUnit_Mocks_Tests_ISlotNumber_MockMemberExtensions;
-using SequenceSurface = TUnit.Mocks.Generated.TUnit_Mocks_Tests_ISlotRoot__TUnit_Mocks_Tests_ISlotSequence_MockMemberExtensions;
-using NumbersSurface = TUnit.Mocks.Generated.TUnit_Mocks_Tests_ISlotRoot__TUnit_Mocks_Tests_ISlotInts_MockMemberExtensions;
-using AgainSurface = TUnit.Mocks.Generated.TUnit_Mocks_Tests_SlotBlocked__TUnit_Mocks_Tests_ISlotNumberAgain_MockMemberExtensions;
 
 #if NET8_0_OR_GREATER
 [assembly: TUnit.Mocks.GenerateMock(typeof(TUnit.Mocks.Tests.IStaticSlots))]
@@ -333,18 +329,19 @@ public class CollidingInterfaceSlotTests
     {
         var mock = Mock.Of<SlotBlocked, ISlotNumber, ISlotNumberAgain>(behavior);
 
-        // Both interfaces' surfaces have the same names here, so the calls have to name one of them.
-        AgainSurface.Get<Guid>(mock).Returns(42);
-        AgainSurface.Find(mock, 1).Returns(43);
-        AgainSurface.get_Tag(mock).Returns(44);
+        // Both interfaces are additional on SlotBlocked; ISlotNumber keeps the unprefixed surface
+        // and ISlotNumberAgain gets the interface-prefixed surface (#8273).
+        mock.ISlotNumberAgain_Get<Guid>().Returns(42);
+        mock.ISlotNumberAgain_Find(1).Returns(43);
+        mock.ISlotNumberAgain_Tag.Returns(44);
 
         await AssertNumbers((ISlotNumber)mock.Object, (ISlotNumberAgain)mock.Object);
         await Assert.That(mock.Object.Find(1)).IsEqualTo(-1);
 
-        NumberSurface.Get<Guid>(mock).WasCalled(Times.Exactly(3));
-        AgainSurface.Get<Guid>(mock).WasCalled(Times.Exactly(3));
-        NumberSurface.Find(mock, 1).WasCalled(Times.Exactly(3));
-        NumberSurface.get_Tag(mock).WasCalled(Times.Exactly(3));
+        mock.Get<Guid>().WasCalled(Times.Exactly(3));
+        mock.ISlotNumberAgain_Get<Guid>().WasCalled(Times.Exactly(3));
+        mock.Find(1).WasCalled(Times.Exactly(3));
+        mock.Tag.WasCalled(Times.Exactly(3));
         Mock.VerifyNoOtherCalls(mock);
     }
 
@@ -451,17 +448,17 @@ public class CollidingInterfaceSlotTests
     {
         int[] numbers = [1, 2];
         var pair = Mock.Of<ISlotRoot, ISlotSequence>();
-        SequenceSurface.All(pair).Returns(numbers);
+        pair.ISlotSequence_All().Returns(numbers);
         await Assert.That(ReferenceEquals(((ISlotSequence)pair.Object).All(), numbers)).IsTrue();
 
         var three = Mock.Of<ISlotRoot, ISlotInts, ISlotSequence>();
-        NumbersSurface.All(three).Returns(numbers);
+        three.All().Returns(numbers);
         three.Count().Returns(2);
         await Assert.That(ReferenceEquals(((ISlotSequence)three.Object).All(), numbers)).IsTrue();
         await Assert.That(((ISlotSequence)three.Object).Count()).IsEqualTo(2);
 
         // Here ISlotSequence.All calls ISlotInts.All, so its own setup would be ignored.
-        await Assert.That(() => { SequenceSurface.All(three); }).Throws<InvalidOperationException>();
+        await Assert.That(() => { three.ISlotSequence_All(); }).Throws<InvalidOperationException>();
     }
 
     /// <summary>

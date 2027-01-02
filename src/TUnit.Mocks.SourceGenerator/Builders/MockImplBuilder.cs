@@ -110,11 +110,12 @@ internal static class MockImplBuilder
             }
 
             // Events — skip static abstract (they're in bridge DIMs)
+            var emittedEventRaises = new HashSet<string>(System.StringComparer.Ordinal);
             foreach (var evt in model.Events)
             {
                 if (evt.IsStaticAbstract) continue;
                 writer.AppendLine();
-                GenerateEvent(writer, evt);
+                GenerateEvent(writer, evt, emitRaiseMethod: emittedEventRaises.Add(evt.Name));
             }
 
             // IRaisable.RaiseEvent dispatch
@@ -549,16 +550,18 @@ internal static class MockImplBuilder
             }
 
             // Events — skip static abstract (they're in bridge DIMs)
+            var emittedEventRaises = new HashSet<string>(System.StringComparer.Ordinal);
             foreach (var evt in model.Events)
             {
                 if (evt.IsStaticAbstract) continue;
                 writer.AppendLine();
                 if (evt.OwnerTypeIndex > 0)
                 {
-                    GenerateEvent(writer, evt);
+                    GenerateEvent(writer, evt, emitRaiseMethod: emittedEventRaises.Add(evt.Name));
                 }
                 else
                 {
+                    emittedEventRaises.Add(evt.Name);
                     GeneratePartialEvent(writer, evt);
                 }
             }
@@ -1300,22 +1303,36 @@ internal static class MockImplBuilder
         return $"new object?[] {{ {args} }}";
     }
 
-    private static void GenerateEvent(CodeWriter writer, MockEventModel evt)
+    private static void GenerateEvent(CodeWriter writer, MockEventModel evt, bool emitRaiseMethod = true)
     {
+        var backingField = evt.ExplicitInterfaceName is not null
+            ? $"_backing_{GetSafeName(evt.ExplicitInterfaceName)}_{evt.Name}"
+            : $"_backing_{evt.Name}";
+
         // Backing delegate field
-        writer.AppendLine($"private {evt.EventHandlerTypeNonNullable}? _backing_{evt.Name};");
+        writer.AppendLine($"private {evt.EventHandlerTypeNonNullable}? {backingField};");
         writer.AppendLine();
 
         // Event add/remove accessors
         writer.AppendLineIfNotEmpty(evt.ObsoleteAttribute);
-        writer.AppendLine($"public event {evt.EventHandlerTypeNonNullable}? {EscapeIdentifier(evt.Name)}");
+        if (evt.ExplicitInterfaceName is not null)
+        {
+            writer.AppendLine($"event {evt.EventHandlerType} {evt.ExplicitInterfaceName}.{EscapeIdentifier(evt.Name)}");
+        }
+        else
+        {
+            writer.AppendLine($"public event {evt.EventHandlerTypeNonNullable}? {EscapeIdentifier(evt.Name)}");
+        }
         writer.OpenBrace();
-        writer.AppendLine($"add {{ _backing_{evt.Name} += value; _engine.RecordEventSubscription(\"{evt.Name}\", true); }}");
-        writer.AppendLine($"remove {{ _backing_{evt.Name} -= value; _engine.RecordEventSubscription(\"{evt.Name}\", false); }}");
+        writer.AppendLine($"add {{ {backingField} += value; _engine.RecordEventSubscription(\"{evt.Name}\", true); }}");
+        writer.AppendLine($"remove {{ {backingField} -= value; _engine.RecordEventSubscription(\"{evt.Name}\", false); }}");
         writer.CloseBrace();
-        writer.AppendLine();
 
-        GenerateEventRaiseMethod(writer, evt);
+        if (emitRaiseMethod)
+        {
+            writer.AppendLine();
+            GenerateEventRaiseMethod(writer, evt, backingField);
+        }
     }
 
     private static void GeneratePartialEvent(CodeWriter writer, MockEventModel evt)
@@ -1336,8 +1353,9 @@ internal static class MockImplBuilder
         GenerateEventRaiseMethod(writer, evt);
     }
 
-    private static void GenerateEventRaiseMethod(CodeWriter writer, MockEventModel evt)
+    private static void GenerateEventRaiseMethod(CodeWriter writer, MockEventModel evt, string? backingField = null)
     {
+        backingField ??= $"_backing_{evt.Name}";
         writer.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
         var raiseParams = EventRaiserBuilder.GetParameters(evt);
         var raiseAccessModifier = evt.IsSignatureAccessibleFromAssembly ? "internal" : "private";
@@ -1349,7 +1367,7 @@ internal static class MockImplBuilder
                 writer.AppendLine($"{parameter.Name} = default!;");
             }
 
-            writer.AppendLine($"_backing_{evt.Name}?.Invoke({evt.InvokeArgs});");
+            writer.AppendLine($"{backingField}?.Invoke({evt.InvokeArgs});");
         }
     }
 
@@ -1360,8 +1378,16 @@ internal static class MockImplBuilder
         writer.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
         using (writer.Block("public void RaiseEvent(string eventName, object? args)"))
         {
-            var instanceEvents = model.Events.Where(e => !e.IsStaticAbstract).ToArray();
-            if (instanceEvents.Length == 0)
+            var instanceEvents = new List<MockEventModel>();
+            var seenEventNames = new HashSet<string>(System.StringComparer.Ordinal);
+            foreach (var evt in model.Events)
+            {
+                if (!evt.IsStaticAbstract && seenEventNames.Add(evt.Name))
+                {
+                    instanceEvents.Add(evt);
+                }
+            }
+            if (instanceEvents.Count == 0)
             {
                 writer.AppendLine("throw new global::System.InvalidOperationException($\"No event named '{eventName}' exists on this mock.\");");
             }

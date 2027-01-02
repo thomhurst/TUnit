@@ -13,6 +13,18 @@ internal static class EventRaiserBuilder
     internal static bool NeedsInterface(MockEventModel evt)
         => evt.RequiresTypedRaise && evt.IsSignatureAccessibleFromAssembly && !evt.IsStaticAbstract;
 
+    private static IEnumerable<MockEventModel> GetDistinctTypedEvents(MockTypeModel model)
+    {
+        var seen = new HashSet<string>(System.StringComparer.Ordinal);
+        foreach (var evt in model.Events)
+        {
+            if (NeedsInterface(evt) && seen.Add(evt.Name))
+            {
+                yield return evt;
+            }
+        }
+    }
+
     /// <summary>The raiser interface's name without its type parameter list.</summary>
     private static string GetInterfaceBaseName(MockTypeModel model, MockEventModel evt)
     {
@@ -48,7 +60,7 @@ internal static class EventRaiserBuilder
         => $"global::{MockImplBuilder.MemberSurfaceNamespace}.{GetInterfaceName(model, evt)}";
 
     public static string GetBaseInterfaces(MockTypeModel model)
-        => string.Concat(model.Events.Where(NeedsInterface).Select(evt => ", " + GetInterfaceType(model, evt)));
+        => string.Concat(GetDistinctTypedEvents(model).Select(evt => ", " + GetInterfaceType(model, evt)));
 
     public static string GetParameters(MockEventModel evt)
         => string.Join(", ", evt.RaiseParameterList.Select(p => $"{p.Direction.KeywordPrefix()}{p.FullyQualifiedType} {p.Name}"));
@@ -70,7 +82,7 @@ internal static class EventRaiserBuilder
             return;
         }
 
-        foreach (var evt in model.Events.Where(NeedsInterface))
+        foreach (var evt in GetDistinctTypedEvents(model))
         {
             // A raise parameter whose type (or a type argument of it) is internal cannot appear on
             // a public interface member (CS0051), and neither can a constraint clause naming an
@@ -92,7 +104,7 @@ internal static class EventRaiserBuilder
 
     public static void EmitImplementations(CodeWriter writer, MockTypeModel model)
     {
-        foreach (var evt in model.Events.Where(NeedsInterface))
+        foreach (var evt in GetDistinctTypedEvents(model))
         {
             writer.AppendLine($"void {GetInterfaceType(model, evt)}.Raise({GetParameters(evt)}) => Raise_{evt.Name}({GetArguments(evt)});");
             writer.AppendLine();

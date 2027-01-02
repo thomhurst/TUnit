@@ -237,7 +237,7 @@ internal static class MockWrapperTypeBuilder
     /// </summary>
     private static bool HasExplicitSiblingSlot(MockMemberModel member, MockTypeModel model)
         => member.ExplicitInterfaceName is null
-            && (member.IsProperty || member.IsIndexer
+            && ((member.IsProperty || member.IsIndexer
                 ? model.Properties.Any(other => other.ExplicitInterfaceName is not null
                     && !other.IsStaticAbstract
                     && other.IsIndexer == member.IsIndexer
@@ -246,7 +246,11 @@ internal static class MockWrapperTypeBuilder
                     && !other.IsStaticAbstract
                     && other.Name == member.Name
                     && other.TypeParameters.Length == member.TypeParameters.Length
-                    && other.Parameters.Length == member.Parameters.Length));
+                    && other.Parameters.Length == member.Parameters.Length))
+                || (!member.IsIndexer && (
+                    (!member.IsProperty && model.Properties.Any(other => other.ExplicitInterfaceName is not null && !other.IsStaticAbstract && !other.IsIndexer && other.Name == member.Name))
+                    || (member.IsProperty && model.Methods.Any(other => other.ExplicitInterfaceName is not null && !other.IsStaticAbstract && other.Name == member.Name))
+                    || model.Events.Any(other => other.ExplicitInterfaceName is not null && !other.IsStaticAbstract && other.Name == member.Name))));
 
     private static string GetAccessorObsoletePrefix(string obsoleteAttribute)
         => obsoleteAttribute.Length > 0 ? obsoleteAttribute + " " : "";
@@ -254,10 +258,14 @@ internal static class MockWrapperTypeBuilder
     private static void GenerateEventForwarding(CodeWriter writer, MockEventModel evt, MockTypeModel model)
     {
         var interfaceName = evt.ExplicitInterfaceName ?? evt.DeclaringInterfaceName ?? model.FullyQualifiedName;
-        // Event forwards historically target the untyped `Object`; only cast when the event also
-        // satisfies other slots, to avoid an ambiguous `Object.Evt` (diamond) while keeping output
-        // unchanged for the common single-slot case (#6252).
-        var target = evt.AdditionalExplicitInterfaceNames.Length > 0 ? CastTarget(interfaceName) : "Object";
+        // Event forwards historically target the untyped `Object`; cast when the event is explicit,
+        // satisfies additional slots, or shares its name with an explicit sibling member to avoid
+        // ambiguous `Object.Evt` (CS0229) while keeping output unchanged for the common case (#6252).
+        var target = evt.ExplicitInterfaceName is not null
+            || evt.AdditionalExplicitInterfaceNames.Length > 0
+            || HasExplicitSiblingEvent(evt, model)
+            ? CastTarget(interfaceName)
+            : "Object";
         EmitEventForward(writer, evt, interfaceName, target);
 
         foreach (var extra in evt.AdditionalExplicitInterfaceNames)
@@ -266,6 +274,11 @@ internal static class MockWrapperTypeBuilder
             EmitEventForward(writer, evt, extra, CastTarget(extra));
         }
     }
+
+    private static bool HasExplicitSiblingEvent(MockEventModel evt, MockTypeModel model)
+        => model.Events.Any(other => other.ExplicitInterfaceName is not null && !other.IsStaticAbstract && other.Name == evt.Name)
+            || model.Methods.Any(other => other.ExplicitInterfaceName is not null && !other.IsStaticAbstract && other.Name == evt.Name)
+            || model.Properties.Any(other => other.ExplicitInterfaceName is not null && !other.IsStaticAbstract && !other.IsIndexer && other.Name == evt.Name);
 
     private static void EmitEventForward(CodeWriter writer, MockEventModel evt, string interfaceName, string target)
     {

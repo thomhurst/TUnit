@@ -38,7 +38,10 @@ internal static class MemberDiscovery
         /// </summary>
         public readonly Dictionary<string, int?> SeenFullMethods = new();
         public readonly Dictionary<string, int?> SeenProperties = new();
-        public readonly HashSet<string> SeenEvents = new();
+        public readonly Dictionary<string, int?> SeenEvents = new();
+        public readonly HashSet<string> SeenPublicMethodNames = new(System.StringComparer.Ordinal);
+        public readonly HashSet<string> SeenPublicPropertyNames = new(System.StringComparer.Ordinal);
+        public readonly HashSet<string> SeenPublicEventNames = new(System.StringComparer.Ordinal);
         /// <summary>
         /// Explicit interface impls collected for members blocked by a non-mockable class member,
         /// keyed "interfaceFqn|memberKey". Prevents duplicate explicit impls when the same base
@@ -329,6 +332,7 @@ internal static class MemberDiscovery
 
                     case IPropertySymbol property when !property.IsIndexer:
                     {
+                        state.SeenPublicPropertyNames.Add(property.Name);
                         var key = $"P:{property.Name}";
                         if (state.SeenProperties.TryGetValue(key, out var existingIndex))
                         {
@@ -368,10 +372,20 @@ internal static class MemberDiscovery
                         }
                         else
                         {
-                            var explicitName = RequiresExplicitImpl(primaryClassSymbol, property) ? interfaceFqn : null;
-                            if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}");
-                            state.SeenProperties[key] = state.Properties.Count;
-                            state.Properties.Add(Tag(CreatePropertyModel(property, ref state.MemberIdCounter, explicitName, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                            var nameClashes = state.SeenPublicMethodNames.Contains(property.Name)
+                                || state.SeenPublicEventNames.Contains(property.Name);
+                            if (nameClashes)
+                            {
+                                AddExplicitProperty(property, key, interfaceFqn, compilationAssembly, compilation, state, ownerTypeIndex);
+                            }
+                            else
+                            {
+                                var explicitName = RequiresExplicitImpl(primaryClassSymbol, property) ? interfaceFqn : null;
+                                if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}");
+                                else state.SeenPublicPropertyNames.Add(property.Name);
+                                state.SeenProperties[key] = state.Properties.Count;
+                                state.Properties.Add(Tag(CreatePropertyModel(property, ref state.MemberIdCounter, explicitName, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                            }
                         }
                         break;
                     }
@@ -421,18 +435,43 @@ internal static class MemberDiscovery
                     case IEventSymbol evt:
                     {
                         var key = $"E:{evt.Name}";
-                        if (!state.SeenEvents.Add(key))
+                        if (state.SeenEvents.TryGetValue(key, out var existingIndex))
                         {
-                            // Distinct event slot hidden by `new` (or inherited twice) — the wrapper
-                            // needs its own explicit forward for it too (#6252).
-                            if (primaryClassSymbol is null)
+                            if (existingIndex.HasValue
+                                && !state.Events[existingIndex.Value].IsStaticAbstract
+                                && state.Events[existingIndex.Value].EventHandlerTypeNonNullable == evt.Type.GetFullyQualifiedNameWithNullability().TrimEnd('?'))
                             {
-                                RecordAdditionalWrapperInterfaceForEvent(state.Events, evt.Name, interfaceFqn);
+                                // Distinct event slot hidden by `new` (or inherited twice) — the wrapper
+                                // needs its own explicit forward for it too (#6252).
+                                if (primaryClassSymbol is null)
+                                {
+                                    RecordAdditionalWrapperInterfaceForEvent(state.Events, evt.Name, interfaceFqn);
+                                }
+                            }
+                            else if ((existingIndex.HasValue || primaryClassSymbol is not null)
+                                && state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
+                            {
+                                // Different handler type (CS0738), static abstract collision, or blocked by a
+                                // non-mockable class event: implement explicitly for this interface slot.
+                                state.Events.Add(Tag(CreateEventModel(evt, interfaceFqn, interfaceFqn, compilation: compilation), ownerTypeIndex));
                             }
                             continue;
                         }
 
-                        var explicitName = RequiresExplicitImpl(primaryClassSymbol, evt) ? interfaceFqn : null;
+                        var explicitName = RequiresExplicitImpl(primaryClassSymbol, evt)
+                            || state.SeenPublicMethodNames.Contains(evt.Name)
+                            || state.SeenPublicPropertyNames.Contains(evt.Name)
+                            ? interfaceFqn
+                            : null;
+                        if (explicitName is not null)
+                        {
+                            if (!state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}")) continue;
+                        }
+                        else
+                        {
+                            state.SeenEvents[key] = state.Events.Count;
+                            state.SeenPublicEventNames.Add(evt.Name);
+                        }
                         state.Events.Add(Tag(CreateEventModel(evt, explicitName, interfaceFqn, compilation: compilation), ownerTypeIndex));
                         break;
                     }
@@ -472,8 +511,18 @@ internal static class MemberDiscovery
         int ownerTypeIndex, INamedTypeSymbol? primaryClassSymbol)
     {
         var fullKey = GetFullMethodKey(method);
+        var nameBlockedByNonMethod = state.SeenPublicPropertyNames.Contains(method.Name)
+            || state.SeenPublicEventNames.Contains(method.Name);
         if (!state.SeenMethods.TryGetValue(GetMethodKey(method), out var existing))
         {
+            if (nameBlockedByNonMethod)
+            {
+                if (state.SeenExplicitImpls.Contains($"{interfaceFqn}|{fullKey}")) return new(MethodSlotKind.AnsweredByClass);
+                int? explicitSharedId = state.SeenFullMethods.TryGetValue(fullKey, out var idx) && idx is { } foundIdx && foundIdx >= 0
+                    ? state.Methods[foundIdx].MemberId
+                    : null;
+                return new(MethodSlotKind.Explicit, SharedMemberId: explicitSharedId);
+            }
             return new(RequiresExplicitImpl(primaryClassSymbol, method) ? MethodSlotKind.Explicit : MethodSlotKind.Public);
         }
 
@@ -499,6 +548,7 @@ internal static class MemberDiscovery
         // the public method if that accepts its type arguments and returns something it can return.
         if (existing.Method is not null
             && state.Methods[existing.Index] is { ExplicitInterfaceName: null } target
+            && HasMatchingRefKinds(existing.Method, method)
             && AcceptsTypeArgumentsOf(target, method))
         {
             if (GetSignatureKey(existing.Method) == GetSignatureKey(method)
@@ -530,6 +580,7 @@ internal static class MemberDiscovery
 
         var explicitName = slot.Kind == MethodSlotKind.Public ? null : interfaceFqn;
         if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{fullKey}");
+        else state.SeenPublicMethodNames.Add(method.Name);
 
         var model = CreateMethodModel(method, ref state.MemberIdCounter, explicitName, interfaceFqn,
             explicitInterfaceCanDelegate: slot.Kind == MethodSlotKind.ExplicitDelegate, compilation: compilation,
@@ -587,11 +638,13 @@ internal static class MemberDiscovery
                     var sealedKey = GetMethodKey(sealedMethod);
                     MarkFullMethodSeen(sealedMethod, sealedKey);
                     seenMethods.TryAdd(sealedKey, NonMockableEntry);
+                    state.SeenPublicMethodNames.Add(sealedMethod.Name);
                     continue;
                 }
                 if (member is IPropertySymbol { IsSealed: true } sealedProp)
                 {
                     seenProperties.TryAdd($"P:{sealedProp.Name}", null);
+                    if (!sealedProp.IsIndexer) state.SeenPublicPropertyNames.Add(sealedProp.Name);
                     continue;
                 }
 
@@ -605,6 +658,7 @@ internal static class MemberDiscovery
                 {
                     case IMethodSymbol method when method.MethodKind == MethodKind.Ordinary:
                     {
+                        state.SeenPublicMethodNames.Add(method.Name);
                         var key = GetMethodKey(method);
                         // Seed both seen sets so the interface loop doesn't re-add class members
                         MarkFullMethodSeen(method, key);
@@ -631,6 +685,7 @@ internal static class MemberDiscovery
 
                     case IPropertySymbol property when !property.IsIndexer:
                     {
+                        state.SeenPublicPropertyNames.Add(property.Name);
                         var key = $"P:{property.Name}";
                         if (property.IsAbstract || property.IsVirtual || property.IsOverride)
                         {
@@ -681,15 +736,17 @@ internal static class MemberDiscovery
 
                     case IEventSymbol evt:
                     {
+                        state.SeenPublicEventNames.Add(evt.Name);
                         var key = $"E:{evt.Name}";
                         if (evt.IsAbstract || evt.IsVirtual || evt.IsOverride)
                         {
-                            if (!seenEvents.Add(key)) continue;
+                            if (seenEvents.ContainsKey(key)) continue;
+                            seenEvents[key] = events.Count;
                             events.Add(CreateEventModel(evt, null, compilationAssembly: compilationAssembly, compilation: compilation));
                         }
                         else
                         {
-                            seenEvents.Add(key);
+                            seenEvents.TryAdd(key, null);
                         }
                         break;
                     }
@@ -1479,11 +1536,34 @@ internal static class MemberDiscovery
 
     private static string GetSignatureKey(IMethodSymbol method, bool positionalReturnType = false)
     {
-        var methodKey = GetMethodKey(method);
-        if (!positionalReturnType) return $"{methodKey}:{method.ReturnType.GetFullyQualifiedName()}";
-
         using var positionalNames = MethodTypeParameterRenames.EnterPositional(method);
-        return $"{methodKey}:{method.ReturnType.GetFullyQualifiedName()}";
+        var paramTypes = string.Join(',', method.Parameters.Select(p =>
+            p.Type.GetFullyQualifiedName() + FormatRefKindKey(p.RefKind)));
+        var typeParams = method.TypeParameters.Length > 0 ? $"`{method.TypeParameters.Length.ToString(CultureInfo.InvariantCulture)}" : "";
+        var prefix = $"M:{method.Name}{typeParams}({paramTypes})";
+        if (positionalReturnType) return $"{prefix}:{method.ReturnType.GetFullyQualifiedName()}";
+
+        positionalNames.Dispose();
+        return $"{prefix}:{method.ReturnType.GetFullyQualifiedName()}";
+    }
+
+    private static string FormatRefKindKey(RefKind refKind) => refKind switch
+    {
+        RefKind.None => "",
+        RefKind.Ref => "&ref",
+        RefKind.Out => "&out",
+        RefKind.In => "&in",
+        _ => $"&{((int)refKind).ToString(CultureInfo.InvariantCulture)}"
+    };
+
+    private static bool HasMatchingRefKinds(IMethodSymbol first, IMethodSymbol second)
+    {
+        if (first.Parameters.Length != second.Parameters.Length) return false;
+        for (var i = 0; i < first.Parameters.Length; i++)
+        {
+            if (first.Parameters[i].RefKind != second.Parameters[i].RefKind) return false;
+        }
+        return true;
     }
 
     /// <summary>Whether <paramref name="target"/> can be called with every type argument that <paramref name="method"/> allows.</summary>
