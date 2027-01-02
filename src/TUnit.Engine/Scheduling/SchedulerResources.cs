@@ -556,36 +556,47 @@ internal sealed class RunResources(
     /// its keys and mode, because its teardown can run After(Class/Assembly) hooks and dispose
     /// fixtures, but no slot, limiter place or scope.
     /// </summary>
-    public List<SchedulerResource> For(SchedulerNode node)
+    public SchedulerResource[] For(SchedulerNode node)
     {
-        var resources = new List<SchedulerResource>(node.Scopes.Count + node.Keys.Count + 3);
+        // Sized exactly, as every node of the run gets one.
+        var count = node.Keys.Count + 1;
         if (!node.OnlyReportsSkip)
         {
-            foreach (var scope in node.Scopes)
+            count += node.Scopes.Count + (node.Limiter is null ? 1 : 2);
+        }
+
+        // By index: a foreach over the lists' interface would allocate an enumerator per test.
+        var resources = new SchedulerResource[count];
+        var next = 0;
+        if (!node.OnlyReportsSkip)
+        {
+            for (var i = 0; i < node.Scopes.Count; i++)
             {
+                var scope = node.Scopes[i];
                 if (!_scopes.TryGetValue(scope, out var resource))
                 {
                     _scopes.Add(scope, resource = new ScopeResource(scope, openings, openingEnded, runEnded));
                 }
 
-                resources.Add(resource);
+                resources[next++] = resource;
             }
         }
 
-        foreach (var key in node.Keys)
+        for (var i = 0; i < node.Keys.Count; i++)
         {
+            var key = node.Keys[i];
             if (!_keys.TryGetValue(key, out var resource))
             {
                 _keys.Add(key, resource = new KeyResource(key, global.Activity));
             }
 
-            resources.Add(resource);
+            resources[next++] = resource;
         }
 
-        resources.Add(Mode);
+        resources[next++] = Mode;
         if (!node.OnlyReportsSkip)
         {
-            resources.Add(_slots);
+            resources[next++] = _slots;
             if (node.Limiter is { } limiter)
             {
                 if (!_limiters.TryGetValue(limiter, out var resource))
@@ -594,7 +605,7 @@ internal sealed class RunResources(
                     limiter.LimitChanged += limitChanged;
                 }
 
-                resources.Add(resource);
+                resources[next++] = resource;
             }
         }
 

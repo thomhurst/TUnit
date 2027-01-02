@@ -204,15 +204,15 @@ internal sealed class SchedulerNode
 
     /// <summary>
     /// What the test takes when it starts and gives back when it completes; set when it
-    /// becomes ready.
+    /// becomes ready. An array: empty, it allocates nothing, and it is never added to.
     /// </summary>
-    public List<SchedulerResource> Resources { get; set; } = [];
+    public SchedulerResource[] Resources { get; set; } = [];
 
     /// <summary>
     /// Whether the dispatcher started the test holding its resources, rather than it being run
     /// directly.
     /// </summary>
-    public bool HoldsResources => State == NodeState.Running && Resources.Count > 0;
+    public bool HoldsResources => State == NodeState.Running && Resources.Length > 0;
 
     /// <summary>The node of the running test that added this dynamic test, if any.</summary>
     public SchedulerNode? Adder { get; set; }
