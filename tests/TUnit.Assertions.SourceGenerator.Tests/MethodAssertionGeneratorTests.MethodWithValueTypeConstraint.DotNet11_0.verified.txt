@@ -46,7 +46,7 @@ public sealed class Int_IsDefault_T_Assertion<T> : Assertion<int>
 
     protected override string GetExpectation()
     {
-        return $"be the default value";
+        return $"to be the default value";
     }
 }
 

@@ -99,7 +99,7 @@ public sealed class GenerateAssertionAttribute : Attribute
     /// <remarks>
     /// <para>
     /// The expectation message is used in error messages when the assertion fails.
-    /// It appears as: "Expected {value} to {expectation} but {actual_result}".
+    /// It appears as: "Expected to {expectation} but {actual_result}". A leading "to" is optional.
     /// </para>
     /// <para>
     /// You can use parameter placeholders like {param1}, {param2} which will be replaced with actual values.
@@ -111,7 +111,7 @@ public sealed class GenerateAssertionAttribute : Attribute
     /// public static bool IsGreaterThan(this int value, int threshold)
     ///     => value > threshold;
     ///
-    /// // Error message: "Expected 3 to be greater than 5 but found 3"
+    /// // Error message: "Expected to be greater than 5 but found 3"
     /// </code>
     /// </example>
     public string? ExpectationMessage { get; set; }

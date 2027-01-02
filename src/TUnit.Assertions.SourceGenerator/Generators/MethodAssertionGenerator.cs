@@ -384,6 +384,8 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
             SimpleTypeName = GetSimpleTypeName(targetType),
             IsNullable = targetType.IsReferenceType ||
                          targetType.NullableAnnotation == NullableAnnotation.Annotated,
+            CanBeString = targetType is ITypeParameterSymbol { IsValueType: false }
+                || targetType.SpecialType is SpecialType.System_String or SpecialType.System_Object,
             IsCovariantCandidate = isCovariantCandidate,
             ConstraintTypeName = isCovariantCandidate ? CovarianceHelper.GetConstraintTypeName(typeName, targetType) : typeName,
         };
@@ -904,7 +906,10 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
         {
             // Use custom expectation message
             // Replace parameter placeholders like {param} with {_param} (field references)
-            var expectation = data.CustomExpectation;
+            // "be positive" and "to be positive" both read "to be positive", as for [AssertionFrom]
+            var expectation = data.CustomExpectation!.StartsWith("to ", StringComparison.Ordinal)
+                ? data.CustomExpectation
+                : $"to {data.CustomExpectation}";
             if (data.AdditionalParameters.Count > 0)
             {
                 // Replace each parameter placeholder {paramName} with {_paramName}
@@ -913,16 +918,16 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
                     var paramName = param.Name;
                     if (!string.IsNullOrEmpty(paramName))
                     {
-                        expectation = expectation!.Replace($"{{{paramName}}}", $"{{_{paramName}}}");
+                        expectation = expectation.Replace($"{{{paramName}}}", $"{{_{paramName}}}");
                     }
                 }
                 // Use interpolated string for parameter substitution
-                sb.AppendLine($"        return $\"{EscapeInterpolatedText(expectation!)}\";");
+                sb.AppendLine($"        return $\"{EscapeInterpolatedText(expectation)}\";");
             }
             else
             {
                 // No parameters, just return the literal string
-                sb.AppendLine($"        return {SymbolDisplay.FormatLiteral(expectation!, quote: true)};");
+                sb.AppendLine($"        return {SymbolDisplay.FormatLiteral(expectation, quote: true)};");
             }
         }
         else
@@ -986,7 +991,7 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
                 sb.AppendLine($"        var result = {methodCall};");
                 sb.AppendLine("        return result");
                 sb.AppendLine("            ? _passedTask");
-                sb.AppendLine("            : Task.FromResult(AssertionResult.Failed($\"found {value}\"));");
+                sb.AppendLine($"            : Task.FromResult(AssertionResult.Failed({GetFoundMessage(data.TargetType)}));");
                 break;
 
             case ReturnTypeKind.AssertionResult:
@@ -997,7 +1002,7 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
                 sb.AppendLine($"        var result = await {methodCall};");
                 sb.AppendLine("        return result");
                 sb.AppendLine("            ? AssertionResult.Passed");
-                sb.AppendLine("            : AssertionResult.Failed($\"found {value}\");");
+                sb.AppendLine($"            : AssertionResult.Failed({GetFoundMessage(data.TargetType)});");
                 break;
 
             case ReturnTypeKind.TaskAssertionResult:
@@ -1026,6 +1031,22 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
                 sb.AppendLine("            : AssertionResult.Failed(typedResult.Message);");
                 break;
         }
+    }
+
+    /// <summary>
+    /// The generated expression for the failure text. A blank string, which would otherwise show as nothing, gets quotes.
+    /// </summary>
+    private static string GetFoundMessage(TargetTypeData targetType)
+    {
+        const string found = "$\"found {value}\"";
+        if (!targetType.CanBeString)
+        {
+            return found;
+        }
+
+        // No pattern variable: an inlined method body can have one with the same name
+        var foundOrBlank = $"value is string && string.IsNullOrWhiteSpace(value as string) ? $\"found \\\"{{value}}\\\"\" : {found}";
+        return targetType.IsNullable ? foundOrBlank : $"value is null ? \"found null\" : {foundOrBlank}";
     }
 
     /// <summary>
@@ -1533,7 +1554,7 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
         string? ContainingNamespace
     );
 
-    private record struct TargetTypeData(string TypeName, string SimpleTypeName, bool IsNullable, bool IsCovariantCandidate, string ConstraintTypeName);
+    private record struct TargetTypeData(string TypeName, string SimpleTypeName, bool IsNullable, bool CanBeString, bool IsCovariantCandidate, string ConstraintTypeName);
 
     private record struct MethodData(
         string Name,

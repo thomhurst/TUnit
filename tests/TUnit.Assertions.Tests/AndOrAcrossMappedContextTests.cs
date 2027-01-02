@@ -69,7 +69,7 @@ public class AndOrAcrossMappedContextTests
             .Throws<AssertionException>();
 
         await Assert.That(exception!.Message.NormalizeLineEndings())
-            .Contains("Expected have status code 201 Created\n\tand have status code 200 OK\nbut ");
+            .Contains("Expected to have status code 201 Created\n\tand to have status code 200 OK\nbut ");
     }
 
     [Test]

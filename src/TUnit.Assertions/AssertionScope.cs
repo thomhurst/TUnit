@@ -13,7 +13,7 @@ internal class AssertionScope : IDisposable
 {
     private static readonly AsyncLocal<AssertionScope?> CurrentScope = new();
     private readonly AssertionScope? _parent;
-    private readonly List<Exception> _exceptions = [];
+    private readonly List<AssertionException> _exceptions = [];
     private readonly Lock _exceptionsLock = new();
 
     internal AssertionScope()
@@ -33,7 +33,7 @@ internal class AssertionScope : IDisposable
     {
         SetCurrentAssertionScope(_parent);
 
-        Exception[] exceptions;
+        AssertionException[] exceptions;
         lock (_exceptionsLock)
         {
             exceptions = _exceptions.ToArray();
@@ -130,7 +130,7 @@ internal class AssertionScope : IDisposable
         }
     }
 
-    internal Exception GetLastException()
+    internal AssertionException GetLastException()
     {
         lock (_exceptionsLock)
         {

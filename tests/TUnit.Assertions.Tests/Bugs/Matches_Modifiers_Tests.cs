@@ -248,8 +248,8 @@ public class Matches_Modifiers_Tests
 
         await Assert.That(exception!.Message.NormalizeLineEndings()).IsEqualTo(
             """
-            Expected to match pattern
-            but The regex "X" does not match with "abc"
+            Expected to match pattern "X"
+            but received "abc"
 
             at Assert.That(text).Matches("X").IgnoringCase()
             """.NormalizeLineEndings());

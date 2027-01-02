@@ -72,7 +72,7 @@ public class NotEquivalentToAssertion<TCollection, TItem> : CollectionComparerBa
 
         // Invert the logic: we want them to NOT be equivalent
         return Task.FromResult(result.AreEquivalent
-            ? AssertionResult.Failed("collections are equivalent but should not be")
+            ? AssertionResult.Failed("collections are equivalent")
             : AssertionResult.Passed);
     }
 

@@ -58,8 +58,8 @@ public partial class StringRegexAssertionTests
 
         await TUnitAssert.That(exception!.Message.NormalizeLineEndings()).IsEqualTo(
             $"""
-             Expected to match pattern
-             but The regex "^\d+$" does not match with "{text}"
+             Expected to match pattern "^\d+$"
+             but received "{text}"
 
              at Assert.That(text).Matches(pattern)
              """.NormalizeLineEndings()
@@ -83,8 +83,8 @@ public partial class StringRegexAssertionTests
 
         await TUnitAssert.That(exception!.Message.NormalizeLineEndings()).IsEqualTo(
             $"""
-             Expected to match pattern
-             but The regex "^\d+$" does not match with "{text}"
+             Expected to match pattern "^\d+$"
+             but received "{text}"
 
              at Assert.That(text).Matches(pattern)
              """.NormalizeLineEndings()
@@ -112,8 +112,8 @@ public partial class StringRegexAssertionTests
         
         await TUnitAssert.That(exception!.Message.NormalizeLineEndings()).IsEqualTo(
             $"""
-             Expected to match regex
-             but The regex "^\d+$" does not match with "Hello123World"
+             Expected to match pattern "^\d+$"
+             but received "Hello123World"
 
              at Assert.That(text).Matches(regex)
              """.NormalizeLineEndings()
@@ -194,7 +194,7 @@ public partial class StringRegexAssertionTests
 
         await TUnitAssert.That(exception!.Message.NormalizeLineEndings()).IsEqualTo(
             $"""
-             Expected to not match pattern
+             Expected to not match pattern "^\d+$"
              but received "{text}" which matches the pattern "^\d+$"
 
              at Assert.That(text).DoesNotMatch(pattern)
@@ -219,7 +219,7 @@ public partial class StringRegexAssertionTests
 
         await TUnitAssert.That(exception!.Message.NormalizeLineEndings()).IsEqualTo(
             $"""
-             Expected to not match pattern
+             Expected to not match pattern "^\d+$"
              but received "{text}" which matches the pattern "^\d+$"
 
              at Assert.That(text).DoesNotMatch(pattern)
@@ -248,7 +248,7 @@ public partial class StringRegexAssertionTests
         
         await TUnitAssert.That(exception!.Message.NormalizeLineEndings()).IsEqualTo(
             $"""
-             Expected to not match regex
+             Expected to not match pattern "^\d+$"
              but received "{text}" which matches the pattern "^\d+$"
 
              at Assert.That(text).DoesNotMatch(regex)

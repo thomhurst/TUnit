@@ -101,7 +101,7 @@ public class NotStructuralEquivalencyAssertion<TValue> : Assertion<TValue>
         // Invert the result - we want them to NOT be equivalent
         if (result.IsPassed)
         {
-            return Task.FromResult(AssertionResult.Failed("objects are equivalent but should not be"));
+            return Task.FromResult(AssertionResult.Failed("objects are equivalent"));
         }
 
         return AssertionResult._passedTask;

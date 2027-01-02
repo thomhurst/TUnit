@@ -985,8 +985,6 @@ namespace .Conditions
         public DateTimeEqualsAssertion(.<> context,  expected) { }
         protected override bool AreExactlyEqual( actual,  expected) { }
         protected override object CalculateDifference( actual,  expected) { }
-        protected override string FormatDifferenceMessage( actual, object difference) { }
-        protected override string GetExpectation() { }
         protected override bool HasToleranceValue() { }
         protected override bool IsWithinTolerance( actual,  expected,  tolerance) { }
     }

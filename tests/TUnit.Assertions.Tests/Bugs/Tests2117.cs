@@ -41,21 +41,21 @@ public class Tests2117
     [Arguments(new[] { 1, 2, 3 }, new[] { 3, 2, 1 }, CollectionOrdering.Any,
         """
         Expected to not be equivalent to [3, 2, 1]
-        but collections are equivalent but should not be
+        but collections are equivalent
 
         at Assert.That(a).IsNotEquivalentTo(b, collectionOrdering.Value)
         """)]
     [Arguments(new[] { 1, 2, 3 }, new[] { 1, 2, 3 }, CollectionOrdering.Matching,
         """
         Expected to not be equivalent to [1, 2, 3]
-        but collections are equivalent but should not be
+        but collections are equivalent
 
         at Assert.That(a).IsNotEquivalentTo(b, collectionOrdering.Value)
         """)]
     [Arguments(new[] { 1, 2, 3 }, new[] { 1, 2, 3 }, null,
         """
         Expected to not be equivalent to [1, 2, 3]
-        but collections are equivalent but should not be
+        but collections are equivalent
 
         at Assert.That(a).IsNotEquivalentTo(b)
         """)]
