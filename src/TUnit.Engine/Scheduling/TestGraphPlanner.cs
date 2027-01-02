@@ -269,10 +269,9 @@ internal sealed class TestGraphPlanner(
             var constraints = test.Context.ParallelConstraints;
             NotInParallel = NotInParallelRequirement.Of(constraints);
             Priority = new TestPriority(test.Context.ExecutionPriority, NotInParallel.Order);
-            // By index: a foreach over the interface would allocate an enumerator per test.
-            for (var i = 0; i < constraints.Count; i++)
+            foreach (var constraint in constraints)
             {
-                if (constraints[i] is ParallelGroupConstraint group)
+                if (constraint is ParallelGroupConstraint group)
                 {
                     Group = group;
                     break;
@@ -321,12 +320,10 @@ internal sealed class TestGraphPlanner(
             return scopes ?? (IReadOnlyList<object>) [];
         }
 
-        // By index: a foreach over SortedList.Values would allocate an enumerator per test.
         var disposalOnly = test.Context.DisposalOnlyTrackedObjects;
-        var levels = tracked.Values;
-        for (var i = 0; i < levels.Count; i++)
+        foreach (var level in tracked.Values)
         {
-            foreach (var obj in levels[i])
+            foreach (var obj in level)
             {
                 if (ObjectInitializer.IsInitializedOnce(obj) && disposalOnly?.Contains(obj) != true)
                 {
