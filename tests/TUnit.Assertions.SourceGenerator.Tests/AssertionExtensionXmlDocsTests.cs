@@ -75,7 +75,7 @@ internal class AssertionExtensionXmlDocsTests : TestsBase<AssertionExtensionGene
                     var negatable = valueParameters is [.., "negated"];
                     if (negatable)
                     {
-                        valueParameters = valueParameters[..^1];
+                        valueParameters = valueParameters.Take(valueParameters.Length - 1).ToArray();
                     }
 
                     var excludedParameters = negatable
