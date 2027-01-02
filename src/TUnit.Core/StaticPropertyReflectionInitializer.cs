@@ -289,28 +289,75 @@ public static class StaticPropertyReflectionInitializer
         return value;
     }
 
-    private static bool ShouldScanAssembly(Assembly assembly)
+    internal static bool ShouldScanAssembly(Assembly assembly)
     {
-        var name = assembly.GetName().Name;
+        var assemblyName = assembly.GetName();
+        var name = assemblyName.Name;
         if (name == null)
         {
             return false;
         }
 
-        // Skip system and framework assemblies
-        if (name.StartsWith("System") || name.StartsWith("Microsoft") || name == "mscorlib" || name == "netstandard")
+        if (IsFrameworkAssembly(assemblyName))
         {
             return false;
         }
 
-        // Skip TUnit engine assemblies
-        if (name == "TUnit.Engine" || name == "TUnit.Core")
+        // Skip TUnit framework assemblies
+        if (name is "TUnit" or "TUnit.Engine" or "TUnit.Core" or "TUnit.Assertions")
         {
             return false;
         }
 
         // Only scan assemblies that reference TUnit
-        return assembly.GetReferencedAssemblies().Any(a =>
-            a.Name != null && (a.Name.StartsWith("TUnit") || a.Name == "TUnit"));
+        foreach (var reference in assembly.GetReferencedAssemblies())
+        {
+            if (reference.Name is { } refName
+                && (refName.Equals("TUnit", StringComparison.Ordinal)
+                    || refName.StartsWith("TUnit.", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
+
+    /// <summary>
+    /// Distinguishes real framework assemblies from user libraries that share their name prefix
+    /// (such as an unsigned <c>Microsoft.MyFixtures</c> or <c>SystemTests.Shared</c>).
+    /// An assembly named <c>System</c>, <c>System.*</c>, or <c>Microsoft.*</c> is only treated as
+    /// a framework assembly when it also carries one of Microsoft's public key tokens.
+    /// </summary>
+    internal static bool IsFrameworkAssembly(AssemblyName assemblyName)
+    {
+        var name = assemblyName.Name;
+        if (name is null or "mscorlib" or "netstandard" or "testhost")
+        {
+            return true;
+        }
+
+        if (!HasFrameworkNamePrefix(name) || assemblyName.GetPublicKeyToken() is not { Length: 8 } tokenBytes)
+        {
+            return false;
+        }
+
+        ulong token = 0;
+        foreach (var tokenByte in tokenBytes)
+        {
+            token = (token << 8) | tokenByte;
+        }
+
+        return token is 0xb77a5c561934e089 // ECMA / mscorlib / System
+            or 0xb03f5f7f11d50a3a // .NET Framework / Microsoft
+            or 0x31bf3856ad364e35 // Microsoft (ASP.NET / Roslyn / Azure / etc.)
+            or 0xcc7b13ffcd2ddd51 // .NET Core / System.*
+            or 0x7cec85d7bea7798e // System.Private.*
+            or 0xadb9793829ddae60; // ASP.NET Core / Microsoft.Extensions
+    }
+
+    private static bool HasFrameworkNamePrefix(string name)
+        => name.Equals("System", StringComparison.Ordinal)
+            || name.StartsWith("System.", StringComparison.Ordinal)
+            || name.StartsWith("Microsoft.", StringComparison.Ordinal);
 }
