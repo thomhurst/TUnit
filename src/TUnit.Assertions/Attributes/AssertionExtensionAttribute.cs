@@ -44,11 +44,33 @@ public class AssertionExtensionAttribute : Attribute
 
     /// <summary>
     /// Optional: The name of a negated version of this assertion to generate.
-    /// If specified, the generator will create an additional extension method with this name
-    /// that passes an additional "negated: true" parameter to the constructor.
+    /// If specified, the generator will create an additional extension method with this name.
+    /// Every public constructor must then end with a <c>bool negated</c> parameter: the generated
+    /// methods pass <c>negated: false</c> under <see cref="MethodName"/> and <c>negated: true</c>
+    /// under this name, and the assertion inverts its own result when the flag is set. The parameter
+    /// is supplied by the generated methods and never appears on them. A constructor that does not
+    /// take it is reported as TUNITGEN009, because the generated method would otherwise construct
+    /// the positive assertion under the negated name and so silently assert the positive
+    /// condition: calling the negated method would pass exactly when the positive one does.
     /// </summary>
     /// <example>
+    /// <code>
     /// [AssertionExtension("Contains", NegatedMethodName = "DoesNotContain")]
+    /// public class ContainsAssertion : Assertion&lt;string&gt;
+    /// {
+    ///     private readonly string _expected;
+    ///     private readonly bool _negated;
+    ///
+    ///     public ContainsAssertion(AssertionContext&lt;string&gt; context, string expected, bool negated = false)
+    ///         : base(context)
+    ///     {
+    ///         _expected = expected;
+    ///         _negated = negated;
+    ///     }
+    ///     // Generates: Contains(this IAssertionSource&lt;string&gt; source, string expected)
+    ///     //            DoesNotContain(this IAssertionSource&lt;string&gt; source, string expected)
+    /// }
+    /// </code>
     /// </example>
     public string? NegatedMethodName { get; set; }
 

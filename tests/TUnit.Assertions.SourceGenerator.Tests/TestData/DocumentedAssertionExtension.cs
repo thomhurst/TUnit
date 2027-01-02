@@ -174,9 +174,11 @@ public class NegatableDocumentedAssertion : Assertion<bool>
     /// Creates the assertion.
     /// </summary>
     /// <param name="context">The assertion context.</param>
-    public NegatableDocumentedAssertion(AssertionContext<bool> context)
+    /// <param name="negated">Whether the assertion is the negated one.</param>
+    public NegatableDocumentedAssertion(AssertionContext<bool> context, bool negated = false)
         : base(context)
     {
+        _ = negated;
     }
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<bool> metadata)

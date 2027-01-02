@@ -49,6 +49,65 @@ public class AssertionExtensionGeneratorIncrementalTests
         }
         """;
 
+    /// <summary>
+    /// A negatable assertion: the transform reads the trailing negation parameter off the constructor
+    /// and drops it from the generated signature, so this source exercises that path's caching.
+    /// </summary>
+    private const string NegatableSource =
+        """
+        using System.Threading.Tasks;
+        using TUnit.Assertions.Attributes;
+        using TUnit.Assertions.Core;
+
+        namespace MyTests;
+
+        [AssertionExtension("IsFoo", NegatedMethodName = "IsNotFoo")]
+        public class FooAssertion : Assertion<int>
+        {
+            private readonly int _expected;
+            private readonly bool _negated;
+
+            public FooAssertion(AssertionContext<int> context, int expected, bool negated = false) : base(context)
+            {
+                _expected = expected;
+                _negated = negated;
+            }
+
+            protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<int> metadata)
+                => Task.FromResult((metadata.Value == _expected) != _negated ? AssertionResult.Passed : AssertionResult.Failed("not foo"));
+
+            protected override string GetExpectation() => _negated ? "to not be foo" : "to be foo";
+        }
+
+        public class Unrelated
+        {
+            public void Method() { }
+        }
+        """;
+
+    [Test]
+    public async Task AddUnrelatedTypeShouldNotRegenerateNegatableAssertion()
+    {
+        var compilation1 = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(NegatableSource));
+        var driver1 = TestHelper.GenerateTracked<AssertionExtensionGenerator>(compilation1);
+
+        // Both senses come from the one tracked entry, and the flag is not a parameter of either method.
+        var generated = driver1.GetRunResult().Results[0].GeneratedSources
+            .Single(x => x.HintName == "FooAssertion.Extensions.g.cs").SourceText.ToString();
+        await Assert.That(generated).Contains("return new FooAssertion(source.Context, expected, negated: false);");
+        await Assert.That(generated).Contains("return new FooAssertion(source.Context, expected, negated: true);");
+        await Assert.That(generated).DoesNotContain("bool negated");
+
+        var compilation2 = compilation1.AddSyntaxTrees(CSharpSyntaxTree.ParseText("struct MyValue {}"));
+        var driver2 = driver1.RunGenerators(compilation2);
+
+        var runResult = driver2.GetRunResult().Results[0];
+        await Assert.That(runResult.Diagnostics).IsEmpty();
+        await TestHelper.AssertAllRunReasons(runResult, AssertionExtensionGenerator.AssertionExtensionStep,
+            IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged);
+        await TestHelper.AssertSourceOutputsCached(runResult);
+    }
+
     [Test]
     public async Task AddUnrelatedTypeShouldNotRegenerate()
     {

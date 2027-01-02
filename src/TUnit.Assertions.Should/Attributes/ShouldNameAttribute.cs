@@ -9,11 +9,11 @@ namespace TUnit.Assertions.Should.Attributes;
 /// </summary>
 /// <remarks>
 /// The override applies to the extension method whose name matches the class's
-/// <c>[AssertionExtension(MethodName)]</c>. Negated forms (declared via
-/// <c>[AssertionExtension(NegatedMethodName = "...")]</c>) are emitted as separate methods by
-/// <c>TUnit.Assertions.SourceGenerator</c> and get their own auto-conjugation pass — to override
-/// a negated name, place a separate <c>[ShouldName]</c> on the negated assertion class (TUnit's
-/// own naming convention typically gives positive and negated assertions distinct classes).
+/// <c>[AssertionExtension(MethodName)]</c>. The negated form of a class that declares
+/// <c>[AssertionExtension(NegatedMethodName = "...")]</c> is not renamed: its Should name always
+/// comes from conjugating <c>NegatedMethodName</c>. To override both names, give the positive and
+/// negated forms distinct classes (TUnit's own naming convention) and place a <c>[ShouldName]</c>
+/// on each.
 /// This attribute applies only to assertion classes. Methods decorated with
 /// <c>[GenerateAssertion]</c> use generated, file-scoped assertion classes that cannot be annotated;
 /// those Should names are always produced by automatic conjugation.

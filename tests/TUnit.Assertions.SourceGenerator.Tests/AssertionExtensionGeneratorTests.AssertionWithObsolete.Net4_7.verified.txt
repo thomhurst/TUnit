@@ -21,7 +21,7 @@ public static partial class IsReproValueAssertionExtensions
     public static IsReproValueAssertion IsReproValue(this IAssertionSource<int> source)
     {
         source.Context.ExpressionBuilder.Append(".IsReproValue(");        source.Context.ExpressionBuilder.Append(")");
-        return new IsReproValueAssertion(source.Context);
+        return new IsReproValueAssertion(source.Context, negated: false);
     }
 
     /// <summary>
@@ -30,7 +30,7 @@ public static partial class IsReproValueAssertionExtensions
     public static IsReproValueAssertion IsNotReproValue(this IAssertionSource<int> source)
     {
         source.Context.ExpressionBuilder.Append(".IsNotReproValue(");        source.Context.ExpressionBuilder.Append(")");
-        return new IsReproValueAssertion(source.Context);
+        return new IsReproValueAssertion(source.Context, negated: true);
     }
 
     /// <inheritdoc cref="T:TUnit.Assertions.Tests.TestData.IsReproValueAssertion" path="/*[self::summary or self::remarks or self::typeparam]"/>
@@ -40,7 +40,7 @@ public static partial class IsReproValueAssertionExtensions
         source.Context.ExpressionBuilder.Append(".IsReproValue(");
         source.Context.ExpressionBuilder.Append(legacyExpression);
         source.Context.ExpressionBuilder.Append(")");
-        return new IsReproValueAssertion(source.Context, legacy);
+        return new IsReproValueAssertion(source.Context, legacy, negated: false);
     }
 
     /// <summary>
@@ -52,7 +52,7 @@ public static partial class IsReproValueAssertionExtensions
         source.Context.ExpressionBuilder.Append(".IsNotReproValue(");
         source.Context.ExpressionBuilder.Append(legacyExpression);
         source.Context.ExpressionBuilder.Append(")");
-        return new IsReproValueAssertion(source.Context, legacy);
+        return new IsReproValueAssertion(source.Context, legacy, negated: true);
     }
 }
 ,

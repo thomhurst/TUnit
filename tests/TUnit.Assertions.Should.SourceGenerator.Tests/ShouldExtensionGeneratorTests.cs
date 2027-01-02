@@ -54,6 +54,46 @@ public class ShouldExtensionGeneratorTests
     }
 
     [Test]
+    public async Task Hidden_negation_without_NegatedMethodName_is_skipped()
+    {
+        // Hand-written methods that pass a literal for a boolean the caller never sees. The class
+        // has no [AssertionExtension(NegatedMethodName = "...")] to say which name carries which
+        // sense, so both are skipped: a missing NotContain beats one that asserts the positive.
+        // Pairs that do declare it are covered by NegatableAssertionTests.
+        var output = await RunGenerator("""
+            using TUnit.Assertions.Core;
+            using System.Runtime.CompilerServices;
+
+            namespace MyNamespace;
+
+            public class ContainsAssertion : Assertion<string>
+            {
+                public ContainsAssertion(AssertionContext<string> context, string expected, bool negated = false) : base(context) { }
+                protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<string> metadata)
+                    => Task.FromResult(AssertionResult.Passed);
+                protected override string GetExpectation() => "to contain";
+            }
+
+            public static class ContainsExtensions
+            {
+                public static ContainsAssertion Contains(
+                    this IAssertionSource<string> source,
+                    string expected,
+                    [CallerArgumentExpression(nameof(expected))] string? expectedExpression = null)
+                    => new(source.Context, expected, negated: false);
+
+                public static ContainsAssertion DoesNotContain(
+                    this IAssertionSource<string> source,
+                    string expected,
+                    [CallerArgumentExpression(nameof(expected))] string? expectedExpression = null)
+                    => new(source.Context, expected, negated: true);
+            }
+            """);
+
+        await Assert.That(output).DoesNotContain("ContainsAssertion");
+    }
+
+    [Test]
     public async Task GenericAssertionExtension_emits_method_generic_param()
     {
         var output = await RunGenerator("""

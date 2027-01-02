@@ -1,5 +1,6 @@
 using System.Globalization;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -10,6 +11,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using TUnit.Core.SourceGenerator.Models;
+using TUnit.SourceGen.Shared;
 
 namespace TUnit.Assertions.Should.SourceGenerator;
 
@@ -19,7 +21,10 @@ namespace TUnit.Assertions.Should.SourceGenerator;
 /// from <c>Assertion&lt;TReturn&gt;</c> and whose body is a "simple factory" — meaning the
 /// non-CAE method parameters map 1-to-1 (by name and type) onto a public constructor of
 /// the return type, after the leading <c>AssertionContext&lt;T&gt;</c> parameter. For each
-/// match, emits a Should-flavored counterpart on <c>IShouldSource&lt;T&gt;</c>.
+/// match, emits a Should-flavored counterpart on <c>IShouldSource&lt;T&gt;</c>. The one constructor
+/// argument that is not a method parameter is the sense of an
+/// <c>[AssertionExtension(NegatedMethodName = "...")]</c> pair, which the attribute gives away
+/// (see <see cref="NegationConvention"/>).
 /// <para>
 /// This unifies four assertion sources: classes with <c>[AssertionExtension]</c>, methods
 /// with <c>[GenerateAssertion]</c>, types decorated with <c>[AssertionFrom&lt;T&gt;]</c>,
@@ -149,6 +154,15 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
     /// </summary>
     private static readonly ConditionalWeakTable<MetadataReference, ReferenceData> s_referenceCache = new();
 
+    /// <summary>
+    /// Per-consumer counterpart of <see cref="s_referenceCache"/> for a compilation that sees the internals
+    /// of a referenced assembly through <c>InternalsVisibleTo</c>. Such a compilation can call that
+    /// assembly's <c>internal</c> constructors, which decide whether a generated call is ambiguous, so its
+    /// scan results must not be shared with compilations that cannot. Keyed by the consuming assembly's
+    /// identity, which is what <c>InternalsVisibleTo</c> grants access to.
+    /// </summary>
+    private static readonly ConditionalWeakTable<MetadataReference, ConcurrentDictionary<string, ReferenceData>> s_friendReferenceCache = new();
+
     // IMPORTANT: keep ReferenceData compilation-independent. Do not cache live ISymbol
     // instances here; symbols are tied to the compilation that produced them and become stale
     // when Roslyn creates the next compilation.
@@ -204,7 +218,8 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         // NuGet packages can't possibly contain extension methods on IAssertionSource<T>, and the
         // closure pre-filter is the single biggest perf win for the generator.
         var assertionsAssembly = assertionSource.ContainingAssembly;
-        var refResults = new List<ReferenceData>();
+        var relevantReferences = new List<(IAssemblySymbol Assembly, MetadataReference? Reference)>();
+        string? friendKey = null;
         foreach (var refAssembly in compilation.SourceModule.ReferencedAssemblySymbols)
         {
             var metadataRef = compilation.GetMetadataReference(refAssembly);
@@ -212,8 +227,20 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
             {
                 continue;
             }
+            relevantReferences.Add((refAssembly, metadataRef));
+            if (friendKey is null && refAssembly.GivesAccessTo(compilation.Assembly))
+            {
+                friendKey = compilation.Assembly.Identity.GetDisplayName(fullKey: true);
+            }
+        }
+
+        // The scan of one reference may look at the constructors of an assertion type from another, so a
+        // compilation that sees the internals of any of them gets its own cache entries.
+        var refResults = new List<ReferenceData>(relevantReferences.Count);
+        foreach (var (refAssembly, metadataRef) in relevantReferences)
+        {
             refResults.Add(GetOrComputeReferenceData(
-                compilation, metadataRef, refAssembly, assertionSource, assertionBase, assertionContext, shouldNameAttr, partialMarker, assertType));
+                compilation, metadataRef, friendKey, refAssembly, assertionSource, assertionBase, assertionContext, shouldNameAttr, partialMarker, assertType));
         }
 
         // Phase 2 — union dedup sets across all references.
@@ -455,11 +482,13 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
     /// Returns the cached <see cref="ReferenceData"/> for <paramref name="refAssembly"/>, or
     /// performs a one-shot scan and stores the result. The scan is dedup-free — the union dedup
     /// is applied at merge time, so a cache entry remains valid even when other references in
-    /// the compilation change.
+    /// the compilation change. A non-null <paramref name="friendKey"/> names a compilation that sees
+    /// internals of a referenced assembly; its results go to <see cref="s_friendReferenceCache"/>.
     /// </summary>
     private static ReferenceData GetOrComputeReferenceData(
         Compilation compilation,
         MetadataReference? metadataRef,
+        string? friendKey,
         IAssemblySymbol refAssembly,
         INamedTypeSymbol assertionSource,
         INamedTypeSymbol assertionBase,
@@ -471,6 +500,12 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         if (metadataRef is null)
         {
             return ScanReference(refAssembly, compilation, assertionSource, assertionBase, assertionContext, shouldNameAttr, partialMarker, assertType);
+        }
+
+        if (friendKey is not null)
+        {
+            return s_friendReferenceCache.GetValue(metadataRef, static _ => new ConcurrentDictionary<string, ReferenceData>(StringComparer.Ordinal))
+                .GetOrAdd(friendKey, _ => ScanReference(refAssembly, compilation, assertionSource, assertionBase, assertionContext, shouldNameAttr, partialMarker, assertType));
         }
 
         if (s_referenceCache.TryGetValue(metadataRef, out var cached))
@@ -1046,8 +1081,25 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
 
         // Find a public ctor on the return type whose param list (after the leading
         // AssertionContext<assertionTypeArg>) matches our ctor candidates by type.
-        var matchedCtor = TryFindMatchingConstructor(returnType, assertionTypeArg, ctx.AssertionContext, ctorCandidates);
+        var sense = NegationConvention.GetSense(returnType, method.Name);
+        // Libraries built before the sense was supplied by the generated methods expose `negated` as a
+        // method parameter; it is then forwarded like any other argument, and nothing is supplied.
+        var forwardsNegation = sense is not null
+            && ctorCandidates.Count > 0
+            && NegationConvention.IsNegationParameter(ctorCandidates[ctorCandidates.Count - 1]);
+        var suppliedSense = !forwardsNegation && NegationConvention.AllConstructorsAcceptNegation(returnType) ? sense : null;
+        var matchedCtor = TryFindMatchingConstructor(
+            returnType, assertionTypeArg, ctx.AssertionContext, ctorCandidates,
+            suppliesNegation: suppliedSense is not null, forwardsNegation: forwardsNegation);
         if (matchedCtor is null)
+        {
+            return;
+        }
+
+        if (suppliedSense is not null
+            && IsNegatedCallAmbiguous(
+                returnType, matchedCtor, ctorCandidates.Count + 1,
+                internalsVisible: GivesAccessTo(returnType.ContainingAssembly, ctx.Compilation.Assembly)))
         {
             return;
         }
@@ -1066,7 +1118,9 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
 
         var forwardedAttributes = CollectForwardedAttributes(method.GetAttributes());
 
-        var overrideName = TryGetShouldNameOverride(returnType, ctx.ShouldNameAttribute);
+        // [ShouldName] names the positive method. Applying it to the negated one as well would emit
+        // both under one name and signature (CS0111).
+        var overrideName = sense == true ? null : TryGetShouldNameOverride(returnType, ctx.ShouldNameAttribute);
 
         ctx.Builder.Add(new MethodData(
             ContainerName: container.Name,
@@ -1077,6 +1131,7 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
             ReturnTypeFullName: returnType.ConstructedFrom.ToDisplayString(NameWithoutTypeArgsFormat),
             ReturnTypeGenericArgs: new EquatableArray<string>(returnType.TypeArguments.Select(a => a.ToDisplayString(NoGlobalFormat)).ToList()),
             Parameters: new EquatableArray<ParameterData>(paramData),
+            Negated: suppliedSense,
             ShouldNameOverride: overrideName,
             RequiresUnreferencedCodeMessage: rucMessage,
             SuppressedTrimWarnings: new EquatableArray<string>(suppressedTrimWarnings),
@@ -1140,11 +1195,21 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
     /// "simple factory" template against extension methods that map context or otherwise
     /// transform before construction.
     /// </summary>
+    /// <param name="suppliesNegation">
+    /// The method is one of a negatable pair, so the emitted code passes the constructor's trailing
+    /// <c>bool negated</c> itself: it must be left unmatched, so no method parameter can fill it.
+    /// </param>
+    /// <param name="forwardsNegation">
+    /// The method is one of a negatable pair and ends with <c>bool negated</c> itself, so that argument
+    /// must reach the constructor's own negation parameter.
+    /// </param>
     private static IMethodSymbol? TryFindMatchingConstructor(
         INamedTypeSymbol returnType,
         ITypeSymbol assertionTypeArg,
         INamedTypeSymbol assertionContextSymbol,
-        List<IParameterSymbol> ctorCandidates)
+        List<IParameterSymbol> ctorCandidates,
+        bool suppliesNegation = false,
+        bool forwardsNegation = false)
     {
         var minimumParameterCount = ctorCandidates.Count + 1;
         foreach (var ctor in returnType.Constructors)
@@ -1165,21 +1230,39 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
                 continue;
             }
 
-            var allMatch = true;
-            for (var i = 0; i < ctorCandidates.Count; i++)
+            // The emitted call passes every argument by value, which a ref or out parameter rejects.
+            var allMatch = AcceptsByValueArgument(ctor.Parameters[0]);
+            for (var i = 0; allMatch && i < ctorCandidates.Count; i++)
             {
-                if (!SymbolEqualityComparer.Default.Equals(ctor.Parameters[i + 1].Type, ctorCandidates[i].Type))
+                if (!AcceptsByValueArgument(ctor.Parameters[i + 1])
+                    || !SymbolEqualityComparer.Default.Equals(ctor.Parameters[i + 1].Type, ctorCandidates[i].Type))
                 {
                     allMatch = false;
                     break;
                 }
             }
 
+            // Types alone would let C(context, expected, bool negated) claim the method generated from
+            // C(context, expected, bool ignoreCase, bool negated), turning the caller's ignoreCase
+            // into the sense of the assertion. The other way around, C(context, expected, bool ignoreCase,
+            // bool negated) would claim a method that forwards `negated` and take it for ignoreCase.
+            if ((suppliesNegation && ctor.Parameters.Length == minimumParameterCount)
+                || (forwardsNegation && !NegationConvention.IsNegationParameter(ctor.Parameters[ctorCandidates.Count])))
+            {
+                allMatch = false;
+            }
+
             // Source overloads may intentionally omit simple constructor defaults, such as
             // StringComparison or comparer parameters. Do not infer hidden boolean/string state:
-            // generated negation and expression parameters require body knowledge to forward.
+            // expression parameters and booleans require body knowledge to forward. The exception is
+            // the negation parameter of a negatable pair, whose value follows from the method's name.
             for (var i = minimumParameterCount; allMatch && i < ctor.Parameters.Length; i++)
             {
+                if (suppliesNegation && i == ctor.Parameters.Length - 1)
+                {
+                    continue;
+                }
+
                 if (!CanOmitConstructorParameter(ctor.Parameters[i]))
                 {
                     allMatch = false;
@@ -1189,6 +1272,151 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         }
         return null;
     }
+
+    /// <summary>
+    /// Whether C# cannot choose a constructor for <c>new T(context, arguments, negated: ...)</c>, which
+    /// would make the emitted code CS0121. This asks what the compiler can call, not what
+    /// <see cref="TryFindMatchingConstructor"/> would choose, so a constructor that omits a boolean or
+    /// is <c>internal</c> counts as well. The arguments are passed by value, so a <c>ref</c> or <c>out</c>
+    /// parameter rules a constructor out, while an <c>in</c> or <c>ref readonly</c> one does not.
+    /// <para>
+    /// The candidates agree on every argument's type, so C#'s tie-breakers decide in this order: a
+    /// constructor that needs no default beats one that does, then a by-value parameter beats an
+    /// <c>in</c> or <c>ref readonly</c> one. The call is ambiguous when no candidate beats all others.
+    /// </para>
+    /// <para>
+    /// Whether an <c>internal</c> constructor is visible depends on the compilation that receives the
+    /// generated code, so the caller states it with <paramref name="internalsVisible"/>. Private and
+    /// protected constructors are never visible to it.
+    /// </para>
+    /// </summary>
+    private static bool IsNegatedCallAmbiguous(
+        INamedTypeSymbol returnType,
+        IMethodSymbol matchedCtor,
+        int suppliedParameterCount,
+        bool internalsVisible)
+    {
+        var candidates = new List<(IMethodSymbol Ctor, IParameterSymbol Negation)>();
+        foreach (var ctor in returnType.InstanceConstructors)
+        {
+            if (IsVisible(ctor) && TryGetCallableNegation(ctor) is { } negation)
+            {
+                candidates.Add((ctor, negation));
+            }
+        }
+
+        if (candidates.Count < 2)
+        {
+            return false;
+        }
+
+        foreach (var candidate in candidates)
+        {
+            var beatsAll = true;
+            foreach (var other in candidates)
+            {
+                if (!ReferenceEquals(candidate.Ctor, other.Ctor) && !IsBetter(candidate, other))
+                {
+                    beatsAll = false;
+                    break;
+                }
+            }
+
+            if (beatsAll)
+            {
+                return false;
+            }
+        }
+
+        return true;
+
+        bool IsVisible(IMethodSymbol ctor) => ctor.DeclaredAccessibility switch
+        {
+            Accessibility.Public => true,
+            Accessibility.Internal or Accessibility.ProtectedOrInternal => internalsVisible,
+            _ => false,
+        };
+
+        // The parameter that receives `negated:`, when every other parameter is filled by position or
+        // has a default.
+        IParameterSymbol? TryGetCallableNegation(IMethodSymbol ctor)
+        {
+            if (ctor.Parameters.Length <= suppliedParameterCount)
+            {
+                return null;
+            }
+
+            for (var i = 0; i < suppliedParameterCount; i++)
+            {
+                if (!AcceptsByValueArgument(ctor.Parameters[i])
+                    || !SymbolEqualityComparer.Default.Equals(ctor.Parameters[i].Type, matchedCtor.Parameters[i].Type))
+                {
+                    return null;
+                }
+            }
+
+            IParameterSymbol? negation = null;
+            for (var i = suppliedParameterCount; i < ctor.Parameters.Length; i++)
+            {
+                var parameter = ctor.Parameters[i];
+                if (string.Equals(parameter.Name, NegationConvention.ParameterName, StringComparison.Ordinal))
+                {
+                    if (parameter.Type.SpecialType != SpecialType.System_Boolean
+                        || parameter.IsParams
+                        || !AcceptsByValueArgument(parameter))
+                    {
+                        return null;
+                    }
+
+                    negation = parameter;
+                }
+                else if (!parameter.IsOptional)
+                {
+                    return null;
+                }
+            }
+
+            return negation;
+        }
+
+        bool IsBetter((IMethodSymbol Ctor, IParameterSymbol Negation) candidate, (IMethodSymbol Ctor, IParameterSymbol Negation) other)
+        {
+            var candidateNeedsNoDefault = candidate.Ctor.Parameters.Length == suppliedParameterCount + 1;
+            var otherNeedsNoDefault = other.Ctor.Parameters.Length == suppliedParameterCount + 1;
+            if (candidateNeedsNoDefault != otherNeedsNoDefault)
+            {
+                return candidateNeedsNoDefault;
+            }
+
+            var better = false;
+            for (var i = 0; i <= suppliedParameterCount; i++)
+            {
+                var candidateByValue = (i < suppliedParameterCount ? candidate.Ctor.Parameters[i] : candidate.Negation).RefKind == RefKind.None;
+                var otherByValue = (i < suppliedParameterCount ? other.Ctor.Parameters[i] : other.Negation).RefKind == RefKind.None;
+                if (candidateByValue != otherByValue)
+                {
+                    if (!candidateByValue)
+                    {
+                        return false;
+                    }
+
+                    better = true;
+                }
+            }
+
+            return better;
+        }
+    }
+
+    /// <summary>
+    /// Whether a parameter takes an argument passed without <c>ref</c>, <c>out</c> or <c>in</c>, as every
+    /// argument of a generated constructor call is. <c>in</c> and <c>ref readonly</c> parameters do.
+    /// </summary>
+    private static bool AcceptsByValueArgument(IParameterSymbol parameter)
+        => parameter.RefKind is not (RefKind.Ref or RefKind.Out);
+
+    private static bool GivesAccessTo(IAssemblySymbol assembly, IAssemblySymbol toAssembly)
+        => SymbolEqualityComparer.Default.Equals(assembly, toAssembly) || assembly.GivesAccessTo(toAssembly);
 
     private static bool CanOmitConstructorParameter(IParameterSymbol parameter)
     {
@@ -1573,6 +1801,11 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
 
         var ctorArgs = new List<string> { "innerContext" };
         ctorArgs.AddRange(m.Parameters.Where(p => p.CallerArgumentExpressionTarget is null).Select(p => p.Name));
+        if (m.Negated is { } negated)
+        {
+            // Named, because optional constructor parameters before it may have been left out.
+            ctorArgs.Add($"{NegationConvention.ParameterName}: {(negated ? "true" : "false")}");
+        }
 
         sb.AppendLine($"        var inner = new global::{m.ReturnTypeFullName}{FormatGenericArgs(m.ReturnTypeGenericArgs)}({string.Join(", ", ctorArgs)});");
         sb.AppendLine("        var __tunit_should_because = source.ConsumeBecauseMessage();");
@@ -2170,6 +2403,7 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         string ReturnTypeFullName,
         EquatableArray<string> ReturnTypeGenericArgs,
         EquatableArray<ParameterData> Parameters,
+        bool? Negated,
         string? ShouldNameOverride,
         string? RequiresUnreferencedCodeMessage,
         EquatableArray<string> SuppressedTrimWarnings,

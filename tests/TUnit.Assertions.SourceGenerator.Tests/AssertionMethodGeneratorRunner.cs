@@ -21,6 +21,14 @@ internal static class AssertionMethodGeneratorRunner
 
     /// <summary>Runs the generator over <paramref name="source"/> and returns its generated sources and diagnostics.</summary>
     public static (string[] Sources, ImmutableArray<Diagnostic> Diagnostics) Run(string source)
+        => Run<AssertionMethodGenerator>(source);
+
+    /// <summary>
+    /// Runs <typeparamref name="TGenerator"/> over <paramref name="source"/> and returns its generated
+    /// sources and diagnostics, for tests that assert on specific parts of a generator's output.
+    /// </summary>
+    public static (string[] Sources, ImmutableArray<Diagnostic> Diagnostics) Run<TGenerator>(string source)
+        where TGenerator : IIncrementalGenerator, new()
     {
 #if NET
         string[] preprocessorSymbols = ["NET", "NET5_0_OR_GREATER", "NET6_0_OR_GREATER", "NET7_0_OR_GREATER", "NET8_0_OR_GREATER"];
@@ -48,7 +56,7 @@ internal static class AssertionMethodGeneratorRunner
                 ReferencesHelper.References,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
-        var result = CSharpGeneratorDriver.Create(new AssertionMethodGenerator())
+        var result = CSharpGeneratorDriver.Create(new TGenerator())
             .WithUpdatedParseOptions(parseOptions)
             .RunGenerators(compilation)
             .GetRunResult()
