@@ -1915,7 +1915,10 @@ namespace .Conditions
         public .<TValue> IgnoringMember(string memberPath) { }
         public .<TValue> IgnoringType( type) { }
         public .<TValue> IgnoringType<T>() { }
+        public .<TValue> Using<T>(.<T> comparer) { }
+        public .<TValue> Using<T>(<T?, T?, bool> equalityPredicate) { }
         public .<TValue> WithPartialEquivalency() { }
+        public .<TValue> WithTolerance( tolerance) { }
     }
     [.<.>("IsCanceled", CustomName="IsNotCanceled", ExpectationMessage="be canceled", NegateLogic=true)]
     [.<.>("IsCanceled", ExpectationMessage="be canceled")]

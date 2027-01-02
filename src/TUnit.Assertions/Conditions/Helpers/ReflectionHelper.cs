@@ -16,6 +16,10 @@ internal static class ReflectionHelper
     // Stored as MemberInfo[] so callers can foreach without boxing the enumerator.
     private static readonly ConcurrentDictionary<Type, MemberInfo[]> _membersCache = new();
 
+    // Cached per-type element types. Resolving one walks the interface list, and the
+    // equivalency walk asks for it once per collection it meets.
+    private static readonly ConcurrentDictionary<Type, Type?> _elementTypeCache = new();
+
     /// <summary>
     /// Gets all public instance properties and fields to compare for structural equivalency.
     /// Filters out indexed properties (like indexers) that require parameters.
@@ -81,6 +85,72 @@ internal static class ReflectionHelper
 
         return false;
 #endif
+    }
+
+    /// <summary>
+    /// Gets the declared element type of an enumerable type, or null when it has none that is
+    /// unambiguous: a non-generic enumerable, or one that implements <see cref="IEnumerable{T}"/>
+    /// more than once. <see cref="IEnumerable{T}"/> itself resolves to its own argument. Result is
+    /// cached per <see cref="Type"/>.
+    /// </summary>
+    /// <param name="type">The enumerable type to inspect.</param>
+    /// <returns>The element type, or null when there is no single declared one.</returns>
+    public static Type? GetEnumerableElementType(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.Interfaces)]
+        Type type)
+    {
+        // Read and fill the cache by hand rather than through GetOrAdd: a delegate cannot carry
+        // the caller's DynamicallyAccessedMembers requirement through to GetInterfaces. Two
+        // threads racing on a cold entry compute the same answer, so the duplicate work is
+        // harmless.
+        if (_elementTypeCache.TryGetValue(type, out var cached))
+        {
+            return cached;
+        }
+
+        var elementType = ResolveEnumerableElementType(type);
+        _elementTypeCache[type] = elementType;
+        return elementType;
+    }
+
+    private static Type? ResolveEnumerableElementType(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.Interfaces)]
+        Type type)
+    {
+        // A nullable struct collection, such as ImmutableArray<T>?, enumerates as its underlying
+        // type once boxed, so it has that type's element type.
+        type = Nullable.GetUnderlyingType(type) ?? type;
+
+        if (type.IsArray)
+        {
+            return type.GetElementType();
+        }
+
+        // GetInterfaces does not list the type itself, so IEnumerable<T> spelled out as the
+        // declared type of a member finds nothing below. Seed it here; nothing in the loop can
+        // contradict it, because a type cannot implement IEnumerable<T> twice through itself.
+        Type? elementType = type.IsInterface
+                            && type.IsGenericType
+                            && type.GetGenericTypeDefinition() == typeof(IEnumerable<>)
+            ? type.GetGenericArguments()[0]
+            : null;
+
+        foreach (var implemented in type.GetInterfaces())
+        {
+            if (!implemented.IsGenericType || implemented.GetGenericTypeDefinition() != typeof(IEnumerable<>))
+            {
+                continue;
+            }
+
+            if (elementType != null)
+            {
+                return null;
+            }
+
+            elementType = implemented.GetGenericArguments()[0];
+        }
+
+        return elementType;
     }
 
     /// <summary>
