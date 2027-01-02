@@ -4,7 +4,7 @@
 
 Last Updated
 
-This benchmark was automatically generated on **2027-01-01** from the latest CI run.
+This benchmark was automatically generated on **2027-01-02** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 
@@ -14,14 +14,14 @@ Calling methods on mock objects with bounded history; time and allocation are re
 
 ### 100 calls[​](#100-calls "Direct link to 100 calls")
 
-| Library         | Mean      | Error      | StdDev    | Allocated |
-| --------------- | --------- | ---------- | --------- | --------- |
-| **TUnit.Mocks** | 43.78 ns  | 5.042 ns   | 0.276 ns  | 101 B     |
-| Imposter        | 17.56 ns  | 12.594 ns  | 0.690 ns  | 48 B      |
-| Mockolate       | 17.58 ns  | 2.941 ns   | 0.161 ns  | 56 B      |
-| Moq             | 248.48 ns | 46.699 ns  | 2.560 ns  | 396 B     |
-| NSubstitute     | 200.83 ns | 425.570 ns | 23.327 ns | 309 B     |
-| FakeItEasy      | 725.41 ns | 41.436 ns  | 2.271 ns  | 981 B     |
+| Library         | Mean      | Error        | StdDev    | Allocated |
+| --------------- | --------- | ------------ | --------- | --------- |
+| **TUnit.Mocks** | 46.24 ns  | 7.152 ns     | 0.392 ns  | 101 B     |
+| Imposter        | 18.05 ns  | 18.989 ns    | 1.041 ns  | 48 B      |
+| Mockolate       | 18.92 ns  | 11.110 ns    | 0.609 ns  | 56 B      |
+| Moq             | 281.94 ns | 74.477 ns    | 4.082 ns  | 396 B     |
+| NSubstitute     | 193.29 ns | 21.052 ns    | 1.154 ns  | 309 B     |
+| FakeItEasy      | 799.93 ns | 1,622.900 ns | 88.957 ns | 981 B     |
 
 <!-- -->
 
@@ -29,12 +29,12 @@ Calling methods on mock objects with bounded history; time and allocation are re
 
 | Library         | Mean      | Error      | StdDev   | Allocated |
 | --------------- | --------- | ---------- | -------- | --------- |
-| **TUnit.Mocks** | 44.60 ns  | 9.233 ns   | 0.506 ns | 108 B     |
-| Imposter        | 18.27 ns  | 40.035 ns  | 2.194 ns | 48 B      |
-| Mockolate       | 18.37 ns  | 12.067 ns  | 0.661 ns | 56 B      |
-| Moq             | 261.80 ns | 128.362 ns | 7.036 ns | 392 B     |
-| NSubstitute     | 340.43 ns | 34.634 ns  | 1.898 ns | 376 B     |
-| FakeItEasy      | 267.07 ns | 24.864 ns  | 1.363 ns | 992 B     |
+| **TUnit.Mocks** | 45.08 ns  | 14.934 ns  | 0.819 ns | 108 B     |
+| Imposter        | 17.46 ns  | 12.652 ns  | 0.694 ns | 48 B      |
+| Mockolate       | 18.67 ns  | 14.492 ns  | 0.794 ns | 56 B      |
+| Moq             | 262.17 ns | 144.602 ns | 7.926 ns | 392 B     |
+| NSubstitute     | 195.66 ns | 18.247 ns  | 1.000 ns | 320 B     |
+| FakeItEasy      | 278.42 ns | 45.623 ns  | 2.501 ns | 992 B     |
 
 <!-- -->
 
@@ -44,12 +44,12 @@ Calling methods on mock objects with bounded history; time and allocation are re
 
 | Library         | Mean      | Error     | StdDev   | Allocated |
 | --------------- | --------- | --------- | -------- | --------- |
-| **TUnit.Mocks** | 39.41 ns  | 15.018 ns | 0.823 ns | 98 B      |
-| Imposter        | 14.74 ns  | 4.387 ns  | 0.240 ns | 48 B      |
-| Mockolate       | 19.71 ns  | 0.822 ns  | 0.045 ns | 56 B      |
-| Moq             | 100.23 ns | 10.879 ns | 0.596 ns | 312 B     |
-| NSubstitute     | 182.06 ns | 18.882 ns | 1.035 ns | 344 B     |
-| FakeItEasy      | 214.54 ns | 24.638 ns | 1.350 ns | 832 B     |
+| **TUnit.Mocks** | 41.68 ns  | 3.945 ns  | 0.216 ns | 98 B      |
+| Imposter        | 15.35 ns  | 4.693 ns  | 0.257 ns | 48 B      |
+| Mockolate       | 20.66 ns  | 9.762 ns  | 0.535 ns | 56 B      |
+| Moq             | 102.26 ns | 36.112 ns | 1.979 ns | 312 B     |
+| NSubstitute     | 184.17 ns | 22.343 ns | 1.225 ns | 288 B     |
+| FakeItEasy      | 221.25 ns | 80.584 ns | 4.417 ns | 832 B     |
 
 <!-- -->
 
@@ -63,4 +63,4 @@ Methodology
 
 View the [mock benchmarks overview](/docs/benchmarks/mocks/.md) for methodology details and environment information.
 
-*Last generated: 2027-01-01T02:20:00.380Z*
+*Last generated: 2027-01-02T02:20:32.413Z*
