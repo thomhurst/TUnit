@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using TUnit.Core.SourceGenerator.Helpers;
 
 namespace TUnit.Core.SourceGenerator.Extensions;
 
@@ -136,36 +137,65 @@ public static class TypeExtensions
 
         // Handle open generic types where type arguments are type parameters
         // This prevents invalid C# like List<T>, Dictionary<TKey, TValue>, T? where type parameters are undefined
-        if (typeSymbol is INamedTypeSymbol { IsGenericType: true, Arity: > 0 } namedTypeSymbol)
+        if (typeSymbol is INamedTypeSymbol { IsGenericType: true } namedTypeSymbol && IsOpenGeneric(namedTypeSymbol))
         {
-            // Check if this is an unbound generic type or has type parameter arguments
-            // Use multiple detection methods for robustness across Roslyn versions
-            var hasTypeParameters = namedTypeSymbol.TypeArguments.Any(t => t.TypeKind == TypeKind.TypeParameter);
-            var hasTypeParameterSymbols = namedTypeSymbol.TypeArguments.OfType<ITypeParameterSymbol>().Any();
-            var isUnboundGeneric = namedTypeSymbol.IsUnboundGenericType;
-            // Also detect generic type definitions by checking if type equals its OriginalDefinition
-            var isGenericTypeDefinition = SymbolEqualityComparer.Default.Equals(namedTypeSymbol, namedTypeSymbol.OriginalDefinition);
-
-            if (hasTypeParameters || hasTypeParameterSymbols || isUnboundGeneric || isGenericTypeDefinition)
+            // Special case for System.Nullable<> - Roslyn displays it as "T?" even for open generic
+            if (namedTypeSymbol.SpecialType == SpecialType.System_Nullable_T ||
+                namedTypeSymbol.ConstructedFrom?.SpecialType == SpecialType.System_Nullable_T)
             {
-                // Special case for System.Nullable<> - Roslyn displays it as "T?" even for open generic
-                if (namedTypeSymbol.SpecialType == SpecialType.System_Nullable_T ||
-                    namedTypeSymbol.ConstructedFrom?.SpecialType == SpecialType.System_Nullable_T)
-                {
-                    return "global::System.Nullable<>";
-                }
-
-                // General case for other open generic types
-                var typeBuilder = new StringBuilder(typeSymbol.ToDisplayString(DisplayFormats.CSharpNonGenericType));
-                typeBuilder.Append('<');
-                typeBuilder.Append(new string(',', namedTypeSymbol.TypeArguments.Length - 1));
-                typeBuilder.Append('>');
-
-                return typeBuilder.ToString();
+                return "global::System.Nullable<>";
             }
+
+            // General case for other open generic types
+            var typeBuilder = new StringBuilder();
+            AppendUnboundName(typeBuilder, namedTypeSymbol);
+            return typeBuilder.ToString();
         }
 
         return typeSymbol.ToDisplayString(DisplayFormats.CSharpType);
+    }
+
+    /// <summary>
+    /// Determines if a type or any type containing it has type parameters as arguments. <c>Outer&lt;T&gt;.Inner</c>
+    /// is open although <c>Inner</c> has no type arguments of its own.
+    /// </summary>
+    private static bool IsOpenGeneric(INamedTypeSymbol typeSymbol)
+    {
+        for (var type = typeSymbol; type is { IsGenericType: true }; type = type.ContainingType)
+        {
+            // Check if this is an unbound generic type or has type parameter arguments
+            // Also detect generic type definitions by checking if type equals its OriginalDefinition
+            if (type.IsUnboundGenericType
+                || type.TypeArguments.Any(static t => t.TypeKind == TypeKind.TypeParameter)
+                || SymbolEqualityComparer.Default.Equals(type, type.OriginalDefinition))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Appends a name such as <c>global::Outer&lt;&gt;.Inner&lt;,&gt;</c>. C# does not allow a mix of bound and unbound
+    /// type arguments, so every containing type is written unbound too.
+    /// </summary>
+    private static void AppendUnboundName(StringBuilder builder, INamedTypeSymbol typeSymbol)
+    {
+        if (typeSymbol.ContainingType is { IsGenericType: true } containingType)
+        {
+            AppendUnboundName(builder, containingType);
+            builder.Append('.').Append(IdentifierHelper.Escape(typeSymbol.Name));
+        }
+        else
+        {
+            builder.Append(typeSymbol.ToDisplayString(DisplayFormats.CSharpNonGenericType));
+        }
+
+        if (typeSymbol.Arity > 0)
+        {
+            builder.Append('<').Append(',', typeSymbol.Arity - 1).Append('>');
+        }
     }
 
     /// <summary>

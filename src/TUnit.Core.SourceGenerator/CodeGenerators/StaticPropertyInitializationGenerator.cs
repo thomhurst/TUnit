@@ -152,7 +152,8 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
 
         // Skip open generic types - we can't generate code for types with unbound type parameters
         // The initialization will happen in the consuming assembly that provides concrete type arguments
-        if (typeSymbol.IsGenericType && typeSymbol.TypeArguments.Any(t => t.TypeKind == TypeKind.TypeParameter))
+        // This includes types nested in a generic type, which are open without type parameters of their own
+        if (CodeGenerationHelpers.ContainsTypeParameter(typeSymbol))
         {
             return EquatableArray<StaticPropertyTypeSegment>.Empty;
         }
