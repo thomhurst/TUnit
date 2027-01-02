@@ -108,8 +108,16 @@ public sealed class TestingPlatformClient : IDisposable
         {
             var discoveryListener = new TestNodeUpdatesResponseListener(requestId, action);
             _targetHandler.RegisterResponseListener(discoveryListener);
-            await JsonRpcClient.InvokeWithParameterObjectAsync("testing/discoverTests", new DiscoveryRequest(RunId: requestId), cancellationToken: cancellationToken);
-            return (ResponseListener)discoveryListener;
+            try
+            {
+                await JsonRpcClient.InvokeWithParameterObjectAsync("testing/discoverTests", new DiscoveryRequest(RunId: requestId), cancellationToken: cancellationToken);
+                return (ResponseListener)discoveryListener;
+            }
+            catch
+            {
+                _targetHandler.AbandonResponseListener(discoveryListener);
+                throw;
+            }
         });
 
     public async Task<ResponseListener> RunTestsAsync(Guid requestId, Func<TestNodeUpdate[], Task> action, TestNode[]? testNodes = null, CancellationToken cancellationToken = default, bool expectSessionFailure = false)
@@ -119,17 +127,26 @@ public sealed class TestingPlatformClient : IDisposable
             _targetHandler.RegisterResponseListener(runListener);
             try
             {
-                await JsonRpcClient.InvokeWithParameterObjectAsync("testing/runTests", new RunTestsRequest(RunId: requestId, Tests: testNodes), cancellationToken: cancellationToken);
+                try
+                {
+                    await JsonRpcClient.InvokeWithParameterObjectAsync("testing/runTests", new RunTestsRequest(RunId: requestId, Tests: testNodes), cancellationToken: cancellationToken);
+                }
+                catch (OperationCanceledException) when (expectSessionFailure && cancellationToken.IsCancellationRequested)
+                {
+                    // The caller cancelled this RPC. Observe the server's end-of-updates independently.
+                }
+                catch (RemoteInvocationException ex) when (expectSessionFailure && ex.Message.Contains("TestAdapter testSession failure"))
+                {
+                    // A failed session still sends terminal test updates and the end-of-updates notification.
+                }
+
+                return (ResponseListener)runListener;
             }
-            catch (OperationCanceledException) when (expectSessionFailure && cancellationToken.IsCancellationRequested)
+            catch
             {
-                // The caller cancelled this RPC. Observe the server's end-of-updates independently.
+                _targetHandler.AbandonResponseListener(runListener);
+                throw;
             }
-            catch (RemoteInvocationException ex) when (expectSessionFailure && ex.Message.Contains("TestAdapter testSession failure"))
-            {
-                // A failed session still sends terminal test updates and the end-of-updates notification.
-            }
-            return (ResponseListener)runListener;
         });
 
     /// <summary>
@@ -177,6 +194,12 @@ public sealed class TestingPlatformClient : IDisposable
             {
                 listener.Fail(failure);
             }
+        }
+
+        public void AbandonResponseListener(ResponseListener responseListener)
+        {
+            _listeners.TryRemove(responseListener.RequestId, out _);
+            responseListener.ObserveFaultIfAny();
         }
 
         public void FailAll(Exception exception)
@@ -245,6 +268,23 @@ public abstract class ResponseListener(Guid requestId)
     internal void Complete() => _allMessageReceived.TrySetResult();
 
     internal void Fail(Exception exception) => _allMessageReceived.TrySetException(exception);
+
+    internal void ObserveFaultIfAny()
+    {
+        var task = _allMessageReceived.Task;
+        if (task.IsFaulted)
+        {
+            _ = task.Exception;
+        }
+        else if (!task.IsCompleted)
+        {
+            _ = task.ContinueWith(
+                static t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+    }
 
 #pragma warning disable VSTHRD003
     public Task WaitCompletionAsync() => _allMessageReceived.Task;
