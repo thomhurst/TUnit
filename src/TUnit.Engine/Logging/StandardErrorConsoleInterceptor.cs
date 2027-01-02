@@ -18,10 +18,7 @@ internal class StandardErrorConsoleInterceptor : OptimizedConsoleInterceptor
 
     static StandardErrorConsoleInterceptor()
     {
-        DefaultError = new StreamWriter(Console.OpenStandardError())
-        {
-            AutoFlush = true
-        };
+        DefaultError = new ConsoleStreamWriter(ConsoleStreamWriter.WrapStandardStream(Console.OpenStandardError()));
     }
 
     public void Initialize()
