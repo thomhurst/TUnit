@@ -23,6 +23,53 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    public async Task Arguments_Null_Overrides_An_Instance_Properties_Default_Reflection_Mode()
+    {
+        var fixture = new NullArgumentsInstanceFixture();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+
+        await Assert.That(fixture.Value).IsNull();
+    }
+
+    [Test]
+    public async Task Arguments_Null_Overrides_An_Instance_Properties_Default_Source_Generated_Mode()
+    {
+        var fixture = new NullArgumentsInstanceFixture();
+        PropertySourceRegistry.Register(fixture.GetType(), new NullArgumentsPropertySource(typeof(NullArgumentsInstanceFixture), nameof(NullArgumentsInstanceFixture.Value)));
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+
+        await Assert.That(fixture.Value).IsNull();
+    }
+
+    [Test]
+    public async Task Arguments_Null_Overrides_A_Static_Properties_Default_Reflection_Mode()
+    {
+        NullArgumentsStaticFixture.Value = "default";
+        var fixture = new NullArgumentsStaticFixture();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+
+        await Assert.That(NullArgumentsStaticFixture.Value).IsNull();
+    }
+
+    [Test]
+    public async Task Arguments_Null_Overrides_A_Static_Properties_Default_Source_Generated_Mode()
+    {
+        NullArgumentsStaticFixture.Value = "default";
+        PropertySourceRegistry.Register(typeof(NullArgumentsStaticFixture), new NullArgumentsPropertySource(typeof(NullArgumentsStaticFixture), nameof(NullArgumentsStaticFixture.Value)));
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+
+        await injector.InjectPropertiesAsync(new NullArgumentsStaticFixture(), new(), null, new());
+
+        await Assert.That(NullArgumentsStaticFixture.Value).IsNull();
+    }
+
+    [Test]
     public async Task Write_Only_Scalars_Are_Assigned_Without_A_Tracking_Getter()
     {
         var fixture = new ScalarDestination();
@@ -35,6 +82,46 @@ public class PropertyInjectorTests
     }
 
     // Exercise the reflection injector without generating a getter for a set-only member.
+    internal sealed class NullArgumentsInstanceFixture
+    {
+        [Arguments(null)]
+        public string? Value { get; set; } = "default";
+    }
+
+    internal sealed class NullArgumentsStaticFixture
+    {
+        [Arguments(null)]
+        public static string? Value { get; set; } = "default";
+    }
+
+    private sealed class NullArgumentsPropertySource(Type type, string propertyName) : IPropertySource
+    {
+        public Type Type => type;
+        public bool ShouldInitialize => true;
+
+        public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata() =>
+        [
+            new()
+            {
+                ContainingType = type,
+                PropertyName = propertyName,
+                PropertyType = typeof(string),
+                CreateDataSource = () => new ArgumentsAttribute((object?)null),
+                SetProperty = (obj, value) =>
+                {
+                    if (type == typeof(NullArgumentsStaticFixture))
+                    {
+                        NullArgumentsStaticFixture.Value = (string?)value;
+                    }
+                    else
+                    {
+                        ((NullArgumentsInstanceFixture)obj).Value = (string?)value;
+                    }
+                }
+            }
+        ];
+    }
+
     private sealed class ScalarDestination
     {
         internal int ReceivedNumber;

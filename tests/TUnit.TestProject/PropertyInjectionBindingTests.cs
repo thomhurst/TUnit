@@ -75,6 +75,16 @@ public class PropertyInjectionBindingTests
     public async Task Init_Property_Of_A_Nullable_Value_Type(NullableInitFixture fixture)
         => await Assert.That(fixture.Value).IsEqualTo(4);
 
+    [Test]
+    [ClassDataSource<NullArgumentsPropertyFixture>]
+    public async Task Arguments_Null_Overrides_A_Property_Default(NullArgumentsPropertyFixture fixture)
+        => await Assert.That(fixture.Value).IsNull();
+
+    [Test]
+    [ClassDataSource<NullArgumentsStaticPropertyFixture>]
+    public async Task Arguments_Null_Overrides_A_Static_Property_Default(NullArgumentsStaticPropertyFixture fixture)
+        => await Assert.That(NullArgumentsStaticPropertyFixture.Value).IsNull();
+
     public class ReadableFixture
     {
         public Dependency? Stored { get; protected set; }
@@ -186,5 +196,17 @@ public class PropertyInjectionBindingTests
     {
         [Arguments(4)]
         public int? Value { get; init; }
+    }
+
+    public class NullArgumentsPropertyFixture
+    {
+        [Arguments(null)]
+        public string? Value { get; set; } = "default";
+    }
+
+    public class NullArgumentsStaticPropertyFixture
+    {
+        [Arguments(null)]
+        public static string? Value { get; set; } = "default";
     }
 }

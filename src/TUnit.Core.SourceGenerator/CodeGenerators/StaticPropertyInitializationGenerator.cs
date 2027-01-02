@@ -489,6 +489,7 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
 
         // Generate data source logic and capture the value
         writer.AppendLine("object? value = null;");
+        writer.AppendLine("var valueResolved = false;");
         writer.AppendLine();
 
         // Generate data source logic based on attribute type
@@ -497,6 +498,7 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
             if (argumentsDataSource.FormattedValue is not null)
             {
                 writer.AppendLine($"value = {argumentsDataSource.FormattedValue};");
+                writer.AppendLine("valueResolved = true;");
             }
         }
         else if (attr is DataSourceAttribute.MethodDataSource methodDataSource)
@@ -505,6 +507,7 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
             {
                 writer.AppendLine($"var data = {methodDataSource.Data}();");
                 writer.AppendLine("value = await global::TUnit.Core.Helpers.DataSourceHelpers.ProcessDataSourceResultGeneric(data);");
+                writer.AppendLine("valueResolved = value is not null;");
             }
         }
         else if (attr is DataSourceAttribute.AsyncDataSource asyncDataSource)
@@ -517,8 +520,8 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
         }
 
         writer.AppendLine();
-        writer.AppendLine("// Set the property value if we got one");
-        writer.AppendLine("if (value != null)");
+        writer.AppendLine("// Set the property value when the data source produced a value, including null.");
+        writer.AppendLine("if (valueResolved)");
         writer.AppendLine("{");
         writer.Indent();
         writer.AppendLine($"{typeName}.{IdentifierHelper.Escape(propertyName)} = ({propertyData.Property.GloballyQualifiedType})value;");
@@ -611,6 +614,7 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
         writer.AppendLine("{");
         writer.Indent();
         writer.AppendLine("value = data[0];");
+        writer.AppendLine("valueResolved = true;");
         writer.AppendLine("break;");
         writer.Unindent();
         writer.AppendLine("}");
