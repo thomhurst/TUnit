@@ -1941,14 +1941,23 @@ namespace .Conditions
         public .<> WithInnerException() { }
         public .<TException, TInnerException> WithInnerException<TInnerException>()
             where TInnerException :  { }
+        [("Use the WithMessage extension method after .And instead.")]
         public .<TException> WithMessage(string expectedMessage) { }
+        [("Use the WithMessage extension method after .And instead.")]
         public .<TException> WithMessage(string expectedMessage,  comparison) { }
+        [("Use the WithMessageContaining extension method after .And instead.")]
         public .<TException> WithMessageContaining(string expectedSubstring) { }
+        [("Use the WithMessageContaining extension method after .And instead.")]
         public .<TException> WithMessageContaining(string expectedSubstring,  comparison) { }
+        [("Use the WithMessageMatching extension method after .And instead.")]
         public .<TException> WithMessageMatching(.StringMatcher matcher) { }
+        [("Use the WithMessageMatching extension method after .And instead.")]
         public .<TException> WithMessageMatching(string pattern) { }
+        [("Use the WithMessageNotContaining extension method after .And instead.")]
         public .<TException> WithMessageNotContaining(string notExpectedSubstring) { }
+        [("Use the WithMessageNotContaining extension method after .And instead.")]
         public .<TException> WithMessageNotContaining(string notExpectedSubstring,  comparison) { }
+        [("Use the WithParameterName extension method after .And instead.")]
         public .<TException> WithParameterName(string expectedParameterName) { }
         public .<TException> WithStackTraceContaining(string expectedSubstring) { }
         public .<TException> WithStackTraceContaining(string expectedSubstring,  comparison) { }
@@ -1961,14 +1970,23 @@ namespace .Conditions
         protected override bool CheckExceptionType( actualException, out string? errorMessage) { }
         public .<TException, TInnerException> WithInnerException<TInnerException>()
             where TInnerException :  { }
+        [("Use the WithMessage extension method after .And instead.")]
         public .<TException> WithMessage(string expectedMessage) { }
+        [("Use the WithMessage extension method after .And instead.")]
         public .<TException> WithMessage(string expectedMessage,  comparison) { }
+        [("Use the WithMessageContaining extension method after .And instead.")]
         public .<TException> WithMessageContaining(string expectedSubstring) { }
+        [("Use the WithMessageContaining extension method after .And instead.")]
         public .<TException> WithMessageContaining(string expectedSubstring,  comparison) { }
+        [("Use the WithMessageMatching extension method after .And instead.")]
         public .<TException> WithMessageMatching(.StringMatcher matcher) { }
+        [("Use the WithMessageMatching extension method after .And instead.")]
         public .<TException> WithMessageMatching(string pattern) { }
+        [("Use the WithMessageNotContaining extension method after .And instead.")]
         public .<TException> WithMessageNotContaining(string notExpectedSubstring) { }
+        [("Use the WithMessageNotContaining extension method after .And instead.")]
         public .<TException> WithMessageNotContaining(string notExpectedSubstring,  comparison) { }
+        [("Use the WithParameterName extension method after .And instead.")]
         public .<TException> WithParameterName(string expectedParameterName) { }
         public .<TException> WithStackTraceContaining(string expectedSubstring) { }
         public .<TException> WithStackTraceContaining(string expectedSubstring,  comparison) { }
@@ -2504,19 +2522,25 @@ namespace .Extensions
         public static . Length(this .<string> source) { }
         public static . Length(this .<string> source, <.<int>, .<int>?> lengthAssertion, [.("lengthAssertion")] string? expression = null) { }
         public static .<TObject> Member<TObject>(this .<TObject> source, .<<TObject, string?>> memberSelector, <.<string>, .<string>> assertions) { }
+        [("Use the Member<TObject, TTransformed> overload instead.")]
         public static .<TObject> Member<TObject>(this .<TObject> source, .<<TObject, string?>> memberSelector, <.<string>, object> assertions) { }
         public static .<TObject> Member<TObject, TItem>(this .<TObject> source, .<<TObject, .<TItem>>> memberSelector, <.<.<TItem>, TItem>, .<.<TItem>>> assertions) { }
+        [("Use the Member<TObject, TItem, TTransformed> overload instead.")]
         public static .<TObject> Member<TObject, TItem>(this .<TObject> source, .<<TObject, .<TItem>>> memberSelector, <.<.<TItem>, TItem>, object> assertions) { }
         public static .<TObject> Member<TObject, TMember>(this .<TObject> source, .<<TObject, .<TMember>>> memberSelector, <.<TMember>, .<TMember>> assertions) { }
+        [("Use the Member<TObject, TMember, TTransformed> overload instead.")]
         public static .<TObject> Member<TObject, TMember>(this .<TObject> source, .<<TObject, .<TMember>>> memberSelector, <.<TMember>, object> assertions) { }
         public static .<TObject> Member<TObject, TMember>(this .<TObject> source, .<<TObject, .<TMember>>> memberSelector, <.<TMember>, .<TMember>> assertions) { }
+        [("Use the Member<TObject, TMember, TTransformed> overload instead.")]
         public static .<TObject> Member<TObject, TMember>(this .<TObject> source, .<<TObject, .<TMember>>> memberSelector, <.<TMember>, object> assertions) { }
         public static .<TObject> Member<TObject, TMember>(this .<TObject> source, .<<TObject, TMember?>> memberSelector, <.<TMember>, .<TMember>> assertions) { }
+        [("Use the Member<TObject, TMember, TTransformed> overload instead.")]
         public static .<TObject> Member<TObject, TMember>(this .<TObject> source, .<<TObject, TMember?>> memberSelector, <.<TMember>, object> assertions) { }
         public static .<TObject> Member<TObject, TTransformed>(this .<TObject> source, .<<TObject, string?>> memberSelector, <.<string>, .<TTransformed>> assertions) { }
         public static .<TObject> Member<TObject, TItem, TTransformed>(this .<TObject> source, .<<TObject, .<TItem>>> memberSelector, <.<.<TItem>, TItem>, .<TTransformed>> assertions) { }
         public static .<TObject> Member<TObject, TKey, TValue>(this .<TObject> source, .<<TObject, .<TKey, TValue>>> memberSelector, <.<.<TKey, TValue>, TKey, TValue>, .<.<TKey, TValue>>> assertions)
             where TKey :  notnull { }
+        [("Use the Member<TObject, TKey, TValue, TTransformed> overload instead.")]
         public static .<TObject> Member<TObject, TKey, TValue>(this .<TObject> source, .<<TObject, .<TKey, TValue>>> memberSelector, <.<.<TKey, TValue>, TKey, TValue>, object> assertions)
             where TKey :  notnull { }
         public static .<TObject> Member<TObject, TMember, TTransformed>(this .<TObject> source, .<<TObject, .<TMember>>> memberSelector, <.<TMember>, .<TTransformed>> assertions) { }

@@ -50,7 +50,7 @@ public class GenerateAssertionValueTypeResultTests
             _ = await Assert.That("forty-two").ParsesAsIntForValueTypeTests();
         };
 
-        await Assert.That(action).Throws<AssertionException>().WithMessageContaining("forty-two is not an integer");
+        await Assert.That(action).Throws<AssertionException>().And.WithMessageContaining("forty-two is not an integer");
     }
 }
 

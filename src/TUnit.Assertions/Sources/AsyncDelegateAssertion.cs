@@ -307,6 +307,6 @@ public class AsyncDelegateAssertion : IAssertionSource<object?>, IDelegateAssert
     /// </summary>
     public ExceptionParameterNameAssertion<TException> ThrowsExactly<TException>(string parameterName) where TException : ArgumentException
     {
-        return ThrowsExactly<TException>().WithParameterName(parameterName);
+        return ThrowsExactly<TException>().AssertParameterName(parameterName);
     }
 }

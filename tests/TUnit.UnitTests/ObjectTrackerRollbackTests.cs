@@ -120,7 +120,7 @@ public class ObjectTrackerRollbackTests
         };
 
         await Assert.That(() => tracker.TrackObjects(testContext)).Throws<InvalidOperationException>()
-            .WithMessage("getter threw");
+            .And.WithMessage("getter threw");
 
         // Nothing the fallback added was counted, so it is dropped again
         await Assert.That(testContext.TrackedObjects.Values.SelectMany(x => x)).IsEquivalentTo(new object[] { kept });

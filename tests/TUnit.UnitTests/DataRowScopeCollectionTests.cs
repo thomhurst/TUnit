@@ -239,7 +239,7 @@ public class DataRowScopeCollectionTests
         root.Throw = throwingGetter;
         var context = new TestBuilderContext { TestMetadata = TestContext.Current!.TestDetails.MethodMetadata };
         await Assert.That(() => new FailingSource(false, root).Resolve(context))
-            .Throws<InvalidOperationException>().WithMessage("Resolution failed");
+            .Throws<InvalidOperationException>().And.WithMessage("Resolution failed");
         await context.Events.DataRowScopes!.CompleteAsync();
         await Assert.That(root.Nested.DisposeCount).IsEqualTo(0);
         await Assert.That(ExternalObjectOwnership.IsOwned(root.Nested)).IsTrue();
@@ -263,7 +263,7 @@ public class DataRowScopeCollectionTests
 
         var context = new TestBuilderContext { TestMetadata = TestContext.Current!.TestDetails.MethodMetadata };
         await Assert.That(() => new FailingSource(false, root).Resolve(context))
-            .Throws<InvalidOperationException>().WithMessage("Resolution failed");
+            .Throws<InvalidOperationException>().And.WithMessage("Resolution failed");
         await context.Events.DataRowScopes!.CompleteAsync();
 
         // Either handle can outlive the other. Both must protect the changed dependency,
@@ -293,7 +293,7 @@ public class DataRowScopeCollectionTests
         var root = new ThrowingInitializerRoot();
         var context = new TestBuilderContext { TestMetadata = TestContext.Current!.TestDetails.MethodMetadata };
         await Assert.That(() => new FailingSource(false, root).Resolve(context))
-            .Throws<InvalidOperationException>().WithMessage("Resolution failed");
+            .Throws<InvalidOperationException>().And.WithMessage("Resolution failed");
         await context.Events.DataRowScopes!.CompleteAsync();
         await Assert.That(root.DisposeCount).IsEqualTo(1);
     }
@@ -306,7 +306,7 @@ public class DataRowScopeCollectionTests
         var root = CreateThrowingRoot(generatedMetadata);
         var context = new TestBuilderContext { TestMetadata = TestContext.Current!.TestDetails.MethodMetadata };
         await Assert.That(() => new FailingSource(false, root).Resolve(context))
-            .Throws<InvalidOperationException>().WithMessage("Resolution failed");
+            .Throws<InvalidOperationException>().And.WithMessage("Resolution failed");
         await context.Events.DataRowScopes!.CompleteAsync();
         await Assert.That(root.DisposeCount).IsEqualTo(1);
         await Assert.That(root.Later.DisposeCount).IsEqualTo(1);
@@ -334,7 +334,7 @@ public class DataRowScopeCollectionTests
             await Assert.That(plan.ReflectionProperties.Length).IsEqualTo(2);
         var context = new TestBuilderContext { TestMetadata = TestContext.Current!.TestDetails.MethodMetadata };
         await Assert.That(() => new FailingSource(false, root).Resolve(context))
-            .Throws<InvalidOperationException>().WithMessage("Resolution failed");
+            .Throws<InvalidOperationException>().And.WithMessage("Resolution failed");
         await context.Events.DataRowScopes!.CompleteAsync();
         await Assert.That(root.Later.DisposeCount).IsEqualTo(1);
         await Assert.That(root.Later.InitializeCount).IsEqualTo(0);

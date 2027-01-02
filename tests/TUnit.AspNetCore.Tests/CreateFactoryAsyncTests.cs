@@ -166,7 +166,7 @@ public class PerTestWebApplicationTestDisposalFailureTests : PerTestWebApplicati
             probe.Release.Set();
 
             await Assert.That(async () => await disposal.WaitAsync(TimeSpan.FromSeconds(30)))
-                .Throws<Exception>().WithMessageContaining(FactoryStopFailure.Message);
+                .Throws<Exception>().And.WithMessageContaining(FactoryStopFailure.Message);
             await Assert.That(probe.IsDisposed).IsTrue();
             await failing.DisposeAsync();
         }
@@ -197,7 +197,7 @@ public class PerTestWebApplicationTestDisposalFailureTests : PerTestWebApplicati
 
         var probe = healthy.Services.GetRequiredService<DisposalProbe>();
 
-        await Assert.That(DisposeFactoryAsync).Throws<Exception>().WithMessageContaining(FactoryStopFailure.Message);
+        await Assert.That(DisposeFactoryAsync).Throws<Exception>().And.WithMessageContaining(FactoryStopFailure.Message);
         await Assert.That(probe.IsDisposed).IsTrue();
         await failing.DisposeAsync();
     }

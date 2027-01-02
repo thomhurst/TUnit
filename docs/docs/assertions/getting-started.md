@@ -81,7 +81,7 @@ await Assert.That(optional).IsDefault();
 ```csharp
 await Assert.That(() => DivideByZero())
     .Throws<DivideByZeroException>()
-    .WithMessage("Attempted to divide by zero.");
+    .And.WithMessage("Attempted to divide by zero.");
 ```
 
 ### Type Checking

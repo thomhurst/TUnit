@@ -91,11 +91,11 @@ public class StringNullabilityAssertionTests
 
         await Assert.That(async () => await Assert.That(value).IsNullOrEmpty())
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to be null or empty");
+            .And.WithMessageContaining("Expected to be null or empty");
 
         await Assert.That(async () => await Assert.That(emptyString).IsNotNullOrEmpty())
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to not be null or empty");
+            .And.WithMessageContaining("Expected to not be null or empty");
     }
 
     [Test]

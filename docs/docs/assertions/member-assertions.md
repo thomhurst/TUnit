@@ -7,6 +7,13 @@ sidebar_position: 12
 
 The `.Member()` method allows you to assert on object properties while maintaining the parent object's context for chaining. This is useful when you need to validate multiple properties of the same object.
 
+Return a typed assertion from the assertion lambda so the compiler can infer
+`TTransformed`. Returning `object` selects an obsolete overload that requires
+dynamic code. If a nested `.Member()` returns a `MemberAssertionResult`, select
+the nested property directly, as in `.Member(c => c.Address.City, city => city.IsEqualTo("Seattle"))`.
+To keep a nested assertion chain, cast its result to `Assertion<T>` from
+`TUnit.Assertions.Core`, where `T` is the parent type of the nested member.
+
 ## Basic Usage
 
 ```csharp

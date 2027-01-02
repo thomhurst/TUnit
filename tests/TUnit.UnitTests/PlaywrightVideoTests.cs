@@ -79,7 +79,7 @@ public class PlaywrightVideoTests
         {
             await Assert.That(teardown.IsCompleted).IsFalse();
             await Assert.That(async () => { await scope.Test.NewContext(new BrowserNewContextOptions()); })
-                .Throws<InvalidOperationException>().WithMessageContaining("after teardown has started");
+                .Throws<InvalidOperationException>().And.WithMessageContaining("after teardown has started");
             await scope.Browser.Received(1).NewContextAsync(Arg.Any<BrowserNewContextOptions>());
         }
         finally
@@ -357,7 +357,7 @@ public class PlaywrightVideoTests
         using var second = new VideoTestScope("Second");
         await attribute.OnTestDiscovered(new DiscoveredTestContext("Second", second.Context));
         await Assert.That(async () => await ObjectInitializer.InitializeAsync(fixture))
-            .Throws<InvalidOperationException>().WithMessageContaining("private to one test");
+            .Throws<InvalidOperationException>().And.WithMessageContaining("private to one test");
 
         await attribute.OnTestEnd(first.Context);
         await fixture.DisposeAsync();
@@ -501,7 +501,7 @@ public class PlaywrightVideoTests
         TraceScopeRegistry.RegisterFromDataSource(new ClassDataSourceAttribute<ContextFixture> { Shared = shared }, [fixture.ContextFixture]);
 
         await Assert.That(async () => await ObjectInitializer.InitializeAsync(fixture))
-            .Throws<InvalidOperationException>().WithMessageContaining("SharedType.None");
+            .Throws<InvalidOperationException>().And.WithMessageContaining("SharedType.None");
         await attribute.OnTestEnd(scope.Context);
         await scope.Browser.DidNotReceive().NewContextAsync(Arg.Any<BrowserNewContextOptions>());
     }

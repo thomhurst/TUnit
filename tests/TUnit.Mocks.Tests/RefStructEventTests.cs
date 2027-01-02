@@ -209,7 +209,7 @@ public class RefStructEventTests
         mock.Object.Changed += _ => throw new InvalidOperationException("subscriber failed");
 
         await Assert.That(() => mock.RaiseChanged(new Payload(42)))
-            .Throws<InvalidOperationException>().WithMessage("subscriber failed");
+            .Throws<InvalidOperationException>().And.WithMessage("subscriber failed");
     }
 
     [Test]
@@ -240,7 +240,7 @@ public class RefStructEventTests
 
         await Assert.That(() => raisable.RaiseEvent("Changed", null))
             .Throws<NotSupportedException>()
-            .WithMessage("Event 'Changed' has ref struct parameters and cannot be raised with boxed arguments.");
+            .And.WithMessage("Event 'Changed' has ref struct parameters and cannot be raised with boxed arguments.");
         await Assert.That(() => raisable.RaiseEvent("Missing", null)).Throws<InvalidOperationException>();
     }
 

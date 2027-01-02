@@ -40,7 +40,7 @@ public class FsCheckPropertyConfigTests
         // FsCheck's plain Verbose config only prints a failure; the test must still fail.
         var config = CreateConfig(new FsCheckPropertyAttribute { Verbose = true, MaxTest = 1 });
 
-        await Assert.That(() => Check.One(config, false)).Throws<Exception>().WithMessageContaining("Falsifiable");
+        await Assert.That(() => Check.One(config, false)).Throws<Exception>().And.WithMessageContaining("Falsifiable");
     }
 
     [Test]
@@ -108,7 +108,7 @@ public class FsCheckPropertyConfigTests
 
         await Assert.That(() => executor.CreateConfig())
             .Throws<InvalidOperationException>()
-            .WithMessageContaining($"Invalid Replay value '{replay}'");
+            .And.WithMessageContaining($"Invalid Replay value '{replay}'");
     }
 
     private static Config CreateConfig(FsCheckPropertyAttribute attribute) =>

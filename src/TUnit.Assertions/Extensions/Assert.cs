@@ -493,13 +493,13 @@ public static class Assert
 
     /// <summary>
     /// Asserts that the async action throws the specified exception type with the expected parameter name (for ArgumentException types).
-    /// Uses fluent API - chain .WithParameterName() for parameter validation.
+    /// Uses fluent API - chain .And.WithParameterName() for parameter validation.
     /// Example: await Assert.ThrowsAsync&lt;ArgumentNullException&gt;("paramName", async () => await ThrowingMethodAsync());
     /// </summary>
     public static ExceptionParameterNameAssertion<TException> ThrowsAsync<TException>(string parameterName, Func<Task> action)
         where TException : ArgumentException
     {
-        return That(action).Throws<TException>().WithParameterName(parameterName);
+        return That(action).Throws<TException>().AssertParameterName(parameterName);
     }
 
     /// <summary>
@@ -588,7 +588,7 @@ public static class Assert
 
     /// <summary>
     /// Asserts that exactly the specified exception type is thrown (not subclasses) with the expected parameter name (for ArgumentException types).
-    /// Uses fluent API - chain .WithParameterName() for parameter validation.
+    /// Uses fluent API - chain .And.WithParameterName() for parameter validation.
     /// Example: await Assert.ThrowsExactlyAsync&lt;ArgumentNullException&gt;("paramName", async () => await ThrowingMethodAsync());
     /// </summary>
     public static ExceptionParameterNameAssertion<TException> ThrowsExactlyAsync<TException>(string parameterName, Func<Task> action)

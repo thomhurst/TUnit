@@ -10,17 +10,18 @@ public partial class Throws
         {
             var paramName1 = "foo";
             var paramName2 = "bar";
-            var expectedMessage = """
-                                  Expected ArgumentException to have parameter name "bar" (exact type)
+            var expectedMessage = $"""
+                                  Expected to throw exactly ArgumentException
+                                  {"\t"}and ArgumentException to have parameter name "bar"
                                   but ArgumentException parameter name was "foo"
 
-                                  at Assert.That(action).ThrowsExactly<ArgumentException>().WithParameterName("bar")
+                                  at Assert.That(action).ThrowsExactly<ArgumentException>().And.WithParameterName(paramName2)
                                   """.NormalizeLineEndings();
             ArgumentException exception = new(string.Empty, paramName1);
             Action action = () => throw exception;
 
             var sut = async ()
-                => await Assert.That(action).ThrowsExactly<ArgumentException>().WithParameterName(paramName2);
+                => await Assert.That(action).ThrowsExactly<ArgumentException>().And.WithParameterName(paramName2);
 
             var thrownException = await Assert.That(sut).ThrowsException();
             await Assert.That(thrownException.Message.NormalizeLineEndings()).IsEqualTo(expectedMessage);
@@ -34,7 +35,7 @@ public partial class Throws
             ArgumentException exception = new(string.Empty, matchingParamName);
             Action action = () => throw exception;
 
-            var result = await Assert.That(action).Throws<ArgumentException>().WithParameterName(matchingParamName);
+            var result = await Assert.That(action).Throws<ArgumentException>().And.WithParameterName(matchingParamName);
 
             await Assert.That(result).IsSameReferenceAs(exception);
         }
@@ -47,7 +48,7 @@ public partial class Throws
             Action action = () => throw exception;
 
             var sut = async ()
-                => await Assert.That(action).Throws<ArgumentException>().WithParameterName(matchingParamName);
+                => await Assert.That(action).Throws<ArgumentException>().And.WithParameterName(matchingParamName);
 
             await Assert.That(sut).ThrowsNothing();
         }

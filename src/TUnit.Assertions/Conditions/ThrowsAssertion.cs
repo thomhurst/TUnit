@@ -56,6 +56,12 @@ public abstract class BaseThrowsAssertion<TException, TSelf> : Assertion<TExcept
         return AssertionResult._passedTask;
     }
 
+    internal ExceptionParameterNameAssertion<TException> AssertParameterName(string expectedParameterName)
+    {
+        Context.ExpressionBuilder.Append($".WithParameterName(\"{expectedParameterName}\")");
+        return new ExceptionParameterNameAssertion<TException>(Context, expectedParameterName, requireExactType: !_allowSubclasses);
+    }
+
     protected override string GetExpectation() =>
         $"to throw {(IsExactTypeMatch ? "exactly " : "")}{typeof(TException).Name}";
 }
@@ -111,9 +117,9 @@ public class ThrowsAssertion<TException> : BaseThrowsAssertion<TException, Throw
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message contains the specified substring.
     /// </summary>
+    [Obsolete("Use the WithMessageContaining extension method after .And instead.")]
     public ExceptionMessageContainsAssertion<TException> WithMessageContaining(string expectedSubstring)
     {
         Context.ExpressionBuilder.Append($".WithMessageContaining(\"{expectedSubstring}\")");
@@ -121,9 +127,9 @@ public class ThrowsAssertion<TException> : BaseThrowsAssertion<TException, Throw
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message contains the specified substring using the specified comparison.
     /// </summary>
+    [Obsolete("Use the WithMessageContaining extension method after .And instead.")]
     public ExceptionMessageContainsAssertion<TException> WithMessageContaining(string expectedSubstring, StringComparison comparison)
     {
         Context.ExpressionBuilder.Append($".WithMessageContaining(\"{expectedSubstring}\", StringComparison.{comparison})");
@@ -131,9 +137,9 @@ public class ThrowsAssertion<TException> : BaseThrowsAssertion<TException, Throw
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message does NOT contain the specified substring.
     /// </summary>
+    [Obsolete("Use the WithMessageNotContaining extension method after .And instead.")]
     public ExceptionMessageNotContainsAssertion<TException> WithMessageNotContaining(string notExpectedSubstring)
     {
         Context.ExpressionBuilder.Append($".WithMessageNotContaining(\"{notExpectedSubstring}\")");
@@ -141,9 +147,9 @@ public class ThrowsAssertion<TException> : BaseThrowsAssertion<TException, Throw
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message does NOT contain the specified substring using the specified comparison.
     /// </summary>
+    [Obsolete("Use the WithMessageNotContaining extension method after .And instead.")]
     public ExceptionMessageNotContainsAssertion<TException> WithMessageNotContaining(string notExpectedSubstring, StringComparison comparison)
     {
         Context.ExpressionBuilder.Append($".WithMessageNotContaining(\"{notExpectedSubstring}\", StringComparison.{comparison})");
@@ -151,9 +157,9 @@ public class ThrowsAssertion<TException> : BaseThrowsAssertion<TException, Throw
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message exactly equals the specified string.
     /// </summary>
+    [Obsolete("Use the WithMessage extension method after .And instead.")]
     public ExceptionMessageEqualsAssertion<TException> WithMessage(string expectedMessage)
     {
         Context.ExpressionBuilder.Append($".WithMessage(\"{expectedMessage}\")");
@@ -161,9 +167,9 @@ public class ThrowsAssertion<TException> : BaseThrowsAssertion<TException, Throw
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message exactly equals the specified string using the specified comparison.
     /// </summary>
+    [Obsolete("Use the WithMessage extension method after .And instead.")]
     public ExceptionMessageEqualsAssertion<TException> WithMessage(string expectedMessage, StringComparison comparison)
     {
         Context.ExpressionBuilder.Append($".WithMessage(\"{expectedMessage}\", StringComparison.{comparison})");
@@ -171,9 +177,9 @@ public class ThrowsAssertion<TException> : BaseThrowsAssertion<TException, Throw
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message matches a wildcard pattern.
     /// </summary>
+    [Obsolete("Use the WithMessageMatching extension method after .And instead.")]
     public ExceptionMessageMatchesPatternAssertion<TException> WithMessageMatching(string pattern)
     {
         Context.ExpressionBuilder.Append($".WithMessageMatching(\"{pattern}\")");
@@ -181,9 +187,9 @@ public class ThrowsAssertion<TException> : BaseThrowsAssertion<TException, Throw
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message matches a StringMatcher pattern.
     /// </summary>
+    [Obsolete("Use the WithMessageMatching extension method after .And instead.")]
     public ExceptionMessageMatchesAssertion<TException> WithMessageMatching(StringMatcher matcher)
     {
         Context.ExpressionBuilder.Append($".WithMessageMatching(matcher)");
@@ -191,14 +197,11 @@ public class ThrowsAssertion<TException> : BaseThrowsAssertion<TException, Throw
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that an ArgumentException has the specified parameter name.
     /// </summary>
+    [Obsolete("Use the WithParameterName extension method after .And instead.")]
     public ExceptionParameterNameAssertion<TException> WithParameterName(string expectedParameterName)
-    {
-        Context.ExpressionBuilder.Append($".WithParameterName(\"{expectedParameterName}\")");
-        return new ExceptionParameterNameAssertion<TException>(Context, expectedParameterName);
-    }
+        => AssertParameterName(expectedParameterName);
 
     /// <summary>
     /// Asserts that the exception has an inner exception of the specified type.
@@ -284,9 +287,9 @@ public class ThrowsExactlyAssertion<TException> : BaseThrowsAssertion<TException
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message contains the specified substring.
     /// </summary>
+    [Obsolete("Use the WithMessageContaining extension method after .And instead.")]
     public ExceptionMessageContainsAssertion<TException> WithMessageContaining(string expectedSubstring)
     {
         Context.ExpressionBuilder.Append($".WithMessageContaining(\"{expectedSubstring}\")");
@@ -294,9 +297,9 @@ public class ThrowsExactlyAssertion<TException> : BaseThrowsAssertion<TException
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message contains the specified substring using the specified comparison.
     /// </summary>
+    [Obsolete("Use the WithMessageContaining extension method after .And instead.")]
     public ExceptionMessageContainsAssertion<TException> WithMessageContaining(string expectedSubstring, StringComparison comparison)
     {
         Context.ExpressionBuilder.Append($".WithMessageContaining(\"{expectedSubstring}\", StringComparison.{comparison})");
@@ -304,9 +307,9 @@ public class ThrowsExactlyAssertion<TException> : BaseThrowsAssertion<TException
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message does NOT contain the specified substring.
     /// </summary>
+    [Obsolete("Use the WithMessageNotContaining extension method after .And instead.")]
     public ExceptionMessageNotContainsAssertion<TException> WithMessageNotContaining(string notExpectedSubstring)
     {
         Context.ExpressionBuilder.Append($".WithMessageNotContaining(\"{notExpectedSubstring}\")");
@@ -314,9 +317,9 @@ public class ThrowsExactlyAssertion<TException> : BaseThrowsAssertion<TException
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message does NOT contain the specified substring using the specified comparison.
     /// </summary>
+    [Obsolete("Use the WithMessageNotContaining extension method after .And instead.")]
     public ExceptionMessageNotContainsAssertion<TException> WithMessageNotContaining(string notExpectedSubstring, StringComparison comparison)
     {
         Context.ExpressionBuilder.Append($".WithMessageNotContaining(\"{notExpectedSubstring}\", StringComparison.{comparison})");
@@ -324,9 +327,9 @@ public class ThrowsExactlyAssertion<TException> : BaseThrowsAssertion<TException
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message exactly equals the specified string.
     /// </summary>
+    [Obsolete("Use the WithMessage extension method after .And instead.")]
     public ExceptionMessageEqualsAssertion<TException> WithMessage(string expectedMessage)
     {
         Context.ExpressionBuilder.Append($".WithMessage(\"{expectedMessage}\")");
@@ -334,9 +337,9 @@ public class ThrowsExactlyAssertion<TException> : BaseThrowsAssertion<TException
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message exactly equals the specified string using the specified comparison.
     /// </summary>
+    [Obsolete("Use the WithMessage extension method after .And instead.")]
     public ExceptionMessageEqualsAssertion<TException> WithMessage(string expectedMessage, StringComparison comparison)
     {
         Context.ExpressionBuilder.Append($".WithMessage(\"{expectedMessage}\", StringComparison.{comparison})");
@@ -344,9 +347,9 @@ public class ThrowsExactlyAssertion<TException> : BaseThrowsAssertion<TException
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message matches a wildcard pattern.
     /// </summary>
+    [Obsolete("Use the WithMessageMatching extension method after .And instead.")]
     public ExceptionMessageMatchesPatternAssertion<TException> WithMessageMatching(string pattern)
     {
         Context.ExpressionBuilder.Append($".WithMessageMatching(\"{pattern}\")");
@@ -354,9 +357,9 @@ public class ThrowsExactlyAssertion<TException> : BaseThrowsAssertion<TException
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that the exception message matches a StringMatcher pattern.
     /// </summary>
+    [Obsolete("Use the WithMessageMatching extension method after .And instead.")]
     public ExceptionMessageMatchesAssertion<TException> WithMessageMatching(StringMatcher matcher)
     {
         Context.ExpressionBuilder.Append($".WithMessageMatching(matcher)");
@@ -364,14 +367,11 @@ public class ThrowsExactlyAssertion<TException> : BaseThrowsAssertion<TException
     }
 
     /// <summary>
-    /// Instance method for backward compatibility - delegates to extension method.
     /// Asserts that an ArgumentException has the specified parameter name.
     /// </summary>
+    [Obsolete("Use the WithParameterName extension method after .And instead.")]
     public ExceptionParameterNameAssertion<TException> WithParameterName(string expectedParameterName)
-    {
-        Context.ExpressionBuilder.Append($".WithParameterName(\"{expectedParameterName}\")");
-        return new ExceptionParameterNameAssertion<TException>(Context, expectedParameterName, requireExactType: true);
-    }
+        => AssertParameterName(expectedParameterName);
 
     /// <summary>
     /// Asserts that the exception has an inner exception of the specified type.

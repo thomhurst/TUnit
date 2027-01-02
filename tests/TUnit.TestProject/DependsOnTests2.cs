@@ -27,7 +27,7 @@ public class DependsOnTests2
     public async Task Test3()
     {
         // This test is guaranteed to be unfinished while its body is running.
-        await Assert.That(() => TestContext.Current!.Dependencies.GetTests(nameof(Test3))).ThrowsException().WithMessage("Cannot get unfinished tests - Did you mean to add a [DependsOn] attribute?");
+        await Assert.That(() => TestContext.Current!.Dependencies.GetTests(nameof(Test3))).ThrowsException().And.WithMessage("Cannot get unfinished tests - Did you mean to add a [DependsOn] attribute?");
     }
 
     [After(Class)]

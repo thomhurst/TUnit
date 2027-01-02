@@ -85,7 +85,7 @@ public class AssertMultipleTests
                 }
             })
             .ThrowsException()
-            .WithMessageContaining("Error 1")
+            .And.WithMessageContaining("Error 1")
             .And
             .HasMessageContaining("Error 2");
 

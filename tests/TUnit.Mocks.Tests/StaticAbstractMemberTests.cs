@@ -114,7 +114,7 @@ public class StaticAbstractMemberTests
         // Act & Assert
         await Assert.That(() => CallStaticAbstract<IAmazonServiceMockable>())
             .ThrowsExactly<InvalidOperationException>()
-            .WithMessage("not available");
+            .And.WithMessage("not available");
     }
 
     [Test]
@@ -260,7 +260,7 @@ public class StaticAbstractMemberTests
         await Assert.That(() => CallCreateDefaultServiceClient<IAmazonServiceMockable>(
                 new AWSCredentials(), new ClientConfig()))
             .ThrowsExactly<InvalidOperationException>()
-            .WithMessage("service unavailable");
+            .And.WithMessage("service unavailable");
     }
 
     /// <summary>

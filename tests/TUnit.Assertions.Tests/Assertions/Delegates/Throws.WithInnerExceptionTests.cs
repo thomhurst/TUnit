@@ -10,11 +10,12 @@ public partial class Throws
         {
             var outerMessage = "foo";
             var expectedInnerMessage = "bar";
-            var expectedMessage = """
-                                  Expected exception message to equal "bar"
+            var expectedMessage = $"""
+                                  Expected to throw Exception
+                                  {"\t"}and exception message to equal "bar"
                                   but exception message was "some different inner message"
 
-                                  at Assert.That(action).ThrowsException().WithInnerException().WithMessage("bar")
+                                  at Assert.That(action).ThrowsException().WithInnerException().And.WithMessage(expectedInnerMessage)
                                   """.NormalizeLineEndings();
             Exception exception = CreateCustomException(outerMessage,
                 CreateCustomException("some different inner message"));
@@ -22,7 +23,7 @@ public partial class Throws
 
             var sut = async ()
                 => await Assert.That(action).ThrowsException()
-                .WithInnerException().WithMessage(expectedInnerMessage);
+                .WithInnerException().And.WithMessage(expectedInnerMessage);
 
             var thrownException = await Assert.That(sut).ThrowsException();
             await Assert.That(thrownException.Message.NormalizeLineEndings()).IsEqualTo(expectedMessage);
@@ -51,7 +52,7 @@ public partial class Throws
 
             var sut = async ()
                 => await Assert.That(action).ThrowsException()
-                .WithInnerException().WithMessage(innerMessage);
+                .WithInnerException().And.WithMessage(innerMessage);
 
             await Assert.That(sut).ThrowsNothing();
         }

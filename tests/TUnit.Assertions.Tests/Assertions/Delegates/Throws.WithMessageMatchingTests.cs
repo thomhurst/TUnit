@@ -20,7 +20,7 @@ public partial class Throws
             Action action = () => throw exception;
 
             var sut = async ()
-                => await Assert.That(action).Throws<CustomException>().WithMessageMatching(pattern);
+                => await Assert.That(action).Throws<CustomException>().And.WithMessageMatching(pattern);
 
             if (expectMatch)
             {
@@ -37,17 +37,18 @@ public partial class Throws
         {
             var message1 = "foo";
             var message2 = "bar";
-            var expectedMessage = """
-                                  Expected exception message to match pattern "bar"
+            var expectedMessage = $"""
+                                  Expected to throw exactly CustomException
+                                  {"\t"}and exception message to match pattern "bar"
                                   but exception message "foo" does not match pattern "bar"
 
-                                  at Assert.That(action).ThrowsExactly<CustomException>().WithMessageMatching("bar")
+                                  at Assert.That(action).ThrowsExactly<CustomException>().And.WithMessageMatching(message2)
                                   """.NormalizeLineEndings();
             Exception exception = CreateCustomException(message1);
             Action action = () => throw exception;
 
             var sut = async ()
-                => await Assert.That(action).ThrowsExactly<CustomException>().WithMessageMatching(message2);
+                => await Assert.That(action).ThrowsExactly<CustomException>().And.WithMessageMatching(message2);
 
             var thrownException = await Assert.That(sut).ThrowsException();
             await Assert.That(thrownException.Message.NormalizeLineEndings()).IsEqualTo(expectedMessage);
@@ -61,7 +62,7 @@ public partial class Throws
             Exception exception = CreateCustomException(matchingMessage);
             Action action = () => throw exception;
 
-            var result = await Assert.That(action).Throws<CustomException>().WithMessageMatching(matchingMessage);
+            var result = await Assert.That(action).Throws<CustomException>().And.WithMessageMatching(matchingMessage);
 
             await Assert.That(result).IsSameReferenceAs(exception);
         }
@@ -74,7 +75,7 @@ public partial class Throws
             Action action = () => throw exception;
 
             var sut = async ()
-                => await Assert.That(action).Throws<CustomException>().WithMessageMatching(matchingMessage);
+                => await Assert.That(action).Throws<CustomException>().And.WithMessageMatching(matchingMessage);
 
             await Assert.That(sut).ThrowsNothing();
         }
@@ -89,13 +90,13 @@ public partial class Throws
         public async Task Supports_Case_Insensitive_Wildcard_Pattern(
             string message, string pattern, bool expectMatch)
         {
-            var expectedExpression = "*Assert.That(action).ThrowsException().WithMessageMatching(*";
+            var expectedExpression = "*Assert.That(action).ThrowsException().And.WithMessageMatching(*";
             Exception exception = CreateCustomException(message);
             Action action = () => throw exception;
 
             var sut = async ()
                 => await Assert.That(action).ThrowsException()
-                .WithMessageMatching(StringMatcher.AsWildcard(pattern).IgnoringCase());
+                .And.WithMessageMatching(StringMatcher.AsWildcard(pattern).IgnoringCase());
 
             if (expectMatch)
             {
@@ -103,7 +104,7 @@ public partial class Throws
             }
             else
             {
-                await Assert.That(sut).ThrowsException().WithMessageMatching(expectedExpression);
+                await Assert.That(sut).ThrowsException().And.WithMessageMatching(expectedExpression);
             }
         }
 
@@ -118,13 +119,13 @@ public partial class Throws
         public async Task Supports_Regex_Pattern(
             string message, string pattern, bool expectMatch)
         {
-            var expectedExpression = "*Assert.That(action).ThrowsException().WithMessageMatching(*";
+            var expectedExpression = "*Assert.That(action).ThrowsException().And.WithMessageMatching(*";
             Exception exception = CreateCustomException(message);
             Action action = () => throw exception;
 
             var sut = async ()
                 => await Assert.That(action).ThrowsException()
-                .WithMessageMatching(StringMatcher.AsRegex(pattern));
+                .And.WithMessageMatching(StringMatcher.AsRegex(pattern));
 
             if (expectMatch)
             {
@@ -132,7 +133,7 @@ public partial class Throws
             }
             else
             {
-                await Assert.That(sut).ThrowsException().WithMessageMatching(expectedExpression);
+                await Assert.That(sut).ThrowsException().And.WithMessageMatching(expectedExpression);
             }
         }
 
@@ -142,13 +143,13 @@ public partial class Throws
         public async Task Supports_Case_Insensitive_Regex_Pattern(
             string message, string pattern, bool expectMatch)
         {
-            var expectedExpression = "*Assert.That(action).ThrowsException().WithMessageMatching(*";
+            var expectedExpression = "*Assert.That(action).ThrowsException().And.WithMessageMatching(*";
             Exception exception = CreateCustomException(message);
             Action action = () => throw exception;
 
             var sut = async ()
                 => await Assert.That(action).ThrowsException()
-                .WithMessageMatching(StringMatcher.AsRegex(pattern).IgnoringCase());
+                .And.WithMessageMatching(StringMatcher.AsRegex(pattern).IgnoringCase());
 
             if (expectMatch)
             {
@@ -156,7 +157,7 @@ public partial class Throws
             }
             else
             {
-                await Assert.That(sut).ThrowsException().WithMessageMatching(expectedExpression);
+                await Assert.That(sut).ThrowsException().And.WithMessageMatching(expectedExpression);
             }
         }
     }

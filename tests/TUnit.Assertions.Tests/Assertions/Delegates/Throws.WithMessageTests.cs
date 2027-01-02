@@ -10,17 +10,18 @@ public partial class Throws
         {
             var message1 = "foo";
             var message2 = "bar";
-            var expectedMessage = """
-                                  Expected exception message to equal "bar"
+            var expectedMessage = $"""
+                                  Expected to throw exactly CustomException
+                                  {"\t"}and exception message to equal "bar"
                                   but exception message was "foo"
 
-                                  at Assert.That(action).ThrowsExactly<CustomException>().WithMessage("bar")
+                                  at Assert.That(action).ThrowsExactly<CustomException>().And.WithMessage(message2)
                                   """.NormalizeLineEndings();
             Exception exception = CreateCustomException(message1);
             Action action = () => throw exception;
 
             var sut = async ()
-                => await Assert.That(action).ThrowsExactly<CustomException>().WithMessage(message2);
+                => await Assert.That(action).ThrowsExactly<CustomException>().And.WithMessage(message2);
 
             var thrownException = await Assert.That(sut).ThrowsException();
             await Assert.That(thrownException.Message.NormalizeLineEndings()).IsEqualTo(expectedMessage);
@@ -34,7 +35,7 @@ public partial class Throws
             Exception exception = CreateCustomException(matchingMessage);
             Action action = () => throw exception;
 
-            var result = await Assert.That(action).Throws<CustomException>().WithMessage(matchingMessage);
+            var result = await Assert.That(action).Throws<CustomException>().And.WithMessage(matchingMessage);
 
             await Assert.That(result).IsSameReferenceAs(exception);
         }
@@ -47,7 +48,7 @@ public partial class Throws
             Action action = () => throw exception;
 
             var sut = async ()
-                => await Assert.That(action).Throws<CustomException>().WithMessage(matchingMessage);
+                => await Assert.That(action).Throws<CustomException>().And.WithMessage(matchingMessage);
 
             await Assert.That(sut).ThrowsNothing();
         }
