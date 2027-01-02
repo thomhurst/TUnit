@@ -128,7 +128,9 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         // This follows Dependency Inversion Principle and improves testability
         ObjectLifecycleService? objectLifecycleServiceInstance = null;
         var lazyInitializationCallback = new Lazy<IInitializationCallback>(() => objectLifecycleServiceInstance!);
-        var lazyPropertyInjector = new Lazy<PropertyInjector>(() => new PropertyInjector(lazyInitializationCallback, TestSessionId));
+        StaticPropertyHandler? staticPropertyHandlerInstance = null;
+        var lazyStaticPropertyHandler = new Lazy<StaticPropertyHandler>(() => staticPropertyHandlerInstance!);
+        var lazyPropertyInjector = new Lazy<PropertyInjector>(() => new PropertyInjector(lazyInitializationCallback, TestSessionId, lazyStaticPropertyHandler));
 
         objectLifecycleServiceInstance = new ObjectLifecycleService(lazyPropertyInjector, objectGraphDiscoveryService, objectTracker);
         ObjectLifecycleService = Register(objectLifecycleServiceInstance);
@@ -275,7 +277,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
             Logger,
             maxParallelismLimiter));
 
-        var staticPropertyHandler = Register(new StaticPropertyHandler(Logger, objectTracker, trackableObjectGraphProvider, lazyPropertyInjector, ContextProvider.TestSessionContext, afterHookPairTracker.FixtureCleanup));
+        var staticPropertyHandler = staticPropertyHandlerInstance = Register(new StaticPropertyHandler(Logger, objectTracker, trackableObjectGraphProvider, lazyPropertyInjector, ContextProvider.TestSessionContext, afterHookPairTracker.FixtureCleanup));
 
         var dynamicTestQueue = Register<IDynamicTestQueue>(new DynamicTestQueue(MessageBus));
 

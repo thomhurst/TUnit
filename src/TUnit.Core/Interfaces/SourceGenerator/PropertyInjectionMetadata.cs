@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using TUnit.Core.Discovery;
 
 namespace TUnit.Core.Interfaces.SourceGenerator;
@@ -42,6 +43,39 @@ public sealed class PropertyInjectionMetadata
     /// </summary>
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)]
     public required Type ContainingType { get; init; }
+
+    // Null until computed. The boxed value is null for an instance property.
+    private volatile StrongBox<Type?>? _staticDeclaringType;
+
+    /// <summary>
+    /// The type that declares the property if it is static, otherwise null.
+    /// </summary>
+    internal Type? StaticDeclaringType => (_staticDeclaringType ??= new(FindStaticDeclaringType())).Value;
+
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "ContainingType is annotated to preserve properties.")]
+    private Type? FindStaticDeclaringType()
+    {
+        return FindDeclaration() is { } property && (property.GetMethod ?? property.SetMethod)!.IsStatic ? property.DeclaringType : null;
+    }
+
+    // Legacy registrations can name a derived type instead of the annotated declaration. Match the property
+    // type first, because the derived type can hide the declaration with a property of another type.
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "ContainingType is annotated to preserve properties.")]
+    private PropertyInfo? FindDeclaration()
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        for (var type = ContainingType; type != null; type = type.BaseType)
+        {
+            if (type.GetProperty(PropertyName, flags, null, PropertyType, Type.EmptyTypes, null) is { } property) return property;
+        }
+
+        for (var type = ContainingType; type != null; type = type.BaseType)
+        {
+            if (type.GetProperty(PropertyName, flags) is { } property) return property;
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Gets a factory function that creates the data source attribute instance.
@@ -101,15 +135,7 @@ public sealed class PropertyInjectionMetadata
             return ReferenceEquals(cached, s_notReadableSentinel) ? null : cached;
         }
 
-        // Legacy registrations can name a derived type instead of the annotated declaration.
-        PropertyInfo? property = null;
-        for (var type = ContainingType; type != null && property == null; type = type.BaseType)
-        {
-            property = type.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
-                BindingFlags.Static | BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null);
-        }
-        property ??= ContainingType.GetProperty(PropertyName);
-        var computed = property is not null && FindReadableDeclaration(property) is { } readable
+        var computed = FindDeclaration() is { } property && FindReadableDeclaration(property) is { } readable
             ? CreateReflectedGetter(readable)
             : s_notReadableSentinel;
 
