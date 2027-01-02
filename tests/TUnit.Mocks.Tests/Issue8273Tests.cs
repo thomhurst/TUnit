@@ -281,6 +281,20 @@ public interface IExplicitOutShimString
 }
 public interface IExplicitOutShimBoth : IExplicitOutShimInt, IExplicitOutShimString { }
 
+// Regression case for Greptile round-5 finding (nested generic delegate event identity)
+public static class NestedDelegateOuter<TOuter>
+{
+    public delegate void Handler<TInner>(TOuter outer, TInner inner);
+}
+public interface INestedDelegateEventA
+{
+    event NestedDelegateOuter<int>.Handler<string> Changed;
+}
+public interface INestedDelegateEventB
+{
+    event NestedDelegateOuter<long>.Handler<string> Changed;
+}
+
 public class Issue8273Tests
 {
     [Test]
@@ -717,5 +731,22 @@ public class Issue8273Tests
 
         await Assert.That(result).IsEqualTo(42);
         await Assert.That(x).IsEqualTo(15);
+    }
+
+    [Test]
+    public async Task Nested_Generic_Delegate_Events_Stay_Distinct()
+    {
+        var mock = Mock.Of<INestedDelegateEventA, INestedDelegateEventB>();
+        var aFired = 0;
+        var bSubscribed = false;
+        ((INestedDelegateEventA)mock.Object).Changed += (_, _) => aFired++;
+        NestedDelegateOuter<long>.Handler<string> bHandler = (_, _) => bSubscribed = true;
+        ((INestedDelegateEventB)mock.Object).Changed += bHandler;
+
+        mock.RaiseChanged(1, "x");
+        ((INestedDelegateEventB)mock.Object).Changed -= bHandler;
+
+        await Assert.That(aFired).IsEqualTo(1);
+        await Assert.That(bSubscribed).IsFalse();
     }
 }

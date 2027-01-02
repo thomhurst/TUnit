@@ -261,16 +261,27 @@ internal static class MemberDiscovery
         {
             return $"{GetEventHandlerIdentity(arrayType.ElementType)}[{new string(',', arrayType.Rank - 1)}]";
         }
-        if (type is INamedTypeSymbol namedType && namedType.IsGenericType)
+        if (type is INamedTypeSymbol namedType)
         {
-            var baseName = namedType.OriginalDefinition.GetFullyQualifiedName();
-            var lt = baseName.IndexOf('<');
-            if (lt >= 0)
+            if (namedType.TupleUnderlyingType is { } tupleUnderlying)
             {
-                baseName = baseName.Substring(0, lt);
+                namedType = tupleUnderlying;
+            }
+            if (!namedType.IsGenericType && namedType.ContainingType is null)
+            {
+                return namedType.GetFullyQualifiedName();
+            }
+            var prefix = namedType.ContainingType is not null
+                ? $"{GetEventHandlerIdentity(namedType.ContainingType)}."
+                : namedType.ContainingNamespace is { IsGlobalNamespace: false } ns
+                    ? $"global::{ns.ToDisplayString()}."
+                    : "global::";
+            if (namedType.TypeArguments.Length == 0)
+            {
+                return $"{prefix}{namedType.Name}";
             }
             var args = string.Join(", ", namedType.TypeArguments.Select(GetEventHandlerIdentity));
-            return $"{baseName}<{args}>";
+            return $"{prefix}{namedType.Name}<{args}>";
         }
         return type.GetFullyQualifiedName();
     }
