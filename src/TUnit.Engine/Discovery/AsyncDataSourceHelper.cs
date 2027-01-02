@@ -173,7 +173,7 @@ internal static class AsyncDataSourceHelper
     public static bool ContainsAsyncPlaceholders(object?[] arguments)
     {
         return arguments.Any(arg => arg is AsyncDataSourcePlaceholder || 
-                                   (arg is string s && s.StartsWith("<async:")));
+                                   (arg is string s && s.StartsWith("<async:", StringComparison.Ordinal)));
     }
     
     public static async Task<object?[]> ResolveAsyncPlaceholders(object?[] arguments)

@@ -297,13 +297,13 @@ public sealed class GenericTestMetadata : TestMetadata
         }
 
         // Handle Func<T1, T2, ...>
-        if (paramType.IsGenericType && paramType.Name.StartsWith("Func`"))
+        if (paramType.IsGenericType && paramType.Name.StartsWith("Func`", StringComparison.Ordinal))
         {
             var paramTypeArgs = paramType.GetGenericArguments();
             var actualFuncType = argumentType;
 
             // If the argument is not directly a Func, check if it implements one
-            if (!argumentType.IsGenericType || !argumentType.Name.StartsWith("Func`"))
+            if (!argumentType.IsGenericType || !argumentType.Name.StartsWith("Func`", StringComparison.Ordinal))
             {
                 // Could be a lambda or method group - can't easily determine types at runtime
                 return null;

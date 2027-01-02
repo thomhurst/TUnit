@@ -195,7 +195,9 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
         foreach (var assembly in assemblies)
         {
-            if (filterHints.AssemblyName != null && assembly.GetName().Name != filterHints.AssemblyName)
+            // OrdinalIgnoreCase, as FilterHints.CouldTypeMatch: the authoritative TreeNodeFilter matches case-insensitively.
+            if (filterHints.AssemblyName != null
+                && !string.Equals(assembly.GetName().Name, filterHints.AssemblyName, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

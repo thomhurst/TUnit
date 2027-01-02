@@ -54,6 +54,31 @@ public class ReflectionFilterPruningTests
     }
 
     [Test]
+    public async Task Matches_The_Assembly_Name_Case_Insensitively()
+    {
+        // The authoritative TreeNodeFilter matches case-insensitively, so pruning must not drop a differently-cased assembly name.
+        var assemblyName = typeof(PruningUnrelated).Assembly.GetName().Name!;
+        var selected = ReflectionTestDataCollector.SelectTypesForFilter(Assemblies,
+            new FilterHints { AssemblyName = assemblyName.ToLowerInvariant(), ClassName = nameof(PruningUnrelated) });
+
+        await Assert.That(assemblyName.ToLowerInvariant()).IsNotEqualTo(assemblyName);
+        await Assert.That(selected).IsNotNull();
+        await Assert.That(selected!).Contains(typeof(PruningUnrelated));
+        await Assert.That(selected!).DoesNotContain(typeof(PruningDependent));
+    }
+
+    [Test]
+    public async Task Selects_Nothing_When_The_Assembly_Name_Only_Shares_A_Prefix()
+    {
+        var assemblyName = typeof(PruningUnrelated).Assembly.GetName().Name!;
+        var selected = ReflectionTestDataCollector.SelectTypesForFilter(Assemblies,
+            new FilterHints { AssemblyName = assemblyName.ToLowerInvariant() + ".other", ClassName = nameof(PruningUnrelated) });
+
+        await Assert.That(selected).IsNotNull();
+        await Assert.That(selected!).IsEmpty();
+    }
+
+    [Test]
     public async Task Selects_A_Class_Nested_In_A_Generic_Class_By_Its_Filter_Name()
     {
         // The filter path names the class "PruningGenericOuter+Inner"; its reflected name is "PruningGenericOuter`1+Inner".

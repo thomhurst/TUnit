@@ -95,7 +95,7 @@ public abstract class TUnitFailedException : TUnitException
                 continue;
             }
 
-            var isFrame = trimmed.StartsWith("at ");
+            var isFrame = trimmed.StartsWith("at ", StringComparison.Ordinal);
             if (isFrame)
             {
                 if (added)
@@ -150,6 +150,6 @@ public abstract class TUnitFailedException : TUnitException
     {
         // Uses "at TUnit." with the dot to avoid false positives on user types whose names
         // happen to start with "TUnit" (e.g. a hypothetical "TUnitExtensions" namespace).
-        return trimmedLine.StartsWith("at TUnit.");
+        return trimmedLine.StartsWith("at TUnit.", StringComparison.Ordinal);
     }
 }

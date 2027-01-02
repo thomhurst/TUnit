@@ -214,4 +214,53 @@ public class MetadataFilterMatcherTests
 
         await Assert.That(new MetadataFilterMatcher().CouldMatchFilter(metadata, filter)).IsEqualTo(expected);
     }
+    [Test]
+    public async Task A_Hint_Is_Extracted_Literally_Whatever_Its_Normalization_Form()
+    {
+        // "Cafe" plus a combining acute accent: canonically equal to the composed "Caf\u00e9Tests"
+        // but byte-different. Hints are compared ordinally, exactly as the authoritative
+        // TreeNodeFilter compares, so the segment is kept as written - normalizing it would
+        // introduce mismatches against names that main's ordinal checks matched.
+        var hints = MetadataFilterMatcher.ExtractFilterHints(CreateFilter("/*/*/Cafe\u0301Tests/*"));
+
+        await Assert.That(hints.ClassName).IsEqualTo("Cafe\u0301Tests");
+    }
+
+    [Test]
+    public async Task A_Hint_With_Invalid_Unicode_Does_Not_Make_Extraction_Throw()
+    {
+        // An unpaired surrogate is invalid Unicode; extraction must stay a plain copy so
+        // discovery never throws on malformed filter text.
+        var hints = MetadataFilterMatcher.ExtractFilterHints(CreateFilter("/*/*/Cafe\ud800Tests/*"));
+
+        await Assert.That(hints.ClassName).IsEqualTo("Cafe\ud800Tests");
+    }
+    private class CasedClass;
+
+    /// <summary>
+    /// The authoritative TreeNodeFilter matches case-insensitively (OrdinalIgnoreCase for plain
+    /// literals, RegexOptions.IgnoreCase otherwise), while the hints compared case-sensitively:
+    /// a filter written in the wrong case was pruned here and silently selected zero tests,
+    /// even though the real filter would have matched. Hints must prune only what the real
+    /// filter rejects, so every hint comparison is OrdinalIgnoreCase.
+    /// </summary>
+    [Test]
+    public async Task A_Hint_In_A_Different_Case_Still_Matches_The_Type_The_Filter_Would_Match()
+    {
+        var hints = MetadataFilterMatcher.ExtractFilterHints(
+            CreateFilter("/tunit.unittests/tunit.unittests/casedclass/SOMEMETHOD"));
+
+        await Assert.That(hints.CouldTypeMatch(typeof(CasedClass))).IsTrue();
+        await Assert.That(hints.CouldMatch("CasedClass", "SomeMethod")).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Hint_In_A_Different_Case_Matches_Generic_And_Nested_Shapes()
+    {
+        var hints = MetadataFilterMatcher.ExtractFilterHints(CreateFilter("/*/*/outer/*"));
+
+        await Assert.That(hints.CouldMatch("Outer`1", "M")).IsTrue();
+        await Assert.That(hints.CouldMatch("Outer`1+Inner", "M")).IsTrue();
+        await Assert.That(hints.CouldMatch("Wrapper+OUTER", "M")).IsTrue();
+    }
 }

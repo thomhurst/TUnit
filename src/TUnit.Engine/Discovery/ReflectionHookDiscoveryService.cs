@@ -221,8 +221,8 @@ internal sealed class ReflectionHookDiscoveryService
         }
 
         // Skip system and framework assemblies
-        if (name.StartsWith("System.") ||
-            name.StartsWith("Microsoft.") ||
+        if (name.StartsWith("System.", StringComparison.Ordinal) ||
+            name.StartsWith("Microsoft.", StringComparison.Ordinal) ||
             name == "mscorlib" ||
             name == "netstandard" ||
             name == "testhost")

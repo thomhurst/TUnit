@@ -163,7 +163,7 @@ internal static class ConstructorHelper
 
             // Also check if property is marked with 'required' modifier by checking if it's init-only and the type has RequiredMemberAttribute
             if (!isRequired && property is { CanWrite: true, SetMethod.IsSpecialName: true } &&
-                property.SetMethod.Name.StartsWith("set_") &&
+                property.SetMethod.Name.StartsWith("set_", StringComparison.Ordinal) &&
                 type.GetCustomAttribute<System.Runtime.CompilerServices.RequiredMemberAttribute>() != null)
             {
                 // This is likely a required init property
