@@ -19,11 +19,9 @@ public static class MethodExtensions
             return null;
         }
 
-        var baseTestAttribute = WellKnownFullyQualifiedClassNames.BaseTestAttribute.WithGlobalPrefix;
-
         foreach (var attribute in attributes)
         {
-            if (attribute.AttributeClass?.BaseType?.GloballyQualified() == baseTestAttribute)
+            if (AttributeDataExtensions.IsTUnitCoreType(attribute.AttributeClass?.BaseType, "BaseTestAttribute", 0))
             {
                 return attribute;
             }

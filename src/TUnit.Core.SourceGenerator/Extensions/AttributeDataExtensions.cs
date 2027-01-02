@@ -66,7 +66,135 @@ public static class AttributeDataExtensions
 
     public static bool IsTestAttribute(this AttributeData? attributeData)
     {
-        return attributeData?.AttributeClass?.GloballyQualified() == WellKnownFullyQualifiedClassNames.TestAttribute.WithGlobalPrefix;
+        return IsTUnitCoreType(attributeData?.AttributeClass, "TestAttribute", 0);
+    }
+
+    internal static bool IsTUnitCoreType(INamedTypeSymbol? type, string name, int arity)
+    {
+        return type is { ContainingType: null }
+            && type.Name == name
+            && type.Arity == arity
+            && IsTUnitCoreNamespace(type.ContainingNamespace);
+    }
+
+    internal static bool IsTUnitCoreNamespace(INamespaceSymbol? namespaceSymbol)
+    {
+        return namespaceSymbol is
+        {
+            Name: "Core",
+            ContainingNamespace:
+            {
+                Name: "TUnit",
+                ContainingNamespace:
+                {
+                    IsGlobalNamespace: true
+                }
+            }
+        };
+    }
+
+    internal static bool TryGetCategory(this AttributeData attributeData, out string category)
+    {
+        if (attributeData.AttributeClass?.Name == "CategoryAttribute"
+            && attributeData.ConstructorArguments.Length > 0
+            && attributeData.ConstructorArguments[0].Value is string value)
+        {
+            category = value;
+            return true;
+        }
+
+        category = string.Empty;
+        return false;
+    }
+
+    internal static bool TryGetProperty(this AttributeData attributeData, out string property)
+    {
+        if (attributeData.AttributeClass?.Name == "PropertyAttribute"
+            && attributeData.ConstructorArguments.Length >= 2
+            && attributeData.ConstructorArguments[0].Value is string key
+            && attributeData.ConstructorArguments[1].Value is string value)
+        {
+            property = $"{key}={value}";
+            return true;
+        }
+
+        property = string.Empty;
+        return false;
+    }
+
+    internal static bool TryGetRepeatCount(this AttributeData attributeData, out int count)
+    {
+        if (attributeData.AttributeClass is { } attributeClass
+            && attributeClass.Name == "RepeatAttribute"
+            && IsTUnitCoreNamespace(attributeClass.ContainingNamespace)
+            && attributeData.ConstructorArguments.Length > 0
+            && attributeData.ConstructorArguments[0].Value is int value)
+        {
+            count = value;
+            return true;
+        }
+
+        count = 0;
+        return false;
+    }
+
+    internal static bool TryGetDependsOnFilter(this AttributeData attributeData, out string dependency)
+    {
+        var attrClass = attributeData.AttributeClass;
+        if (attrClass == null
+            || (attrClass.Name != "DependsOnAttribute"
+                && !(attrClass.IsGenericType && attrClass.ConstructedFrom?.Name == "DependsOnAttribute")))
+        {
+            dependency = string.Empty;
+            return false;
+        }
+
+        string? className = null;
+        string? methodName = null;
+
+        // For generic DependsOnAttribute<T>, get the type argument
+        if (attrClass.IsGenericType && attrClass.TypeArguments.Length > 0)
+        {
+            className = attrClass.TypeArguments[0].Name;
+        }
+
+        // Check constructor arguments for class type and method name
+        for (var i = 0; i < attributeData.ConstructorArguments.Length; i++)
+        {
+            var arg = attributeData.ConstructorArguments[i];
+            // Skip array arguments (like parameterTypes)
+            if (arg.Kind == TypedConstantKind.Array)
+            {
+                continue;
+            }
+
+            if (arg.Value is INamedTypeSymbol typeSymbol)
+            {
+                className = typeSymbol.Name;
+            }
+            else if (arg.Value is string strValue)
+            {
+                methodName = strValue;
+            }
+        }
+
+        // Format: "ClassName:MethodName", ":MethodName" for same-class, "ClassName:" for all in class
+        var formatted = $"{className ?? ""}:{methodName ?? ""}";
+        if (formatted == ":")
+        {
+            dependency = string.Empty;
+            return false;
+        }
+
+        dependency = formatted;
+        return true;
+    }
+
+    internal static bool IsTUnitCoreDependsOnAttribute(this AttributeData attributeData)
+    {
+        return attributeData.AttributeClass is { } attributeClass
+            && attributeClass.Name == "DependsOnAttribute"
+            && IsTUnitCoreNamespace(attributeClass.ContainingNamespace);
     }
 
     public static bool IsDataSourceAttribute(this AttributeData? attributeData)

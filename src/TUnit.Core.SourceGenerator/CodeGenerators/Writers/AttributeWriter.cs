@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using TUnit.Core.SourceGenerator.CodeGenerators.Helpers;
 using TUnit.Core.SourceGenerator.CodeGenerators.Formatting;
@@ -18,9 +19,9 @@ public class AttributeWriter(Compilation compilation)
             SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
     private readonly TypedConstantFormatter _typedConstantFormatter = new(compilation);
 
-    private readonly Dictionary<AttributeData, string> _attributeObjectInitializerCache = new();
-    private readonly Dictionary<INamedTypeSymbol, string> _argumentFreeAttributeInitializerCache = new(SymbolEqualityComparer.Default);
-    private readonly Dictionary<INamedTypeSymbol, bool> _tunitRelatedCache = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<AttributeData, string> _attributeObjectInitializerCache = new();
+    private readonly ConcurrentDictionary<INamedTypeSymbol, string> _argumentFreeAttributeInitializerCache = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<INamedTypeSymbol, bool> _tunitRelatedCache = new(SymbolEqualityComparer.Default);
 
     // Compilation.GetSemanticModel builds a fresh model (with empty binder caches) on every call.
     // This writer is per-compilation, so share one model per tree across all attribute arguments.
@@ -38,6 +39,39 @@ public class AttributeWriter(Compilation compilation)
 
         return _semanticModelCache.GetOrAdd(syntaxTree, tree => compilation.GetSemanticModel(tree));
     }
+
+    /// <summary>
+    /// Seeds the semantic-model cache with a model already produced for this compilation, such as the one
+    /// <c>ForAttributeWithMetadataName</c> built to find the attributed syntax.
+    /// </summary>
+    public void RegisterSemanticModel(SemanticModel semanticModel)
+    {
+        if (ReferenceEquals(semanticModel.Compilation, compilation))
+        {
+            _semanticModelCache.TryAdd(semanticModel.SyntaxTree, semanticModel);
+        }
+    }
+
+    internal static bool IsPlainLiteralExpression(ExpressionSyntax expression)
+    {
+        if (expression is LiteralExpressionSyntax literal)
+        {
+            return IsPlainLiteralKind(literal.Kind());
+        }
+
+        return expression is PrefixUnaryExpressionSyntax unary
+            && (unary.IsKind(SyntaxKind.UnaryMinusExpression) || unary.IsKind(SyntaxKind.UnaryPlusExpression))
+            && unary.Operand is LiteralExpressionSyntax;
+    }
+
+    private static bool IsPlainLiteralKind(SyntaxKind kind) =>
+        kind == SyntaxKind.NumericLiteralExpression
+        || kind == SyntaxKind.StringLiteralExpression
+        || kind == SyntaxKind.CharacterLiteralExpression
+        || kind == SyntaxKind.TrueLiteralExpression
+        || kind == SyntaxKind.FalseLiteralExpression
+        || kind == SyntaxKind.NullLiteralExpression
+        || kind == SyntaxKind.DefaultLiteralExpression;
 
     /// <summary>Whether this attribute is retained in generated test metadata.</summary>
     public bool CanWriteAttribute(AttributeData attributeData) =>
@@ -72,58 +106,95 @@ public class AttributeWriter(Compilation compilation)
 
     public void WriteAttribute(ICodeWriter sourceCodeWriter, AttributeData attributeData)
     {
-        var syntax = attributeData.GetApplicationSyntaxInCompilation(compilation);
+        if (_attributeObjectInitializerCache.TryGetValue(attributeData, out var cached))
+        {
+            sourceCodeWriter.Append(cached);
+            return;
+        }
 
-        if (syntax is null)
+        if (TryGetParameterlessAttributeInitializer(attributeData, out var parameterlessInitializer))
         {
-            // Attributes from other assemblies (metadata references on the command line, or
-            // CompilationReferences to other projects in IDE workspaces) either have no syntax
-            // or have syntax in a tree this compilation cannot produce a semantic model for.
-            WriteAttributeWithoutSyntax(sourceCodeWriter, attributeData);
+            sourceCodeWriter.Append(parameterlessInitializer);
+            return;
         }
-        else
-        {
-            // For attributes from the current compilation, use the syntax-based approach
-            sourceCodeWriter.Append(GetAttributeObjectInitializer(attributeData, syntax));
-        }
+
+        var syntax = attributeData.GetApplicationSyntaxInCompilation(compilation);
+        sourceCodeWriter.Append(GetAttributeObjectInitializer(attributeData, syntax));
     }
 
     public string GetAttributeObjectInitializer(AttributeData attributeData)
     {
+        if (_attributeObjectInitializerCache.TryGetValue(attributeData, out var cached))
+        {
+            return cached;
+        }
+
+        if (TryGetParameterlessAttributeInitializer(attributeData, out var parameterlessInitializer))
+        {
+            return parameterlessInitializer;
+        }
+
         return GetAttributeObjectInitializer(attributeData, attributeData.GetApplicationSyntaxInCompilation(compilation));
+    }
+
+    private bool TryGetParameterlessAttributeInitializer(AttributeData attributeData, out string initializer)
+    {
+        if (attributeData.AttributeConstructor is { Parameters.IsEmpty: true }
+            && attributeData.ConstructorArguments.IsEmpty
+            && attributeData.NamedArguments.IsEmpty
+            && attributeData.AttributeClass is { } attributeClass)
+        {
+            if (!_argumentFreeAttributeInitializerCache.TryGetValue(attributeClass, out var cached))
+            {
+                var sourceCodeWriter = new CodeWriter("", includeHeader: false);
+                WriteAttributeWithoutSyntax(sourceCodeWriter, attributeData);
+                cached = sourceCodeWriter.ToString();
+                _argumentFreeAttributeInitializerCache.TryAdd(attributeClass, cached);
+            }
+
+            initializer = cached!;
+            _attributeObjectInitializerCache.TryAdd(attributeData, initializer);
+            return true;
+        }
+
+        initializer = string.Empty;
+        return false;
     }
 
     private string GetAttributeObjectInitializer(AttributeData attributeData, AttributeSyntax? syntax)
     {
+        if (_attributeObjectInitializerCache.TryGetValue(attributeData, out var cached))
+        {
+            return cached;
+        }
+
         if (syntax is null)
         {
             var sourceCodeWriter = new CodeWriter("", includeHeader: false);
             WriteAttributeWithoutSyntax(sourceCodeWriter, attributeData);
-            return sourceCodeWriter.ToString();
+            var initializer = sourceCodeWriter.ToString();
+            _attributeObjectInitializerCache.TryAdd(attributeData, initializer);
+            return initializer;
         }
 
-        // Argument-free attributes such as [Test] have the same initializer at every
+        // Argument-free applications such as [Test] have the same initializer at every
         // application site. Cache by type so large suites only format it once.
         if (attributeData.AttributeClass is { } attributeClass &&
             syntax.ArgumentList is null or { Arguments.Count: 0 })
         {
-            if (!_argumentFreeAttributeInitializerCache.TryGetValue(attributeClass, out var argumentFreeInitializer))
+            if (!_argumentFreeAttributeInitializerCache.TryGetValue(attributeClass, out var cachedArgumentFree))
             {
-                argumentFreeInitializer = GetAttributeObjectInitializerInner(attributeData, syntax);
-                _argumentFreeAttributeInitializerCache.Add(attributeClass, argumentFreeInitializer);
+                cachedArgumentFree = GetAttributeObjectInitializerInner(attributeData, syntax);
+                _argumentFreeAttributeInitializerCache.TryAdd(attributeClass, cachedArgumentFree);
             }
 
-            return argumentFreeInitializer;
+            _attributeObjectInitializerCache.TryAdd(attributeData, cachedArgumentFree);
+            return cachedArgumentFree;
         }
 
-        if (_attributeObjectInitializerCache.TryGetValue(attributeData, out var initializer))
-        {
-            return initializer;
-        }
-
-        initializer = GetAttributeObjectInitializerInner(attributeData, syntax);
-        _attributeObjectInitializerCache.Add(attributeData, initializer);
-        return initializer;
+        var initializerFromSyntax = GetAttributeObjectInitializerInner(attributeData, syntax);
+        _attributeObjectInitializerCache.TryAdd(attributeData, initializerFromSyntax);
+        return initializerFromSyntax;
     }
 
     private string GetAttributeObjectInitializerInner(AttributeData attributeData, AttributeSyntax syntax)
@@ -132,30 +203,53 @@ public class AttributeWriter(Compilation compilation)
 
         var arguments = syntax.ArgumentList?.Arguments ?? [];
 
-        var properties = arguments.Where(x => x.NameEquals != null);
-
-        var constructorArgs = arguments.Where(x => x.NameEquals == null);
-
         var attributeName = attributeData.AttributeClass!.ToDisplayString(AttributeTypeFormat);
+        FullyQualifiedWithGlobalPrefixRewriter? rewriter = null;
 
-        var formattedConstructorArgs = string.Join(", ", constructorArgs.Select(x => FormatConstructorArgument(x)));
+        sourceCodeWriter.Append($"new {attributeName}(");
 
-        var formattedProperties = properties.Select(x => FormatProperty(x)).ToArray();
+        var firstConstructorArgument = true;
+        foreach (var argument in arguments)
+        {
+            if (argument.NameEquals != null)
+            {
+                continue;
+            }
 
-        sourceCodeWriter.Append($"new {attributeName}({formattedConstructorArgs})");
+            if (!firstConstructorArgument)
+            {
+                sourceCodeWriter.Append(", ");
+            }
+
+            sourceCodeWriter.Append(FormatConstructorArgument(argument, syntax, ref rewriter));
+            firstConstructorArgument = false;
+        }
+
+        sourceCodeWriter.Append(")");
 
         // Only add object initializer if we have regular properties to set
         // Don't include data source properties - they'll be handled by property injection
-        if (formattedProperties.Length == 0)
+        var hasProperties = false;
+        foreach (var argument in arguments)
         {
-            return sourceCodeWriter.ToString();
+            if (argument.NameEquals == null)
+            {
+                continue;
+            }
+
+            if (!hasProperties)
+            {
+                sourceCodeWriter.AppendLine();
+                sourceCodeWriter.Append("{");
+                hasProperties = true;
+            }
+
+            sourceCodeWriter.Append($"{FormatProperty(argument, syntax, ref rewriter)},");
         }
 
-        sourceCodeWriter.AppendLine();
-        sourceCodeWriter.Append("{");
-        foreach (var property in formattedProperties)
+        if (!hasProperties)
         {
-            sourceCodeWriter.Append($"{property},");
+            return sourceCodeWriter.ToString();
         }
 
         sourceCodeWriter.Append("}");
@@ -163,19 +257,46 @@ public class AttributeWriter(Compilation compilation)
         return sourceCodeWriter.ToString();
     }
 
-    private string FormatConstructorArgument(AttributeArgumentSyntax attributeArgumentSyntax)
+    private string FormatConstructorArgument(
+        AttributeArgumentSyntax attributeArgumentSyntax,
+        AttributeSyntax attributeSyntax,
+        ref FullyQualifiedWithGlobalPrefixRewriter? rewriter)
     {
-        if (attributeArgumentSyntax.NameColon is not null)
+        var expression = attributeArgumentSyntax.Expression;
+        if (IsPlainLiteralExpression(expression))
         {
-            return $"{attributeArgumentSyntax.NameColon!.Name}: {attributeArgumentSyntax.Expression.Accept(new FullyQualifiedWithGlobalPrefixRewriter(GetSemanticModel(attributeArgumentSyntax.SyntaxTree)))!.ToFullString()}";
+            return attributeArgumentSyntax.NameColon is not null
+                ? $"{attributeArgumentSyntax.NameColon!.Name}: {expression.ToFullString()}"
+                : attributeArgumentSyntax.ToFullString();
         }
 
-        return attributeArgumentSyntax.Accept(new FullyQualifiedWithGlobalPrefixRewriter(GetSemanticModel(attributeArgumentSyntax.SyntaxTree)))!.ToFullString();
+        rewriter ??= new FullyQualifiedWithGlobalPrefixRewriter(GetSemanticModel(attributeSyntax.SyntaxTree));
+        if (attributeArgumentSyntax.NameColon is not null)
+        {
+            return $"{attributeArgumentSyntax.NameColon!.Name}: {expression.Accept(rewriter)!.ToFullString()}";
+        }
+
+        return attributeArgumentSyntax.Accept(rewriter)!.ToFullString();
     }
 
-    private string FormatProperty(AttributeArgumentSyntax attributeArgumentSyntax)
+    private string FormatProperty(
+        AttributeArgumentSyntax attributeArgumentSyntax,
+        AttributeSyntax attributeSyntax,
+        ref FullyQualifiedWithGlobalPrefixRewriter? rewriter)
     {
-        return $"{attributeArgumentSyntax.NameEquals!.Name} = {attributeArgumentSyntax.Expression.Accept(new FullyQualifiedWithGlobalPrefixRewriter(GetSemanticModel(attributeArgumentSyntax.SyntaxTree)))!.ToFullString()}";
+        var expression = attributeArgumentSyntax.Expression;
+        string formattedExpression;
+        if (IsPlainLiteralExpression(expression))
+        {
+            formattedExpression = expression.ToFullString();
+        }
+        else
+        {
+            rewriter ??= new FullyQualifiedWithGlobalPrefixRewriter(GetSemanticModel(attributeSyntax.SyntaxTree));
+            formattedExpression = expression.Accept(rewriter)!.ToFullString();
+        }
+
+        return $"{attributeArgumentSyntax.NameEquals!.Name} = {formattedExpression}";
     }
 
     public void WriteAttributeWithoutSyntax(ICodeWriter sourceCodeWriter, AttributeData attributeData)
