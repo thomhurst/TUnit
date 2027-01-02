@@ -247,7 +247,6 @@ Run a representative selection with `--parallel-constraint-report`. It works wit
 - **Tests observed** counts distinct tests held back by that constraint. For bare `[NotInParallel]`, it counts the tests that ran alone.
 - **Elapsed** measures wall time with at least one waiting test, or time spent running alone. Ten tests waiting together for one second contribute one second. A test waiting for several keys is charged to one held key at a time. Rows can overlap, so adding them does not predict a speed-up.
 - **Sampled with free slots** and **CPU** describe the periods when the constraint held tests back. Short waits can fall between samples. CPU is marked unmeasured when the sampler has no reading.
-- **Holder waiting for a session slot with tests behind it** measures the part of a keyed wait that earlier slot admission could shorten. A key can be busy for minutes while its holder spends only milliseconds waiting for a slot.
 
 ## Adaptive Parallelism
 
@@ -267,7 +266,7 @@ TUNIT_ADAPTIVE_PARALLELISM=1 dotnet run --project MyTests
 
 You can also set `context.Settings.Parallelism.Adaptive = true` in a `[Before(HookType.TestDiscovery)]` hook.
 
-Adaptive parallelism also gives earlier session slots to tests holding busy keys, even when the minimum and maximum are equal. Among queued tests with equal execution priority and order, TUnit alternates between the oldest request and the holder of the key needed by the most remaining tests in its batch. For a test holding several keys, TUnit uses the largest backlog. It counts the tests selected in the current process, including dynamic batches, so this works on a fresh CI runner.
+Adaptive parallelism does not change the order in which tests start. With or without it, keyed `[NotInParallel]` tests start before unconstrained tests of equal `[ExecutionPriority]`, so tests that must run one after another begin early.
 
 The run starts at the limit a run without adaptive parallelism uses: `--maximum-parallel-tests` when you set it, or 2 x the processor count. A move away from that limit has to pay for itself. TUnit measures throughput, changes the limit, measures again, and puts the limit back if the change did not help. Ordinarily a trial starts once two measurements in a row agree, so a suite whose throughput is still changing (a shared fixture starting, for example) is left alone until it settles.
 
