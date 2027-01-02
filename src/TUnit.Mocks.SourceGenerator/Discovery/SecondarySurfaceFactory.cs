@@ -195,14 +195,15 @@ internal static class SecondarySurfaceFactory
         }
 
         var methods = ImmutableArray.CreateBuilder<MockMemberModel>();
-        var disambiguatedStandaloneMethods = MockMembersBuilder.ApplyOutDisambiguation(standalone.Methods).ToList();
+        // Exclude static abstracts and explicit interface shims before out-parameter disambiguation
+        // so shims cannot force KeepOutParamsInExtensionSignature on the sole public surface method.
+        var disambiguatedStandaloneMethods = MockMembersBuilder.ApplyOutDisambiguation(
+            new EquatableArray<MockMemberModel>(
+                standalone.Methods.Where(m => !m.IsStaticAbstract && m.ExplicitInterfaceName is null).ToImmutableArray())).ToList();
         var allocatedMethodPrefixes = new Dictionary<string, string>(System.StringComparer.Ordinal);
         var allocatedMethodKeys = new HashSet<string>(System.StringComparer.Ordinal);
         foreach (var m in disambiguatedStandaloneMethods)
         {
-            // Static abstracts have no bridge on the multi path; explicit members are
-            // interface-internal shims — both excluded, same as the single-type surface.
-            if (m.IsStaticAbstract || m.ExplicitInterfaceName is not null) continue;
             if (context.PrimaryMethodSignatures.Contains(m.FullMethodKey)) continue;
             // A slot that calls one of the primary's methods with another return type never dispatches its
             // own id, so a setup for it would have no effect. A slot that calls a method of another

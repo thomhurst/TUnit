@@ -251,6 +251,30 @@ internal static class MemberDiscovery
         }
     }
 
+    private static string GetEventHandlerIdentity(ITypeSymbol type)
+    {
+        if (type.TypeKind == TypeKind.Dynamic)
+        {
+            return "object";
+        }
+        if (type is IArrayTypeSymbol arrayType)
+        {
+            return $"{GetEventHandlerIdentity(arrayType.ElementType)}[{new string(',', arrayType.Rank - 1)}]";
+        }
+        if (type is INamedTypeSymbol namedType && namedType.IsGenericType)
+        {
+            var baseName = namedType.OriginalDefinition.GetFullyQualifiedName();
+            var lt = baseName.IndexOf('<');
+            if (lt >= 0)
+            {
+                baseName = baseName.Substring(0, lt);
+            }
+            var args = string.Join(", ", namedType.TypeArguments.Select(GetEventHandlerIdentity));
+            return $"{baseName}<{args}>";
+        }
+        return type.GetFullyQualifiedName();
+    }
+
     private static MockMemberModel Tag(MockMemberModel model, int ownerTypeIndex)
         => ownerTypeIndex == 0 ? model : model with { OwnerTypeIndex = ownerTypeIndex };
 
@@ -453,7 +477,7 @@ internal static class MemberDiscovery
                     case IEventSymbol evt:
                     {
                         var key = $"E:{evt.Name}";
-                        var handlerIdentity = evt.Type.GetFullyQualifiedName();
+                        var handlerIdentity = GetEventHandlerIdentity(evt.Type);
                         var compatKey = $"{key}|{handlerIdentity}";
 
                         if (!evt.IsStatic && state.SeenCompatibleEvents.TryGetValue(compatKey, out var compatIndex))
@@ -472,7 +496,7 @@ internal static class MemberDiscovery
                                 state.Events[compatIndex] = existingEvt;
                             }
 
-                            if (existingEvt.ExplicitInterfaceName is null)
+                            if (existingEvt.ExplicitInterfaceName is null && existingEvt.OverrideAccessModifier == "public")
                             {
                                 // Distinct event slot hidden by `new` (or inherited twice) — the wrapper
                                 // needs its own explicit forward for it too (#6252).
@@ -483,9 +507,9 @@ internal static class MemberDiscovery
                             }
                             else if (state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
                             {
-                                // Compatible explicit event (e.g. primary declared a method with the same
-                                // name): emit the explicit interface implementation sharing the first
-                                // event's backing field so raising reaches both slots (#8273).
+                                // Compatible explicit event (or non-public class event that cannot implicitly
+                                // implement the public interface event): emit the explicit interface
+                                // implementation sharing the first event's backing field so raising reaches both slots (#8273).
                                 var sharedField = Builders.MockImplBuilder.GetEventBackingFieldName(existingEvt);
                                 var alias = Tag(CreateEventModel(evt, interfaceFqn, interfaceFqn, compilation: compilation), ownerTypeIndex) with
                                 {
@@ -807,7 +831,7 @@ internal static class MemberDiscovery
                             var addedIndex = events.Count;
                             seenEvents[key] = addedIndex;
                             events.Add(CreateEventModel(evt, null, compilationAssembly: compilationAssembly, compilation: compilation));
-                            state.SeenCompatibleEvents[$"{key}|{evt.Type.GetFullyQualifiedName()}"] = addedIndex;
+                            state.SeenCompatibleEvents[$"{key}|{GetEventHandlerIdentity(evt.Type)}"] = addedIndex;
                         }
                         else
                         {
@@ -1536,7 +1560,7 @@ internal static class MemberDiscovery
         {
             Name = evt.Name,
             EventHandlerType = eventHandlerType,
-            EventHandlerIdentity = evt.Type.GetFullyQualifiedName(),
+            EventHandlerIdentity = GetEventHandlerIdentity(evt.Type),
             InvokeArgs = invokeArgs,
             EventArgsType = eventArgsType,
             ExplicitInterfaceName = explicitInterfaceName,

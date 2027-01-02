@@ -239,6 +239,11 @@ public class VirtualEventBase
     public virtual event Action? Changed;
     protected void InvokeChanged() => Changed?.Invoke();
 }
+public class ProtectedVirtualEventBase
+{
+    protected virtual event Action? Changed;
+    public void SubscribeProtected(Action handler) => Changed += handler;
+}
 public interface IVirtualEventExtra
 {
     event Action Changed;
@@ -254,6 +259,27 @@ public interface ISameSurfaceRaiseOther
 {
     void Other();
 }
+
+// Regression cases for CodeRabbit round-2 Minor findings
+public interface IDynamicEventA
+{
+    event Action<dynamic> Changed;
+}
+public interface IDynamicEventB
+{
+    event Action<object> Changed;
+}
+
+public interface IExplicitOutShimRoot { }
+public interface IExplicitOutShimInt
+{
+    int Get(out int x);
+}
+public interface IExplicitOutShimString
+{
+    string Get(out int x);
+}
+public interface IExplicitOutShimBoth : IExplicitOutShimInt, IExplicitOutShimString { }
 
 public class Issue8273Tests
 {
@@ -638,6 +664,21 @@ public class Issue8273Tests
     }
 
     [Test]
+    public async Task Class_Protected_Virtual_Event_Shares_Raise_With_Additional_Interface_Event()
+    {
+        var mock = Mock.Of<ProtectedVirtualEventBase, IVirtualEventExtra>();
+        var baseFired = 0;
+        var extraFired = 0;
+        mock.Object.SubscribeProtected(() => baseFired++);
+        ((IVirtualEventExtra)mock.Object).Changed += () => extraFired++;
+
+        mock.RaiseChanged();
+
+        await Assert.That(baseFired).IsEqualTo(1);
+        await Assert.That(extraFired).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Same_Secondary_Interface_Event_Raise_And_Method_Do_Not_Collide()
     {
         var mock = Mock.Of<ISameSurfaceRaiseRoot, ISameSurfaceRaiseClash, ISameSurfaceRaiseOther>();
@@ -649,5 +690,32 @@ public class Issue8273Tests
 
         await Assert.That(pinged).IsEqualTo(1);
         mock.RaisePing().WasCalled(Times.Once);
+    }
+
+    [Test]
+    public async Task Events_With_Dynamic_And_Object_Handler_Types_Share_Raise()
+    {
+        var mock = Mock.Of<IDynamicEventA, IDynamicEventB>();
+        var aSeen = new List<object>();
+        var bSeen = new List<object>();
+        ((IDynamicEventA)mock.Object).Changed += d => aSeen.Add((object)d);
+        ((IDynamicEventB)mock.Object).Changed += o => bSeen.Add(o);
+
+        mock.RaiseChanged("payload");
+
+        await Assert.That(aSeen).IsEquivalentTo(new object[] { "payload" });
+        await Assert.That(bSeen).IsEquivalentTo(new object[] { "payload" });
+    }
+
+    [Test]
+    public async Task Explicit_Out_Shim_Does_Not_Force_Out_Disambiguation_On_Sole_Secondary_Method()
+    {
+        var mock = Mock.Of<IExplicitOutShimRoot, IExplicitOutShimBoth>();
+        mock.Get().SetsOutX(15).Returns(42);
+
+        var result = ((IExplicitOutShimInt)mock.Object).Get(out var x);
+
+        await Assert.That(result).IsEqualTo(42);
+        await Assert.That(x).IsEqualTo(15);
     }
 }
