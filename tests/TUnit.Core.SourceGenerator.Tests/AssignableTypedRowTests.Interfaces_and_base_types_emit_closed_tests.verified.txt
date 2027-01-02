@@ -52,7 +52,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7466.AssignableTypedRowTests>(
             methodName: "Array<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7466.AssignableTypedRowTests.Array<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 8,
             hasDataSource: true,
@@ -60,7 +60,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute<int[]>(new[] { 1, 2 }),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::System.Collections.Generic.IEnumerable<int>), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.IEnumerable<int>)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -132,7 +132,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "marker", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7466.AssignableTypedRowTests>(
             methodName: "InheritedShapes<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7466.AssignableTypedRowTests.InheritedShapes<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 16,
             hasDataSource: true,
@@ -140,7 +140,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "marker", new
 {
     new global::TUnit.TestProject.Bugs._7466.AssignableRowAttribute(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::System.Collections.Generic.IEnumerable<int>), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.IEnumerable<int>)) }, __mm_0.Parameters[1] with { Type = typeof(global::TUnit.TestProject.Bugs._7466.RowBase<int>), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7466.RowBase<int>)) }, __mm_0.Parameters[2] with { Type = typeof(global::TUnit.TestProject.Bugs._7466.IMarker<int>), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7466.IMarker<int>)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,

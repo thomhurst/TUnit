@@ -625,7 +625,7 @@ internal static class TUnit_TestProject_Bugs__7662_RetainsLiteralArityNames_T_Fo
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.RetainsLiteralArityNames<int>>(
             methodName: "Foo<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.RetainsLiteralArityNames<int>.Foo<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 127,
             methodMetadata: __mm_0,
@@ -1912,7 +1912,7 @@ internal static class TUnit_TestProject_Bugs__7662_RetainsInheritedOverloads_T_D
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.RetainsInheritedOverloads<int>>(
             methodName: "DifferentArity<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.RetainsInheritedOverloads<int>.DifferentArity<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             inheritanceDepth: 1,
             filePath: "",
             lineNumber: 85,

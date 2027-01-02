@@ -502,7 +502,7 @@ internal static class TUnit_TestProject_Bugs__7107_MethodGenerateGenericConstrai
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.MethodGenerateGenericConstraintTests>(
             methodName: "Run<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.MethodGenerateGenericConstraintTests.Run<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 60,
             methodMetadata: __mm_0,
@@ -514,7 +514,6 @@ internal static class TUnit_TestProject_Bugs__7107_MethodGenerateGenericConstrai
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.MethodGenerateGenericConstraintTests>(
             methodName: "Run",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.MethodGenerateGenericConstraintTests.Run",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 60,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
@@ -584,7 +583,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.MatrixInfersTypeConstraintTests>(
             methodName: "Invalid",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.MatrixInfersTypeConstraintTests.Invalid",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 70,
             hasDataSource: true,
@@ -662,7 +660,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.MatrixInfersTypeConstraintTests>(
             methodName: "Valid<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.MatrixInfersTypeConstraintTests.Valid<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 77,
             hasDataSource: true,
@@ -865,7 +863,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.SeveralInvalidMethodRowsConstraintTests>(
             methodName: "Run<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.SeveralInvalidMethodRowsConstraintTests.Run<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 101,
             hasDataSource: true,
@@ -882,7 +880,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.SeveralInvalidMethodRowsConstraintTests>(
             methodName: "Run",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.SeveralInvalidMethodRowsConstraintTests.Run",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 101,
             hasDataSource: true,
@@ -891,6 +888,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
     global::TUnit.Core.GenericConstraintViolationDataSource.Create("Type 'String' does not satisfy the 'struct' constraint for generic parameter 'T'", new global::TUnit.Core.ArgumentsAttribute("x")),
     global::TUnit.Core.GenericConstraintViolationDataSource.Create("Type 'String' does not satisfy the 'struct' constraint for generic parameter 'T'", new global::TUnit.Core.ArgumentsAttribute("y")),
 },
+            testDataSourceIndices: new int[] { 2, 3 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
@@ -1008,7 +1006,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "other", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.ClassAndMethodRowsConstraintTests<int>>(
             methodName: "Run<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.ClassAndMethodRowsConstraintTests<int>.Run<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 113,
             hasDataSource: true,
@@ -1029,7 +1027,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "other", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.ClassAndMethodRowsConstraintTests<int>>(
             methodName: "Run",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.ClassAndMethodRowsConstraintTests<int>.Run",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 113,
             hasDataSource: true,
@@ -1108,7 +1105,7 @@ internal static class TUnit_TestProject_Bugs__7107_VariantInterfaceConstraintTes
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.VariantInterfaceConstraintTests>(
             methodName: "Run<List<string>>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.VariantInterfaceConstraintTests.Run<List<string>>",
-            methodTypeArgumentsIdentity: "<global::System.Collections.Generic.List<string>>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::System.Collections.Generic.List<string>).FullName ?? typeof(global::System.Collections.Generic.List<string>).Name) + ">",
             filePath: "",
             lineNumber: 125,
             methodMetadata: __mm_0,
@@ -1596,7 +1593,7 @@ internal static class TUnit_TestProject_Bugs__7107_MethodConstraintNamesClassTyp
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.MethodConstraintNamesClassTypeParameterTests<int>>(
             methodName: "Run<List<int>>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.MethodConstraintNamesClassTypeParameterTests<int>.Run<List<int>>",
-            methodTypeArgumentsIdentity: "<global::System.Collections.Generic.List<int>>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::System.Collections.Generic.List<int>).FullName ?? typeof(global::System.Collections.Generic.List<int>).Name) + ">",
             filePath: "",
             lineNumber: 200,
             methodMetadata: __mm_0,
@@ -1660,7 +1657,6 @@ internal static class TUnit_TestProject_Bugs__7107_MethodConstraintNamesClassTyp
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.MethodConstraintNamesClassTypeParameterViolationTests<int>>(
             methodName: "Run",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.MethodConstraintNamesClassTypeParameterViolationTests<int>.Run",
-            methodTypeArgumentsIdentity: "<global::System.Collections.Generic.List<string>>",
             filePath: "",
             lineNumber: 213,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
@@ -1734,7 +1730,7 @@ internal static class TUnit_TestProject_Bugs__7107_ArrayElementConstraintTests_R
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.ArrayElementConstraintTests>(
             methodName: "Run<List<int[]>, int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.ArrayElementConstraintTests.Run<List<int[]>, int>",
-            methodTypeArgumentsIdentity: "<global::System.Collections.Generic.List<int[]>, int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::System.Collections.Generic.List<int[]>).FullName ?? typeof(global::System.Collections.Generic.List<int[]>).Name) + "," + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 225,
             methodMetadata: __mm_0,
@@ -1834,7 +1830,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.ArrayTypeArgumentConstraintTests>(
             methodName: "Run<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.ArrayTypeArgumentConstraintTests.Run<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 234,
             hasDataSource: true,
@@ -1851,7 +1847,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.ArrayTypeArgumentConstraintTests>(
             methodName: "Run",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.ArrayTypeArgumentConstraintTests.Run",
-            methodTypeArgumentsIdentity: "<int[]>",
             filePath: "",
             lineNumber: 234,
             hasDataSource: true,
@@ -1859,6 +1854,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     global::TUnit.Core.GenericConstraintViolationDataSource.Create("Type 'Int32[]' does not satisfy the 'struct' constraint for generic parameter 'T'", new global::TUnit.Core.ArgumentsAttribute(new[] { 1 })),
 },
+            testDataSourceIndices: new int[] { 2 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
@@ -1918,7 +1914,6 @@ internal static class TUnit_TestProject_Bugs__7107_ArrayElementConstraintViolati
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.ArrayElementConstraintViolationTests>(
             methodName: "Run",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.ArrayElementConstraintViolationTests.Run",
-            methodTypeArgumentsIdentity: "<global::System.Collections.Generic.List<string[]>, int>",
             filePath: "",
             lineNumber: 245,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
@@ -1992,7 +1987,7 @@ internal static class TUnit_TestProject_Bugs__7107_NestedTypeConstraintTests_Run
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.NestedTypeConstraintTests>(
             methodName: "Run<NestedConstraintPayload, int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.NestedTypeConstraintTests.Run<NestedConstraintPayload, int>",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.Bugs._7107.NestedConstraintPayload, int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::TUnit.TestProject.Bugs._7107.NestedConstraintPayload).FullName ?? typeof(global::TUnit.TestProject.Bugs._7107.NestedConstraintPayload).Name) + "," + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 264,
             methodMetadata: __mm_0,
@@ -2054,7 +2049,6 @@ internal static class TUnit_TestProject_Bugs__7107_NestedTypeConstraintViolation
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7107.NestedTypeConstraintViolationTests>(
             methodName: "Run",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7107.NestedTypeConstraintViolationTests.Run",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.Bugs._7107.NestedConstraintPayload, string>",
             filePath: "",
             lineNumber: 273,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]

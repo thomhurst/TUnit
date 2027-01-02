@@ -104,7 +104,6 @@ internal static class TUnit_TestProject_Bugs__7437_InvalidMethod_GenericRun_Test
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7437.InvalidMethod>(
             methodName: "GenericRun",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7437.InvalidMethod.GenericRun",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 25,
             categories: new string[] { "Issue7437Method", "Issue7437Class", "Issue7437Assembly" },

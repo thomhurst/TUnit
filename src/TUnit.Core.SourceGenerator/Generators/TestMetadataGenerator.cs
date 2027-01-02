@@ -2825,22 +2825,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// is optional, so a row may supply fewer values than there are parameters, or when the only
     /// one is a tuple. Returns null when there is no such parameter, or the closed method cannot be built.
     /// </summary>
-    private static IParameterSymbol[]? TryGetClosedParametersForSharedBinder(TestMethodMetadata testMethod, ConcreteInstantiation entry)
+    private static IMethodSymbol? TryGetClosedMethodSymbol(TestMethodMetadata testMethod, ConcreteInstantiation entry)
     {
-        var parameters = testMethod.MethodSymbol.Parameters
-            .Where(p => !p.Type.IsCancellationToken())
-            .ToArray();
-
-        // The shared binder passes the test's token to every CancellationToken parameter, so a method
-        // declaring several no longer needs the positional path.
-        var collectsTrailingArguments = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
-        var hasOptionalParameters = parameters.Any(p => p.HasExplicitDefaultValue || p.IsOptional);
-        var bindsByShape = collectsTrailingArguments || hasOptionalParameters;
-        if (!bindsByShape && parameters.Length != 1)
-        {
-            return null;
-        }
-
         // Keep the method as discovered: an inherited method already carries the type arguments its
         // derived class supplied to the base (e.g. Derived : Base<int> gives int[] for T[]).
         var method = testMethod.MethodSymbol;
@@ -2881,6 +2867,30 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
 
             method = method.Construct(entry.MethodTypeArgs);
+        }
+
+        return method;
+    }
+
+    private static IParameterSymbol[]? TryGetClosedParametersForSharedBinder(TestMethodMetadata testMethod, ConcreteInstantiation entry)
+    {
+        var parameters = testMethod.MethodSymbol.Parameters
+            .Where(p => !p.Type.IsCancellationToken())
+            .ToArray();
+
+        // The shared binder passes the test's token to every CancellationToken parameter, so a method
+        // declaring several no longer needs the positional path.
+        var collectsTrailingArguments = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
+        var hasOptionalParameters = parameters.Any(p => p.HasExplicitDefaultValue || p.IsOptional);
+        var bindsByShape = collectsTrailingArguments || hasOptionalParameters;
+        if (!bindsByShape && parameters.Length != 1)
+        {
+            return null;
+        }
+
+        if (TryGetClosedMethodSymbol(testMethod, entry) is not { } method)
+        {
+            return null;
         }
 
         // Select by the declared positions: once closed, a data parameter of type T can itself be a
@@ -2966,12 +2976,11 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         writer.AppendLine($"methodName: \"{EscapeString(entry.TestName)}\",");
         writer.AppendLine($"fullyQualifiedName: \"{EscapeString(fullyQualifiedName)}\",");
 
-        // The test name drops namespaces, so give the test id the fully qualified type arguments
-        // to keep instantiations over same-named types from different namespaces distinct.
-        if (entry.MethodTypeArgs.Length > 0)
+        // Emit runtime Type.FullName identity matching reflection mode's AppendTypeFullNames.
+        // Skip constraint-violation entries, which stay on the open generic method in reflection mode.
+        if (entry.MethodTypeArgs.Length > 0 && entry.MethodConstraintViolations is null)
         {
-            var identity = $"<{string.Join(", ", entry.MethodTypeArgs.Select(t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))}>";
-            writer.AppendLine($"methodTypeArgumentsIdentity: \"{EscapeString(identity)}\",");
+            writer.AppendLine($"methodTypeArgumentsIdentity: {FormatMethodTypeArgumentsIdentityExpression(entry.MethodTypeArgs)},");
         }
         if (testMethod.InheritanceDepth > 0)
         {
@@ -2991,31 +3000,150 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             writer.AppendLine($"dependencies: {depsExpr},");
         }
 
+        EmitClosedMethodMetadataArgument(writer, testMethod, entry);
+        writer.AppendLine($"createInstance: __CreateInstance_{groupIndex.ToString(CultureInfo.InvariantCulture)},");
+        writer.AppendLine($"invokeBody: __Invoke_{groupIndex.ToString(CultureInfo.InvariantCulture)},");
+        writer.AppendLine($"methodIndex: {entryIndex.ToString(CultureInfo.InvariantCulture)},");
+        writer.AppendLine($"createAttributes: __Attributes_{groupIndex.ToString(CultureInfo.InvariantCulture)},");
+        writer.AppendLine($"attributeGroupIndex: {entryIndex.ToString(CultureInfo.InvariantCulture)}),");
+    }
+
+    private static string FormatMethodTypeArgumentsIdentityExpression(ITypeSymbol[] methodTypeArgs)
+    {
+        var parts = methodTypeArgs.Select(static t =>
+        {
+            var typeName = t.TypeKind == TypeKind.Dynamic ? "object" : t.GloballyQualified();
+            return $"(typeof({typeName}).FullName ?? typeof({typeName}).Name)";
+        });
+
+        return methodTypeArgs.Length == 1
+            ? $"\"<\" + {parts.First()} + \">\""
+            : $"\"<\" + {string.Join(" + \",\" + ", parts)} + \">\"";
+    }
+
+    private static bool IsMethodClosedInReflectionMode(TestMethodMetadata testMethod, ConcreteInstantiation entry)
+    {
+        if (entry.MethodTypeArgs.Length == 0 || entry.MethodConstraintViolations is not null)
+        {
+            return false;
+        }
+
+        if (testMethod.MethodSymbol.GetAttributes().Any(static a =>
+                a.AttributeClass?.IsOrInherits("global::TUnit.Core.GenerateGenericTestAttribute") is true))
+        {
+            return true;
+        }
+
+        return entry.SpecificArgumentsAttribute?.AttributeClass is { } attrClass
+            && DataSourceAttributeHelper.IsTypedDataSourceAttribute(attrClass);
+    }
+
+    private static string FormatClosedParameterTypeExpression(IParameterSymbol parameter)
+    {
+        var typeName = parameter.Type.TypeKind == TypeKind.Dynamic ? "object" : parameter.Type.GloballyQualified();
+        return parameter.RefKind != RefKind.None ? $"typeof({typeName}).MakeByRefType()" : $"typeof({typeName})";
+    }
+
+    private static void EmitClosedMethodMetadataArgument(CodeWriter writer, TestMethodMetadata testMethod, ConcreteInstantiation entry)
+    {
+        if (IsMethodClosedInReflectionMode(testMethod, entry)
+            && testMethod.MethodSymbol.Parameters.Any(p => CodeGenerationHelpers.ContainsTypeParameter(p.Type))
+            && TryGetClosedMethodSymbol(testMethod, entry) is { } closedMethod
+            && closedMethod.Parameters.All(p => !CodeGenerationHelpers.ContainsTypeParameter(p.Type)))
+        {
+            var parameters = testMethod.MethodSymbol.Parameters.Select(parameter =>
+            {
+                var original = $"__mm_0.Parameters[{parameter.Ordinal.ToString(CultureInfo.InvariantCulture)}]";
+                if (!CodeGenerationHelpers.ContainsTypeParameter(parameter.Type))
+                {
+                    return original;
+                }
+
+                var typeExpr = FormatClosedParameterTypeExpression(closedMethod.Parameters[parameter.Ordinal]);
+                return $"{original} with {{ Type = {typeExpr}, TypeInfo = new global::TUnit.Core.ConcreteType({typeExpr}) }}";
+            });
+            writer.AppendLine($"methodMetadata: __mm_0 with {{ Parameters = new global::TUnit.Core.ParameterMetadata[] {{ {string.Join(", ", parameters)} }} }},");
+            return;
+        }
+
         if (TryGetClosedParametersForSharedBinder(testMethod, entry) is { } closedParameters
             && closedParameters.All(parameter => !CodeGenerationHelpers.ContainsTypeParameter(parameter.Type))
             && closedParameters.Any(parameter => parameter.Type is INamedTypeSymbol tuple
                 && (tuple.IsTupleType || IsReferenceTuple(tuple))))
         {
             // The factories and engine bind using ParameterMetadata.Type, so close that metadata
-            // as well as the invoker. Keep attributes and lazy reflection access from the original.
+            // as well as the invoker. When reflection keeps the open method definition, leave TypeInfo open
+            // so test ids match reflection mode.
+            var updateTypeInfo = entry.MethodTypeArgs.Length == 0;
             var parameters = testMethod.MethodSymbol.Parameters.Select(parameter =>
             {
                 var closed = closedParameters.FirstOrDefault(p => p.Ordinal == parameter.Ordinal);
                 var original = $"__mm_0.Parameters[{parameter.Ordinal.ToString(CultureInfo.InvariantCulture)}]";
-                return closed is null ? original
-                    : $"{original} with {{ Type = typeof({closed.Type.GloballyQualified()}), TypeInfo = new global::TUnit.Core.ConcreteType(typeof({closed.Type.GloballyQualified()})) }}";
+                if (closed is null)
+                {
+                    return original;
+                }
+
+                var typeExpr = FormatClosedParameterTypeExpression(closed);
+                return updateTypeInfo
+                    ? $"{original} with {{ Type = {typeExpr}, TypeInfo = new global::TUnit.Core.ConcreteType({typeExpr}) }}"
+                    : $"{original} with {{ Type = {typeExpr} }}";
             });
             writer.AppendLine($"methodMetadata: __mm_0 with {{ Parameters = new global::TUnit.Core.ParameterMetadata[] {{ {string.Join(", ", parameters)} }} }},");
+            return;
         }
-        else
+
+        writer.AppendLine("methodMetadata: __mm_0,");
+    }
+
+    private static bool ClosesMethodViaTypedSource(TestMethodMetadata testMethod, AttributeData attribute)
+    {
+        if (attribute.AttributeClass is not { } attrClass
+            || DataSourceAttributeHelper.IsArguments(attrClass)
+            || !DataSourceAttributeHelper.IsTypedDataSourceAttribute(attrClass))
         {
-            writer.AppendLine($"methodMetadata: __mm_0,");
+            return false;
         }
-        writer.AppendLine($"createInstance: __CreateInstance_{groupIndex.ToString(CultureInfo.InvariantCulture)},");
-        writer.AppendLine($"invokeBody: __Invoke_{groupIndex.ToString(CultureInfo.InvariantCulture)},");
-        writer.AppendLine($"methodIndex: {entryIndex.ToString(CultureInfo.InvariantCulture)},");
-        writer.AppendLine($"createAttributes: __Attributes_{groupIndex.ToString(CultureInfo.InvariantCulture)},");
-        writer.AppendLine($"attributeGroupIndex: {entryIndex.ToString(CultureInfo.InvariantCulture)}),");
+
+        return InferTypesFromDataSourceAttribute(testMethod.MethodSymbol, attribute) is { Length: > 0 } inferredTypes
+            && !TryFindConstraintViolation(testMethod.MethodSymbol.TypeParameters, inferredTypes,
+                testMethod.CompilationContext.Compilation, out _, testMethod.TypeSymbol);
+    }
+
+    private static int[]? TryGetShiftedDataSourceIndices(List<AttributeData> emittedSources, List<AttributeData> openMethodDataSources)
+    {
+        if (emittedSources.Count == 0 || openMethodDataSources.Count == 0)
+        {
+            return null;
+        }
+
+        var indices = new int[emittedSources.Count];
+        var isSequential = true;
+        for (var i = 0; i < emittedSources.Count; i++)
+        {
+            var foundIndex = -1;
+            for (var j = 0; j < openMethodDataSources.Count; j++)
+            {
+                if (AreSameAttribute(emittedSources[i], openMethodDataSources[j]))
+                {
+                    foundIndex = j + 1;
+                    break;
+                }
+            }
+
+            if (foundIndex <= 0)
+            {
+                return null;
+            }
+
+            indices[i] = foundIndex;
+            if (foundIndex != i + 1)
+            {
+                isSequential = false;
+            }
+        }
+
+        return isSequential ? null : indices;
     }
 
     /// <summary>
@@ -3138,6 +3266,11 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 .ToArray();
         }
 
+        var hasMethodGenerateGenericTest = methodSymbol.GetAttributes()
+            .Any(static a => a.AttributeClass?.IsOrInherits("global::TUnit.Core.GenerateGenericTestAttribute") is true);
+
+        List<AttributeData>? emittedMethodSources = null;
+
         if (entry.MethodConstraintViolations is { Count: > 0 } violations)
         {
             // Replace the method data sources with ones whose rows fail test building with the
@@ -3150,6 +3283,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 .Where(a => DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass))
                 .ToList();
             var wrapsInstanceDataSource = false;
+            emittedMethodSources = [];
             foreach (var violation in violations)
             {
                 var rowSources = violation.RowSource is { } rowSource
@@ -3166,6 +3300,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
                 foreach (var rowSourceAttribute in rowSources)
                 {
+                    emittedMethodSources.Add(rowSourceAttribute);
                     var rowWriter = new CodeWriter(includeHeader: false);
                     GenerateDataSourceAttribute(rowWriter, testMethod.CompilationContext, rowSourceAttribute, methodSymbol, concreteTypeSymbol, keepSingleElementTupleWhole);
                     dsWriter.AppendLine($"global::TUnit.Core.GenericConstraintViolationDataSource.Create({message}, {rowWriter.ToString().Trim().TrimEnd(',')}),");
@@ -3182,8 +3317,6 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // this entry keeps them too. A wrapped instance data source still reads its rows from a test class
             // instance, so it keeps the class data sources that build that instance, as reflection mode does
             // when it resolves those rows (#7344).
-            var hasMethodGenerateGenericTest = methodSymbol.GetAttributes()
-                .Any(static a => a.AttributeClass?.IsOrInherits("global::TUnit.Core.GenerateGenericTestAttribute") is true);
             if (hasMethodGenerateGenericTest && !wrapsInstanceDataSource)
             {
                 classDataSources = [];
@@ -3191,6 +3324,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
         else if (methodDataSources.Count > 0)
         {
+            emittedMethodSources = methodDataSources;
             var dsWriter = new CodeWriter(includeHeader: false);
             dsWriter.AppendLine("new global::TUnit.Core.IDataSourceAttribute[]");
             dsWriter.AppendLine("{");
@@ -3202,6 +3336,22 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             dsWriter.Unindent();
             dsWriter.Append("}");
             writer.AppendLine($"testDataSources: {dsWriter},");
+        }
+
+        if (testMethod.IsGenericMethod
+            && !hasMethodGenerateGenericTest
+            && emittedMethodSources is { Count: > 0 }
+            && (entry.MethodConstraintViolations is { Count: > 0 }
+                || entry.SpecificArgumentsAttribute?.AttributeClass is not { } specificAttrClass
+                || !DataSourceAttributeHelper.IsTypedDataSourceAttribute(specificAttrClass)))
+        {
+            var openMethodDataSources = methodSymbol.GetAttributes()
+                .Where(a => DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass) && !ClosesMethodViaTypedSource(testMethod, a))
+                .ToList();
+            if (TryGetShiftedDataSourceIndices(emittedMethodSources, openMethodDataSources) is { } indices)
+            {
+                writer.AppendLine($"testDataSourceIndices: new int[] {{ {string.Join(", ", indices.Select(i => i.ToString(CultureInfo.InvariantCulture)))} }},");
+            }
         }
 
         if (classDataSources.Length > 0)

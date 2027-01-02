@@ -226,7 +226,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7163.PartlyInferableTests>(
             methodName: "Generic<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7163.PartlyInferableTests.Generic<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 51,
             hasDataSource: true,
@@ -253,6 +253,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
     Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7163.PartlyInferableTests.Rows()),
 }),
 },
+            testDataSourceIndices: new int[] { 2 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
@@ -323,7 +324,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7163.GenerateGenericTestWithObjectRowsTests>(
             methodName: "Generic<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7163.GenerateGenericTestWithObjectRowsTests.Generic<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 65,
             hasDataSource: true,
@@ -334,7 +335,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7163.GenerateGenericTestWithObjectRowsTests.Rows()),
     },
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -468,7 +469,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "label", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7163.ArgumentsAndDataSourceWithSameTypesTests>(
             methodName: "Generic<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7163.ArgumentsAndDataSourceWithSameTypesTests.Generic<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 87,
             hasDataSource: true,
@@ -551,7 +552,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "label", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7163.TwoDataSourcesWithSameTypesTests>(
             methodName: "Generic<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7163.TwoDataSourcesWithSameTypesTests.Generic<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 110,
             hasDataSource: true,
@@ -696,7 +697,7 @@ internal static class TUnit_TestProject_Bugs__7163_NullableGenericReturnTypeTest
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7163.NullableGenericReturnTypeTests>(
             methodName: "Generic<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7163.NullableGenericReturnTypeTests.Generic<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 131,
             methodMetadata: __mm_0,

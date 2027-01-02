@@ -87,7 +87,7 @@ internal static class TUnit_TestProject_TestClass_GenericTestMethod_TestSource
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.TestClass>(
             methodName: "GenericTestMethod<int>",
             fullyQualifiedName: "TUnit.TestProject.TestClass.GenericTestMethod<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 7,
             methodMetadata: __mm_0,
@@ -99,7 +99,7 @@ internal static class TUnit_TestProject_TestClass_GenericTestMethod_TestSource
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.TestClass>(
             methodName: "GenericTestMethod<string>",
             fullyQualifiedName: "TUnit.TestProject.TestClass.GenericTestMethod<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 7,
             methodMetadata: __mm_0,

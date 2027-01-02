@@ -60,6 +60,12 @@ public abstract class TestMetadata
     /// </summary>
     internal string? MethodTypeArgumentsIdentity { get; init; }
 
+    /// <summary>
+    /// 1-based attribute indices in reflection order for <see cref="DataSources"/> when a generic
+    /// method's sources are split across concrete instantiations.
+    /// </summary>
+    internal int[]? MethodDataSourceIndices { get; init; }
+
     public required Func<Attribute[]> AttributeFactory { get; init; }
 
     /// <summary>

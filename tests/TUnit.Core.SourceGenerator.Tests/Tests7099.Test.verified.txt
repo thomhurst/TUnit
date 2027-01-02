@@ -85,7 +85,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayTests>(
             methodName: "Explicit_Many<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayTests.Explicit_Many<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 12,
             hasDataSource: true,
@@ -93,7 +93,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute(1, 2, 3),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -196,7 +196,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayTests>(
             methodName: "Explicit_One_Reference<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayTests.Explicit_One_Reference<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 21,
             hasDataSource: true,
@@ -204,7 +204,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute("a"),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(string[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(string[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -307,7 +307,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayTests>(
             methodName: "Explicit_Zero<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayTests.Explicit_Zero<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 30,
             hasDataSource: true,
@@ -315,7 +315,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -423,7 +423,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayTests>(
             methodName: "Explicit_Leading<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayTests.Explicit_Leading<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 39,
             hasDataSource: true,
@@ -431,7 +431,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute("label", 1, 2),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0], __mm_0.Parameters[1] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -534,7 +534,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayTests>(
             methodName: "Explicit_Many_Reference<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayTests.Explicit_Many_Reference<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 48,
             hasDataSource: true,
@@ -542,7 +542,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute("a", "b", "c"),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(string[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(string[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -645,7 +645,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayTests>(
             methodName: "Explicit_ArrayArgument<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayTests.Explicit_ArrayArgument<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 57,
             hasDataSource: true,
@@ -653,7 +653,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute(new[] { 4, 5 }),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -756,7 +756,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayTests>(
             methodName: "Explicit_PlainArray<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayTests.Explicit_PlainArray<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 66,
             hasDataSource: true,
@@ -764,7 +764,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute(1, 2),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -870,7 +870,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threadi
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayTests>(
             methodName: "Explicit_Array_Before_Two_Tokens<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayTests.Explicit_Array_Before_Two_Tokens<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 75,
             hasDataSource: true,
@@ -1095,7 +1095,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "rest", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests>(
             methodName: "Inferred_FromLeading<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests.Inferred_FromLeading<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 106,
             hasDataSource: true,
@@ -1210,7 +1210,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "rest", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests>(
             methodName: "Inferred_FromLeading_Reference<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests.Inferred_FromLeading_Reference<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 115,
             hasDataSource: true,
@@ -1320,7 +1320,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests>(
             methodName: "Inferred_FromArrayArgument<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests.Inferred_FromArrayArgument<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 124,
             hasDataSource: true,
@@ -1430,7 +1430,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests>(
             methodName: "Inferred_FromPlainArrayArgument<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests.Inferred_FromPlainArrayArgument<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 132,
             hasDataSource: true,
@@ -1542,7 +1542,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threadi
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests>(
             methodName: "Inferred_FromPlainArrayArgument_With_Token<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests.Inferred_FromPlainArrayArgument_With_Token<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 140,
             hasDataSource: true,
@@ -1657,7 +1657,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "rest", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests>(
             methodName: "Inferred_ArrayElements<int[]>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests.Inferred_ArrayElements<int[]>",
-            methodTypeArgumentsIdentity: "<int[]>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int[]).FullName ?? typeof(int[]).Name) + ">",
             filePath: "",
             lineNumber: 148,
             hasDataSource: true,
@@ -1772,7 +1772,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "rest", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests>(
             methodName: "Inferred_FromLeading_PlainArray<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests.Inferred_FromLeading_PlainArray<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 157,
             hasDataSource: true,
@@ -1889,7 +1889,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "rest", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests>(
             methodName: "Inferred_FromLeading_After_Token<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests.Inferred_FromLeading_After_Token<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 165,
             hasDataSource: true,
@@ -2007,7 +2007,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "rest", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests>(
             methodName: "Inferred_FromLeading_Around_Token<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.InferredGenericParamsArrayTests.Inferred_FromLeading_Around_Token<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 175,
             hasDataSource: true,
@@ -2123,7 +2123,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests>(
             methodName: "Optional_Before_Params<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests.Optional_Before_Params<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 189,
             hasDataSource: true,
@@ -2131,7 +2131,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute(1, 2),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0], __mm_0.Parameters[1] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -2239,7 +2239,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests>(
             methodName: "Optional_Omitted_Before_Params<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests.Optional_Omitted_Before_Params<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 198,
             hasDataSource: true,
@@ -2247,7 +2247,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0], __mm_0.Parameters[1] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -2357,7 +2357,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threadi
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests>(
             methodName: "Optional_Omitted_Before_Array_With_Token<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests.Optional_Omitted_Before_Array_With_Token<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 215,
             hasDataSource: true,
@@ -2365,7 +2365,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threadi
 {
     new global::TUnit.Core.ArgumentsAttribute(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0], __mm_0.Parameters[1] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) }, __mm_0.Parameters[2] } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -2436,7 +2436,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests>(
             methodName: "MultiDimensional<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests.MultiDimensional<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 242,
             hasDataSource: true,
@@ -2447,7 +2447,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests.Grids()),
     },
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int[,]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[,])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -2552,7 +2552,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threadi
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests>(
             methodName: "PlainArray_Before_Token<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests.PlainArray_Before_Token<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 261,
             hasDataSource: true,
@@ -2560,7 +2560,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Threadi
 {
     new global::TUnit.Core.ArgumentsAttribute(1, 2),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) }, __mm_0.Parameters[1] } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -2665,7 +2665,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests>(
             methodName: "Token_Before_Params<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests.Token_Before_Params<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 277,
             hasDataSource: true,
@@ -2673,7 +2673,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute(1, 2),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0], __mm_0.Parameters[1] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -2783,7 +2783,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests>(
             methodName: "Token_Between_Leading_And_Params<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests.Token_Between_Leading_And_Params<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 287,
             hasDataSource: true,
@@ -2791,7 +2791,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute("label", 1, 2),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0], __mm_0.Parameters[1], __mm_0.Parameters[2] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -2894,7 +2894,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[][,]), "values", n
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests>(
             methodName: "JaggedMultiDimensional<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayEdgeCaseTests.JaggedMultiDimensional<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 297,
             hasDataSource: true,
@@ -3008,7 +3008,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.OptionalArrayOverloadTests>(
             methodName: "Generic_Optional_Array<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.OptionalArrayOverloadTests.Generic_Optional_Array<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 343,
             hasDataSource: true,
@@ -3016,7 +3016,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "values", new
 {
     new global::TUnit.Core.ArgumentsAttribute(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int[]), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int[])) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -3626,7 +3626,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "values", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7099.GenericParamsArrayDerived>(
             methodName: "Inherited<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayDerived.Inherited<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             inheritanceDepth: 1,
             filePath: "",
             lineNumber: 314,

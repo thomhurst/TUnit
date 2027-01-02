@@ -486,7 +486,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "other", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7106.GenericClassRowsTimesGenericMethodRows<int>>(
             methodName: "Run<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7106.GenericClassRowsTimesGenericMethodRows<int>.Run<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 68,
             hasDataSource: true,

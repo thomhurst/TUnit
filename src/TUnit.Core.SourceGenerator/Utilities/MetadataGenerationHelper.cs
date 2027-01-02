@@ -276,9 +276,15 @@ internal static class MetadataGenerationHelper
     /// </summary>
     private static void WriteParameterMetadata(ICodeWriter writer, IParameterSymbol parameter)
     {
-        var safeType = CodeGenerationHelpers.ContainsTypeParameter(parameter.Type) ? "object" : parameter.Type.GloballyQualified();
+        var isByRef = parameter.RefKind != RefKind.None;
+        var hasTypeParameter = CodeGenerationHelpers.ContainsTypeParameter(parameter.Type);
+        var safeType = hasTypeParameter ? "object" : parameter.Type.GloballyQualified();
+        var typeExpression = isByRef ? $"typeof({safeType}).MakeByRefType()" : $"typeof({safeType})";
+        var typeInfoExpression = isByRef && !hasTypeParameter
+            ? $"new global::TUnit.Core.ConcreteType(typeof({safeType}).MakeByRefType())"
+            : CodeGenerationHelpers.GenerateTypeInfo(parameter.Type);
 
-        writer.Append($"global::TUnit.Core.ParameterMetadataFactory.Create(typeof({safeType}), \"{parameter.Name}\", {CodeGenerationHelpers.GenerateTypeInfo(parameter.Type)}, {parameter.Type.IsNullable().ToString().ToLowerInvariant()})");
+        writer.Append($"global::TUnit.Core.ParameterMetadataFactory.Create({typeExpression}, \"{parameter.Name}\", {typeInfoExpression}, {parameter.Type.IsNullable().ToString().ToLowerInvariant()})");
     }
 
     /// <summary>

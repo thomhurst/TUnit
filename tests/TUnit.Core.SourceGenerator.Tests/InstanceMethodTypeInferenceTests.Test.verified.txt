@@ -61,7 +61,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.GenericInstanceSourceTests<int>>(
             methodName: "Valid<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.GenericInstanceSourceTests<int>.Valid<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 12,
             hasDataSource: true,
@@ -80,7 +80,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 {
     new global::TUnit.Core.ArgumentsAttribute<int>(1),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(string), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(string)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -150,7 +150,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.GenericInstanceSourceTests<int>>(
             methodName: "StructOnly",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.GenericInstanceSourceTests<int>.StructOnly",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 22,
             hasDataSource: true,
@@ -243,7 +242,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.NonGenericInstanceSourceTests>(
             methodName: "Valid<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.NonGenericInstanceSourceTests.Valid<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 34,
             hasDataSource: true,
@@ -330,7 +329,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ExplicitClassInstanceSourcesTests<int>>(
             methodName: "BothSources<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ExplicitClassInstanceSourcesTests<int>.BothSources<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 47,
             hasDataSource: true,
@@ -424,7 +423,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.MixedClassRowSourcesTests<int>>(
             methodName: "InstanceFirst<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.MixedClassRowSourcesTests<int>.InstanceFirst<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 62,
             hasDataSource: true,
@@ -443,7 +442,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 {
     new global::TUnit.Core.ArgumentsAttribute<int>(1),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(string), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(string)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -522,7 +521,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.MixedClassRowSourcesTests<int>>(
             methodName: "StaticFirst<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.MixedClassRowSourcesTests<int>.StaticFirst<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 69,
             hasDataSource: true,
@@ -541,7 +540,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 {
     new global::TUnit.Core.ArgumentsAttribute<int>(1),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(string), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(string)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -613,7 +612,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.MixedExplicitClassSourcesTests<int>>(
             methodName: "InstanceFirst<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.MixedExplicitClassSourcesTests<int>.InstanceFirst<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 83,
             hasDataSource: true,
@@ -700,7 +699,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.MixedExplicitClassSourcesTests<int>>(
             methodName: "StaticFirst<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.MixedExplicitClassSourcesTests<int>.StaticFirst<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 90,
             hasDataSource: true,
@@ -786,7 +785,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ExplicitMethodInstanceSourceTests>(
             methodName: "Explicit<long>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ExplicitMethodInstanceSourceTests.Explicit<long>",
-            methodTypeArgumentsIdentity: "<long>",
+            methodTypeArgumentsIdentity: "<" + (typeof(long).FullName ?? typeof(long).Name) + ">",
             filePath: "",
             lineNumber: 101,
             hasDataSource: true,
@@ -797,7 +796,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7222.ExplicitMethodInstanceSourceTests)instance).Rows() ?? global::System.Array.Empty<object>()),
     },
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(long), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(long)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -870,7 +869,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ExplicitClassMethodSourceCollisionTests<int>>(
             methodName: "BothSources<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ExplicitClassMethodSourceCollisionTests<int>.BothSources<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 118,
             hasDataSource: true,
@@ -885,7 +884,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7222.ExplicitClassMethodSourceCollisionTests<int>)instance).InstanceRows() ?? global::System.Array.Empty<object>()),
     },
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int?), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int?)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -965,7 +964,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ClassRowMethodSourceCollisionTests<int>>(
             methodName: "BothSources<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ClassRowMethodSourceCollisionTests<int>.BothSources<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 138,
             hasDataSource: true,
@@ -984,7 +983,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 {
     new global::TUnit.Core.ArgumentsAttribute<int>(1),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int?), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int?)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1057,7 +1056,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "label", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ExplicitFactoryTupleInstanceCollisionTests>(
             methodName: "StaticFirst<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ExplicitFactoryTupleInstanceCollisionTests.StaticFirst<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 156,
             hasDataSource: true,
@@ -1072,7 +1071,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "label", new 
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7222.ExplicitFactoryTupleInstanceCollisionTests)instance).InstanceRows() ?? global::System.Array.Empty<object>()),
     },
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int)) }, __mm_0.Parameters[1] } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1145,7 +1144,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "label", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ExplicitFactoryTupleInstanceCollisionTests>(
             methodName: "InstanceFirst<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ExplicitFactoryTupleInstanceCollisionTests.InstanceFirst<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 166,
             hasDataSource: true,
@@ -1160,7 +1159,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "label", new 
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7222.ExplicitFactoryTupleInstanceCollisionTests.StaticRows()),
     },
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int)) }, __mm_0.Parameters[1] } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1230,7 +1229,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.InstanceSourceConstraintViolationTests>(
             methodName: "StructOnly",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.InstanceSourceConstraintViolationTests.StructOnly",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 17,
             hasDataSource: true,
@@ -1317,7 +1315,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ClosedClassUninferredInstanceSourceTests<int>>(
             methodName: "NullableElement<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ClosedClassUninferredInstanceSourceTests<int>.NullableElement<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 31,
             hasDataSource: true,
@@ -1451,7 +1449,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ClosedClassRowUninferredInstanceSourceTests<int>>(
             methodName: "NullableElement<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ClosedClassRowUninferredInstanceSourceTests<int>.NullableElement<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 42,
             hasDataSource: true,
@@ -1595,7 +1593,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ClosedClassParameterInferredSourceTests<int>>(
             methodName: "ParameterInferred<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ClosedClassParameterInferredSourceTests<int>.ParameterInferred<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 53,
             hasDataSource: true,
@@ -1680,7 +1678,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ExplicitClassParameterInferredSourceTests<int>>(
             methodName: "ParameterInferred<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ExplicitClassParameterInferredSourceTests<int>.ParameterInferred<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 67,
             hasDataSource: true,

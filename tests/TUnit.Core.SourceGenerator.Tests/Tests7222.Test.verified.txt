@@ -296,7 +296,7 @@ internal static class TUnit_TestProject_Bugs__7222_GenerateGenericTestArityTests
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.GenerateGenericTestArityTests>(
             methodName: "MixedArity<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.GenerateGenericTestArityTests.MixedArity<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 29,
             methodMetadata: __mm_0,
@@ -323,7 +323,7 @@ internal static class TUnit_TestProject_Bugs__7222_GenerateGenericTestArityTests
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.GenerateGenericTestArityTests>(
             methodName: "MixedArity<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.GenerateGenericTestArityTests.MixedArity<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 29,
             methodMetadata: __mm_0,
@@ -392,7 +392,7 @@ internal static class TUnit_TestProject_Bugs__7222_GenerateGenericTestArityTests
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.GenerateGenericTestArityTests>(
             methodName: "ArrayTypeArgument<int[]>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.GenerateGenericTestArityTests.ArrayTypeArgument<int[]>",
-            methodTypeArgumentsIdentity: "<int[]>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int[]).FullName ?? typeof(int[]).Name) + ">",
             filePath: "",
             lineNumber: 37,
             methodMetadata: __mm_0,
@@ -495,7 +495,7 @@ internal static class TUnit_TestProject_Bugs__7222_GenericClassGenerateGenericTe
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.GenericClassGenerateGenericTestArityTests<int>>(
             methodName: "MixedArity<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.GenericClassGenerateGenericTestArityTests<int>.MixedArity<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 48,
             methodMetadata: __mm_0,
@@ -582,7 +582,7 @@ internal static class TUnit_TestProject_Bugs__7222_GenericClassGenerateGenericTe
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.GenericClassGenerateGenericTestArityTests<long>>(
             methodName: "MixedArity<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.GenericClassGenerateGenericTestArityTests<long>.MixedArity<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 48,
             methodMetadata: __mm_0,
@@ -731,7 +731,6 @@ internal static class TUnit_TestProject_Bugs__7222_ArityAndConstraintOrderTests_
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ArityAndConstraintOrderTests<int>>(
             methodName: "ArityThenConstraint",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ArityAndConstraintOrderTests<int>.ArityThenConstraint",
-            methodTypeArgumentsIdentity: "<int>",
             filePath: "",
             lineNumber: 71,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
@@ -860,7 +859,7 @@ internal static class TUnit_TestProject_Bugs__7222_ClassRowsGenerateGenericTestA
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ClassRowsGenerateGenericTestArityTests<int>>(
             methodName: "MixedArity<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ClassRowsGenerateGenericTestArityTests<int>.MixedArity<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 86,
             hasDataSource: true,
@@ -990,7 +989,7 @@ internal static class TUnit_TestProject_Bugs__7222_ConstructorArgumentGenerateGe
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.ConstructorArgumentGenerateGenericTestArityTests>(
             methodName: "MixedArity<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.ConstructorArgumentGenerateGenericTestArityTests.MixedArity<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 98,
             hasDataSource: true,
@@ -1398,7 +1397,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.BroadSourceJoinsClassRowTests<int>>(
             methodName: "Test<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.BroadSourceJoinsClassRowTests<int>.Test<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 155,
             hasDataSource: true,
@@ -1411,7 +1410,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 {
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1484,7 +1483,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.DeferredSourcePerConcreteClassTests<int>>(
             methodName: "Test<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.DeferredSourcePerConcreteClassTests<int>.Test<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 172,
             hasDataSource: true,
@@ -1493,7 +1492,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
     new global::TUnit.Core.ArgumentsAttribute(1),
     new global::TUnit.TestProject.Bugs._7222.ObjectValuesAttribute(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1572,7 +1571,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.DeferredSourcePerConcreteClassTests<object>>(
             methodName: "Test<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.DeferredSourcePerConcreteClassTests<object>.Test<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 172,
             hasDataSource: true,
@@ -1580,7 +1579,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 {
     new global::TUnit.Core.ArgumentsAttribute(1),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int)) } } },
             createInstance: __CreateInstance_1,
             invokeBody: __Invoke_1,
             methodIndex: 0,
@@ -1589,7 +1588,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.DeferredSourcePerConcreteClassTests<object>>(
             methodName: "Test<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.DeferredSourcePerConcreteClassTests<object>.Test<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 172,
             hasDataSource: true,
@@ -1597,7 +1596,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 {
     new global::TUnit.TestProject.Bugs._7222.ObjectValuesAttribute(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(object), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(object)) } } },
             createInstance: __CreateInstance_1,
             invokeBody: __Invoke_1,
             methodIndex: 1,
@@ -1849,7 +1848,7 @@ internal static class TUnit_TestProject_Bugs__7222_PointerClassTypeArgumentGener
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7222.PointerClassTypeArgumentGenericMethodTests<int>>(
             methodName: "GenericMethod<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7222.PointerClassTypeArgumentGenericMethodTests<int>.GenericMethod<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 37,
             methodMetadata: __mm_0,

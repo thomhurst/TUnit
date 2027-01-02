@@ -52,7 +52,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintValidationTests>(
             methodName: "GenericMethodWithClassConstraint_ValidType<string>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintValidationTests.GenericMethodWithClassConstraint_ValidType<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 60,
             hasDataSource: true,
@@ -60,7 +60,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.TestProject.StringDataSourceForConstraint(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(string), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(string)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -123,7 +123,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintValidationTests>(
             methodName: "GenericMethodWithClassConstraint_InvalidType",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintValidationTests.GenericMethodWithClassConstraint_InvalidType",
-            methodTypeArgumentsIdentity: "<int>",
             filePath: "",
             lineNumber: 70,
             hasDataSource: true,
@@ -201,7 +200,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintValidationTests>(
             methodName: "GenericMethodWithInterfaceConstraint_ValidType<TestClass>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintValidationTests.GenericMethodWithInterfaceConstraint_ValidType<TestClass>",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.TestClass>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::TUnit.TestProject.TestClass).FullName ?? typeof(global::TUnit.TestProject.TestClass).Name) + ">",
             filePath: "",
             lineNumber: 79,
             hasDataSource: true,
@@ -209,7 +208,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.TestProject.TestClassDataSource(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::TUnit.TestProject.TestClass), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.TestClass)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -272,7 +271,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintValidationTests>(
             methodName: "GenericMethodWithInterfaceConstraint_InvalidType",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintValidationTests.GenericMethodWithInterfaceConstraint_InvalidType",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.NonImplementingClass>",
             filePath: "",
             lineNumber: 91,
             hasDataSource: true,
@@ -350,7 +348,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintValidationTests>(
             methodName: "GenericMethodWithStructConstraint_ValidType<int>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintValidationTests.GenericMethodWithStructConstraint_ValidType<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 101,
             hasDataSource: true,
@@ -421,7 +419,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintValidationTests>(
             methodName: "GenericMethodWithStructConstraint_InvalidType",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintValidationTests.GenericMethodWithStructConstraint_InvalidType",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 110,
             hasDataSource: true,
@@ -526,7 +523,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintValidationTests>(
             methodName: "GenericMethodWithStructConstraint_MixedRows<int>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintValidationTests.GenericMethodWithStructConstraint_MixedRows<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 120,
             hasDataSource: true,
@@ -543,7 +540,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintValidationTests>(
             methodName: "GenericMethodWithStructConstraint_MixedRows",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintValidationTests.GenericMethodWithStructConstraint_MixedRows",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 120,
             hasDataSource: true,
@@ -551,6 +547,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     global::TUnit.Core.GenericConstraintViolationDataSource.Create("Type 'String' does not satisfy the 'struct' constraint for generic parameter 'T'", new global::TUnit.Core.ArgumentsAttribute("invalid")),
 },
+            testDataSourceIndices: new int[] { 2 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
@@ -614,7 +611,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintValidationTests>(
             methodName: "GenericMethodWithStructConstraint_SkippedInvalidType",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintValidationTests.GenericMethodWithStructConstraint_SkippedInvalidType",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 129,
             hasDataSource: true,
@@ -1099,7 +1095,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "TwoInvalidArgumentsRows",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.TwoInvalidArgumentsRows",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 294,
             hasDataSource: true,
@@ -1171,7 +1166,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "TwoInvalidDataSourceRows",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.TwoInvalidDataSourceRows",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 304,
             hasDataSource: true,
@@ -1241,7 +1235,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "EmptyInvalidDataSource",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.EmptyInvalidDataSource",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 313,
             hasDataSource: true,
@@ -1319,7 +1312,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "ExactBaseTypeConstraintMatch<ConstraintBaseClass>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.ExactBaseTypeConstraintMatch<ConstraintBaseClass>",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.ConstraintBaseClass>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::TUnit.TestProject.ConstraintBaseClass).FullName ?? typeof(global::TUnit.TestProject.ConstraintBaseClass).Name) + ">",
             filePath: "",
             lineNumber: 320,
             hasDataSource: true,
@@ -1327,7 +1320,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.TestProject.ConstraintBaseClassDataSource(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::TUnit.TestProject.ConstraintBaseClass), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ConstraintBaseClass)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1397,7 +1390,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "ExactInterfaceConstraintMatch<ITestInterface>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.ExactInterfaceConstraintMatch<ITestInterface>",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.ITestInterface>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::TUnit.TestProject.ITestInterface).FullName ?? typeof(global::TUnit.TestProject.ITestInterface).Name) + ">",
             filePath: "",
             lineNumber: 328,
             hasDataSource: true,
@@ -1405,7 +1398,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.TestProject.TestInterfaceDataSource(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::TUnit.TestProject.ITestInterface), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ITestInterface)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1475,7 +1468,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "VariantInterfaceConstraintMatch<List<string>>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.VariantInterfaceConstraintMatch<List<string>>",
-            methodTypeArgumentsIdentity: "<global::System.Collections.Generic.List<string>>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::System.Collections.Generic.List<string>).FullName ?? typeof(global::System.Collections.Generic.List<string>).Name) + ">",
             filePath: "",
             lineNumber: 338,
             hasDataSource: true,
@@ -1483,7 +1476,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.TestProject.StringListDataSourceForConstraint(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::System.Collections.Generic.List<string>), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.List<string>)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1553,7 +1546,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "ArrayCovariantInterfaceConstraintMatch<List<string[]>>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.ArrayCovariantInterfaceConstraintMatch<List<string[]>>",
-            methodTypeArgumentsIdentity: "<global::System.Collections.Generic.List<string[]>>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::System.Collections.Generic.List<string[]>).FullName ?? typeof(global::System.Collections.Generic.List<string[]>).Name) + ">",
             filePath: "",
             lineNumber: 347,
             hasDataSource: true,
@@ -1561,7 +1554,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.TestProject.StringArrayListDataSourceForConstraint(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::System.Collections.Generic.List<string[]>), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.List<string[]>)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1632,7 +1625,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "element", ne
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "ArrayOfTypeParameterConstraintMatch<List<string[]>, string>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.ArrayOfTypeParameterConstraintMatch<List<string[]>, string>",
-            methodTypeArgumentsIdentity: "<global::System.Collections.Generic.List<string[]>, string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::System.Collections.Generic.List<string[]>).FullName ?? typeof(global::System.Collections.Generic.List<string[]>).Name) + "," + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 356,
             hasDataSource: true,
@@ -1640,7 +1633,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "element", ne
 {
     new global::TUnit.TestProject.StringArrayListAndStringDataSourceForConstraint(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::System.Collections.Generic.List<string[]>), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.List<string[]>)) }, __mm_0.Parameters[1] with { Type = typeof(string), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(string)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1710,7 +1703,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "DelegateVariantInterfaceConstraintMatch<List<Func<string>>>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.DelegateVariantInterfaceConstraintMatch<List<Func<string>>>",
-            methodTypeArgumentsIdentity: "<global::System.Collections.Generic.List<global::System.Func<string>>>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::System.Collections.Generic.List<global::System.Func<string>>).FullName ?? typeof(global::System.Collections.Generic.List<global::System.Func<string>>).Name) + ">",
             filePath: "",
             lineNumber: 365,
             hasDataSource: true,
@@ -1718,7 +1711,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.TestProject.StringFuncListDataSourceForConstraint(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::System.Collections.Generic.List<global::System.Func<string>>), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.List<global::System.Func<string>>)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1788,7 +1781,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "NestedVariantInterfaceConstraintMatch<MatchingOuterPayload>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.NestedVariantInterfaceConstraintMatch<MatchingOuterPayload>",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.MatchingOuterPayload>",
+            methodTypeArgumentsIdentity: "<" + (typeof(global::TUnit.TestProject.MatchingOuterPayload).FullName ?? typeof(global::TUnit.TestProject.MatchingOuterPayload).Name) + ">",
             filePath: "",
             lineNumber: 375,
             hasDataSource: true,
@@ -1796,7 +1789,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.TestProject.MatchingOuterPayloadDataSource(),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::TUnit.TestProject.MatchingOuterPayload), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MatchingOuterPayload)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -1859,7 +1852,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "NestedInterfaceWithOtherContainingTypeArgument",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.NestedInterfaceWithOtherContainingTypeArgument",
-            methodTypeArgumentsIdentity: "<global::TUnit.TestProject.MismatchedOuterPayload>",
             filePath: "",
             lineNumber: 386,
             hasDataSource: true,
@@ -1930,7 +1922,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "TwoInvalidInstanceDataSourceRows",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.TwoInvalidInstanceDataSourceRows",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 397,
             hasDataSource: true,
@@ -2001,7 +1992,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintRowParityTests>(
             methodName: "InvalidRowWhoseFactoryThrows",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintRowParityTests.InvalidRowWhoseFactoryThrows",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 406,
             hasDataSource: true,
@@ -2113,7 +2103,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintClassAndMethodArgumentsTests<int>>(
             methodName: "MixedMethodRows<int>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintClassAndMethodArgumentsTests<int>.MixedMethodRows<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 504,
             hasDataSource: true,
@@ -2134,7 +2124,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintClassAndMethodArgumentsTests<int>>(
             methodName: "MixedMethodRows",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintClassAndMethodArgumentsTests<int>.MixedMethodRows",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 504,
             hasDataSource: true,
@@ -2250,7 +2239,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintMethodReferencesClassTests<int>>(
             methodName: "ClassTypeParameterConstraintRows<int>",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintMethodReferencesClassTests<int>.ClassTypeParameterConstraintRows<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 519,
             hasDataSource: true,
@@ -2271,7 +2260,6 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.GenericConstraintMethodReferencesClassTests<int>>(
             methodName: "ClassTypeParameterConstraintRows",
             fullyQualifiedName: "TUnit.TestProject.GenericConstraintMethodReferencesClassTests<int>.ClassTypeParameterConstraintRows",
-            methodTypeArgumentsIdentity: "<string>",
             filePath: "",
             lineNumber: 519,
             hasDataSource: true,

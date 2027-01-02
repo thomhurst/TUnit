@@ -41,6 +41,12 @@ public sealed class TestEntry<
     public string? MethodTypeArgumentsIdentity { get; init; }
 
     /// <summary>
+    /// For an instantiation of a generic test method, the 1-based attribute indices in reflection order
+    /// corresponding to <see cref="TestDataSources"/> when split across instantiations.
+    /// </summary>
+    public int[]? TestDataSourceIndices { get; init; }
+
+    /// <summary>
     /// The number of steps from the test class to the base class that declares the test method, or 0 when the
     /// test class declares it. Test ids of inherited tests end with it.
     /// </summary>
@@ -142,6 +148,7 @@ public sealed class TestEntry<
             // the MTP method identifier's method name (#7105). TestName keeps the type arguments.
             TestMethodName = MethodMetadata.Name,
             MethodTypeArgumentsIdentity = MethodTypeArgumentsIdentity,
+            MethodDataSourceIndices = TestDataSourceIndices,
             InheritanceDepth = InheritanceDepth,
             Dependencies = Dependencies,
             DataSources = TestDataSources,

@@ -67,7 +67,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "Wrapped<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.Wrapped<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 10,
             hasDataSource: true,
@@ -165,7 +165,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "WithToken<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.WithToken<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 17,
             hasDataSource: true,
@@ -248,7 +248,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTu
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "Separate<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.Separate<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 24,
             hasDataSource: true,
@@ -259,7 +259,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.ValueTu
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests)instance).InstanceRow() ?? global::System.Array.Empty<object>()),
     },
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int)) }, __mm_0.Parameters[1] } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -330,7 +330,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "first", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "Scalar<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.Scalar<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 32,
             hasDataSource: true,
@@ -341,7 +341,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "first", new 
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceRuntimeValue(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests)instance).InstanceRow() ?? global::System.Array.Empty<object>()),
     },
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(int), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(int)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -424,7 +424,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "ReferenceMultipleElements<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.ReferenceMultipleElements<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 43,
             hasDataSource: true,
@@ -520,7 +520,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "ReferenceMultipleElementConversions<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.ReferenceMultipleElementConversions<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 50,
             hasDataSource: true,
@@ -619,7 +619,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "ReferenceElementConversion<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.ReferenceElementConversion<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 58,
             hasDataSource: true,
@@ -718,7 +718,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "ValueTupleToReferenceTuple<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.ValueTupleToReferenceTuple<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 68,
             hasDataSource: true,
@@ -819,7 +819,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "ValueTupleToReferenceTupleConversion<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.ValueTupleToReferenceTupleConversion<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 74,
             hasDataSource: true,
@@ -920,7 +920,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "NullValueTupleToReferenceTuple<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.NullValueTupleToReferenceTuple<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 85,
             hasDataSource: true,
@@ -1019,7 +1019,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "NullReferenceTupleConversion<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.NullReferenceTupleConversion<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 93,
             hasDataSource: true,
@@ -1115,7 +1115,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "SingletonValueTupleElementConversion<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.SingletonValueTupleElementConversion<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 102,
             hasDataSource: true,
@@ -1211,7 +1211,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "SingletonValueTupleMatchingElement<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.SingletonValueTupleMatchingElement<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 109,
             hasDataSource: true,
@@ -1307,7 +1307,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "SingletonValueTupleNullElement<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.SingletonValueTupleNullElement<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 115,
             hasDataSource: true,
@@ -1405,7 +1405,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "SingletonValueTupleConversionWithToken<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.SingletonValueTupleConversionWithToken<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 121,
             hasDataSource: true,
@@ -1501,7 +1501,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "ReferenceToSingletonValueTuple<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.ReferenceToSingletonValueTuple<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 129,
             hasDataSource: true,
@@ -1599,7 +1599,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "GenericNestedSingletonElement<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.GenericNestedSingletonElement<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 149,
             hasDataSource: true,
@@ -1695,7 +1695,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests>(
             methodName: "GenericNestedReferenceSingletonElement<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7514.PreservedGenericTupleTests.GenericNestedReferenceSingletonElement<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 156,
             hasDataSource: true,

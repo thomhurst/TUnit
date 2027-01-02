@@ -247,7 +247,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.LookalikeDataSourceTests>(
             methodName: "Derived_instance_source_preserves_explicit_types<object>",
             fullyQualifiedName: "TUnit.TestProject.LookalikeDataSourceTests.Derived_instance_source_preserves_explicit_types<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 94,
             hasDataSource: true,
@@ -262,7 +262,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.LookalikeDataSourceTests.ObjectRows()),
     },
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(object), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(object)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -368,7 +368,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "second", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.LookalikeDataSourceTests>(
             methodName: "Derived_static_source_preserves_explicit_types<object>",
             fullyQualifiedName: "TUnit.TestProject.LookalikeDataSourceTests.Derived_static_source_preserves_explicit_types<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 106,
             hasDataSource: true,
@@ -379,7 +379,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "second", new
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.LookalikeDataSourceTests.TupleRows()),
     },
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(object), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(object)) }, __mm_0.Parameters[1] with { Type = typeof(object), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(object)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -484,7 +484,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.LookalikeDataSourceTests>(
             methodName: "Remapped_source_uses_real_rows<string>",
             fullyQualifiedName: "TUnit.TestProject.LookalikeDataSourceTests.Remapped_source_uses_real_rows<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 116,
             hasDataSource: true,
@@ -492,7 +492,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.TestProject.DerivedSources.AliasAttribute("DecoyRows"),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(string), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(string)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,
@@ -596,7 +596,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.LookalikeDataSourceTests>(
             methodName: "Derived_method_source_is_inferred<string>",
             fullyQualifiedName: "TUnit.TestProject.LookalikeDataSourceTests.Derived_method_source_is_inferred<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 125,
             hasDataSource: true,
@@ -712,7 +712,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.LookalikeDataSourceTests>(
             methodName: "Only_real_method_row_is_used<int>",
             fullyQualifiedName: "TUnit.TestProject.LookalikeDataSourceTests.Only_real_method_row_is_used<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 141,
             hasDataSource: true,

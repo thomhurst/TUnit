@@ -52,7 +52,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "second", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7155.NullAndValueTypeGenericMethod>(
             methodName: "Run<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7155.NullAndValueTypeGenericMethod.Run<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 10,
             hasDataSource: true,
@@ -133,7 +133,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "second", new
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7155.NullAndValueTypeGenerateGenericTestMethod>(
             methodName: "Run<object>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7155.NullAndValueTypeGenerateGenericTestMethod.Run<object>",
-            methodTypeArgumentsIdentity: "<object>",
+            methodTypeArgumentsIdentity: "<" + (typeof(object).FullName ?? typeof(object).Name) + ">",
             filePath: "",
             lineNumber: 26,
             hasDataSource: true,
@@ -141,7 +141,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "second", new
 {
     new global::TUnit.Core.ArgumentsAttribute(null, 1),
 },
-            methodMetadata: __mm_0,
+            methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(object), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(object)) }, __mm_0.Parameters[1] with { Type = typeof(object), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(object)) } } },
             createInstance: __CreateInstance_0,
             invokeBody: __Invoke_0,
             methodIndex: 0,

@@ -97,7 +97,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "arg", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7118.MixedRowsGenericMethod<int>>(
             methodName: "Test<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7118.MixedRowsGenericMethod<int>.Test<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 16,
             hasDataSource: true,
@@ -118,7 +118,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "arg", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7118.MixedRowsGenericMethod<int>>(
             methodName: "Test<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7118.MixedRowsGenericMethod<int>.Test<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 16,
             hasDataSource: true,
@@ -126,6 +126,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "arg", new gl
 {
     new global::TUnit.Core.ArgumentsAttribute("a"),
 },
+            testDataSourceIndices: new int[] { 2 },
             classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(1),
@@ -208,7 +209,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "arg", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7118.MixedRowsGenericMethod<string>>(
             methodName: "Test<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7118.MixedRowsGenericMethod<string>.Test<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 16,
             hasDataSource: true,
@@ -229,7 +230,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "arg", new gl
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7118.MixedRowsGenericMethod<string>>(
             methodName: "Test<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7118.MixedRowsGenericMethod<string>.Test<string>",
-            methodTypeArgumentsIdentity: "<string>",
+            methodTypeArgumentsIdentity: "<" + (typeof(string).FullName ?? typeof(string).Name) + ">",
             filePath: "",
             lineNumber: 16,
             hasDataSource: true,
@@ -237,6 +238,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "arg", new gl
 {
     new global::TUnit.Core.ArgumentsAttribute("a"),
 },
+            testDataSourceIndices: new int[] { 2 },
             classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute("a"),

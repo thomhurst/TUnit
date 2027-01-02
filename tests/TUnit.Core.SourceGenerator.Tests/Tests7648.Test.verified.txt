@@ -54,7 +54,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7648.MethodSourceIdentityTests>(
             methodName: "StaticSource<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7648.MethodSourceIdentityTests.StaticSource<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 24,
             hasDataSource: true,
@@ -137,7 +137,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7648.MethodSourceIdentityTests>(
             methodName: "InstanceSource<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7648.MethodSourceIdentityTests.InstanceSource<int>",
-            methodTypeArgumentsIdentity: "<int>",
+            methodTypeArgumentsIdentity: "<" + (typeof(int).FullName ?? typeof(int).Name) + ">",
             filePath: "",
             lineNumber: 34,
             hasDataSource: true,
