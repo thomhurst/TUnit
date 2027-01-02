@@ -271,19 +271,11 @@ public abstract class ResponseListener(Guid requestId)
 
     internal void ObserveFaultIfAny()
     {
-        var task = _allMessageReceived.Task;
-        if (task.IsFaulted)
-        {
-            _ = task.Exception;
-        }
-        else if (!task.IsCompleted)
-        {
-            _ = task.ContinueWith(
-                static t => _ = t.Exception,
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
-        }
+        _ = _allMessageReceived.Task.ContinueWith(
+            static t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
 #pragma warning disable VSTHRD003

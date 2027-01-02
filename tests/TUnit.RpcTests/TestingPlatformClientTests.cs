@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using StreamJsonRpc;
@@ -66,7 +68,63 @@ public class TestingPlatformClientTests
 
     [Test]
     [Timeout(30_000)]
+    [NotInParallel(nameof(TestingPlatformClientTests))]
     public async Task MalformedFrameDuringRunTests_DoesNotLeakUnobservedListenerException(CancellationToken cancellationToken)
+    {
+        await AssertMalformedFrameDuringRpcDoesNotLeakUnobservedListenerExceptionAsync(
+            (client, ct) => client.RunTestsAsync(Guid.NewGuid(), _ => Task.CompletedTask, cancellationToken: ct),
+            cancellationToken);
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    [NotInParallel(nameof(TestingPlatformClientTests))]
+    public async Task MalformedFrameDuringDiscoverTests_DoesNotLeakUnobservedListenerException(CancellationToken cancellationToken)
+    {
+        await AssertMalformedFrameDuringRpcDoesNotLeakUnobservedListenerExceptionAsync(
+            (client, ct) => client.DiscoverTestsAsync(Guid.NewGuid(), _ => Task.CompletedTask, cancellationToken: ct),
+            cancellationToken);
+    }
+
+    private static async Task AssertMalformedFrameDuringRpcDoesNotLeakUnobservedListenerExceptionAsync(
+        Func<TestingPlatformClient, CancellationToken, Task<ResponseListener>> invokeRpc,
+        CancellationToken cancellationToken)
+    {
+        var unobserved = new ConcurrentQueue<Exception>();
+
+        void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs args)
+        {
+            if (args.Exception.Flatten().InnerExceptions.Any(ex =>
+                ex is InvalidOperationException ioe
+                && ioe.Message.Contains("Disconnected reason:")
+                && ioe.InnerException is JsonException))
+            {
+                unobserved.Enqueue(args.Exception);
+                args.SetObserved();
+            }
+        }
+
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+        try
+        {
+            await TriggerMalformedFrameDuringRpcAsync(invokeRpc, cancellationToken);
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
+        }
+
+        await Assert.That(unobserved).IsEmpty();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task TriggerMalformedFrameDuringRpcAsync(
+        Func<TestingPlatformClient, CancellationToken, Task<ResponseListener>> invokeRpc,
+        CancellationToken cancellationToken)
     {
         using var serverListener = new TcpListener(IPAddress.Loopback, 0);
         serverListener.Start();
@@ -85,7 +143,7 @@ public class TestingPlatformClientTests
         }));
         using var client = new TestingPlatformClient(rpc, tcpClient);
 
-        var runTask = client.RunTestsAsync(Guid.NewGuid(), _ => Task.CompletedTask, cancellationToken: cancellationToken);
+        var rpcTask = invokeRpc(client, cancellationToken);
 
         const string nextFrame =
             "Content-Length: 92\r\n" +
@@ -100,13 +158,9 @@ public class TestingPlatformClientTests
         await serverStream.FlushAsync(cancellationToken);
 
         var ex = await Assert.That(async () =>
-            await runTask.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken))
+            await rpcTask.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken))
             .Throws<InvalidOperationException>();
 
         await Assert.That(ex!.Message).Contains("Disconnected reason:");
-
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
     }
 }
