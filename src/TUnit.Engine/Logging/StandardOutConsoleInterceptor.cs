@@ -20,7 +20,7 @@ internal class StandardOutConsoleInterceptor : OptimizedConsoleInterceptor
 
     static StandardOutConsoleInterceptor()
     {
-        DefaultOut = new ConsoleStreamWriter(Console.OpenStandardOutput());
+        DefaultOut = new ConsoleStreamWriter(ConsoleStreamWriter.WrapStandardStream(Console.OpenStandardOutput()));
     }
 
     public void Initialize()

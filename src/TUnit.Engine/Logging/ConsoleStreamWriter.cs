@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace TUnit.Engine.Logging;
@@ -22,13 +23,24 @@ internal sealed class ConsoleStreamWriter : TextWriter
 
     private readonly Stream _stream;
     private readonly Encoding _encoding;
-    private readonly ThreadLocal<char> _pendingHighSurrogate = new();
+    private int _pendingHighSurrogate;
 
     public ConsoleStreamWriter(Stream stream, Encoding? encoding = null)
     {
         _stream = stream ?? throw new ArgumentNullException(nameof(stream));
         _encoding = encoding ?? Utf8NoBom;
     }
+
+    /// <summary>
+    /// Wraps a standard console stream on Unix runtimes earlier than .NET 10 so multi-chunk native
+    /// writes larger than <c>PIPE_BUF</c> are serialized under the <see cref="Console.Out"/> lock
+    /// (matching .NET 10+'s runtime locking without introducing a second lock that could invert lock
+    /// order with <c>ConsolePal</c>).
+    /// </summary>
+    internal static Stream WrapStandardStream(Stream stream) =>
+        !RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Environment.Version.Major < 10
+            ? new ConsoleOutLockedStream(stream)
+            : stream;
 
     public override Encoding Encoding => _encoding;
 
@@ -153,10 +165,9 @@ internal sealed class ConsoleStreamWriter : TextWriter
 
     public override void Flush()
     {
-        var pending = _pendingHighSurrogate.Value;
+        var pending = (char)Interlocked.Exchange(ref _pendingHighSurrogate, 0);
         if (pending != '\0')
         {
-            _pendingHighSurrogate.Value = '\0';
             WriteRawChars([pending], 0, 1, string.Empty);
         }
 
@@ -174,7 +185,6 @@ internal sealed class ConsoleStreamWriter : TextWriter
         if (disposing)
         {
             Flush();
-            _pendingHighSurrogate.Dispose();
         }
 
         base.Dispose(disposing);
@@ -182,20 +192,24 @@ internal sealed class ConsoleStreamWriter : TextWriter
 
     private void WriteString(string? value, bool appendNewLine)
     {
-        var pending = _pendingHighSurrogate.Value;
         var valueLen = value?.Length ?? 0;
         var newLine = appendNewLine ? NewLine : string.Empty;
+        if (valueLen == 0 && newLine.Length == 0)
+        {
+            return;
+        }
 
-        // Defer a trailing high surrogate on partial writes so a low surrogate in the next sequential
-        // write on this thread encodes as a single valid UTF-8 code point rather than U+FFFD (#8277).
-        var deferTrailing = !appendNewLine && valueLen > 0 && char.IsHighSurrogate(value![valueLen - 1]);
+        // Defer a trailing high surrogate on partial writes (including WriteLine when NewLine is
+        // empty) so a low surrogate in the next sequential write—even after a thread switch—encodes
+        // as a single valid UTF-8 code point rather than U+FFFD (#8277).
+        var deferTrailing = newLine.Length == 0 && valueLen > 0 && char.IsHighSurrogate(value![valueLen - 1]);
         var trailing = deferTrailing ? value![valueLen - 1] : '\0';
         if (deferTrailing)
         {
             valueLen--;
         }
 
-        _pendingHighSurrogate.Value = trailing;
+        var pending = (char)Interlocked.Exchange(ref _pendingHighSurrogate, trailing);
 
         var prefixLen = pending != '\0' ? 1 : 0;
         var totalChars = prefixLen + valueLen + newLine.Length;
@@ -270,17 +284,20 @@ internal sealed class ConsoleStreamWriter : TextWriter
             throw new ArgumentException("Offset and length were out of bounds for the array.");
         }
 
-        var pending = _pendingHighSurrogate.Value;
         var newLine = appendNewLine ? NewLine : string.Empty;
+        if (count == 0 && newLine.Length == 0)
+        {
+            return;
+        }
 
-        var deferTrailing = !appendNewLine && count > 0 && char.IsHighSurrogate(buffer[index + count - 1]);
+        var deferTrailing = newLine.Length == 0 && count > 0 && char.IsHighSurrogate(buffer[index + count - 1]);
         var trailing = deferTrailing ? buffer[index + count - 1] : '\0';
         if (deferTrailing)
         {
             count--;
         }
 
-        _pendingHighSurrogate.Value = trailing;
+        var pending = (char)Interlocked.Exchange(ref _pendingHighSurrogate, trailing);
 
         var prefixLen = pending != '\0' ? 1 : 0;
         if (prefixLen + count + newLine.Length == 0)
@@ -340,17 +357,20 @@ internal sealed class ConsoleStreamWriter : TextWriter
 #if NET
     private void WriteSpan(ReadOnlySpan<char> buffer, bool appendNewLine)
     {
-        var pending = _pendingHighSurrogate.Value;
         var newLine = appendNewLine ? NewLine : string.Empty;
+        if (buffer.IsEmpty && newLine.Length == 0)
+        {
+            return;
+        }
 
-        var deferTrailing = !appendNewLine && !buffer.IsEmpty && char.IsHighSurrogate(buffer[^1]);
+        var deferTrailing = newLine.Length == 0 && !buffer.IsEmpty && char.IsHighSurrogate(buffer[^1]);
         var trailing = deferTrailing ? buffer[^1] : '\0';
         if (deferTrailing)
         {
             buffer = buffer[..^1];
         }
 
-        _pendingHighSurrogate.Value = trailing;
+        var pending = (char)Interlocked.Exchange(ref _pendingHighSurrogate, trailing);
 
         var prefixLen = pending != '\0' ? 1 : 0;
         var totalChars = prefixLen + buffer.Length + newLine.Length;
@@ -399,4 +419,54 @@ internal sealed class ConsoleStreamWriter : TextWriter
         }
     }
 #endif
+
+    /// <summary>
+    /// Serializes writes to an underlying stream under <see cref="Console.Out"/> so multi-chunk
+    /// native writes on Unix runtimes earlier than .NET 10 cannot interleave across <c>PIPE_BUF</c>
+    /// boundaries while avoiding a separate lock that could invert lock order with <c>ConsolePal</c>.
+    /// </summary>
+    internal sealed class ConsoleOutLockedStream(Stream inner) : Stream
+    {
+        private readonly Stream _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+
+        public override bool CanRead => _inner.CanRead;
+        public override bool CanSeek => _inner.CanSeek;
+        public override bool CanWrite => _inner.CanWrite;
+        public override long Length => _inner.Length;
+        public override long Position
+        {
+            get => _inner.Position;
+            set => _inner.Position = value;
+        }
+
+        public override void Flush()
+        {
+            lock (Console.Out)
+            {
+                _inner.Flush();
+            }
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            lock (Console.Out)
+            {
+                _inner.Write(buffer, offset, count);
+            }
+        }
+
+#if NET
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            lock (Console.Out)
+            {
+                _inner.Write(buffer);
+            }
+        }
+#endif
+
+        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+        public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+        public override void SetLength(long value) => _inner.SetLength(value);
+    }
 }
