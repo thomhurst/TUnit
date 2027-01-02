@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using TUnit.Mocks.SourceGenerator.Builders;
 using TUnit.Mocks.SourceGenerator.Models;
@@ -15,7 +16,7 @@ namespace TUnit.Mocks.SourceGenerator.Discovery;
 /// Secondary surfaces for one primary are processed in deterministic ordinal order of their
 /// additional interface FQN: the first surface keeps the unprefixed name so <c>mock.Get(1)</c>
 /// resolves unambiguously, and any later colliding surface gets a unique interface-prefixed name
-/// (<c>mock.IC_Get(1)</c>).
+/// (<c>mock.IC_Get(1)</c>) that also avoids colliding with primary-surface member names.
 /// </para>
 /// </summary>
 internal static class SecondarySurfaceCollisionResolver
@@ -41,6 +42,22 @@ internal static class SecondarySurfaceCollisionResolver
             return requests;
         }
 
+        // Collect primary-surface member names so generated prefixes never collide with a primary
+        // member (e.g. IRoot declaring IC_Get alongside IB.Get and IC.Get).
+        var primaryNamesByFqn = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        for (var i = 0; i < requests.Count; i++)
+        {
+            var model = requests[i].Model;
+            if (model.IsSecondaryMemberSurface || model.AdditionalInterfaceNames.Length > 0) continue;
+            if (!groups.ContainsKey(model.FullyQualifiedName)) continue;
+
+            if (!primaryNamesByFqn.TryGetValue(model.FullyQualifiedName, out var names))
+            {
+                primaryNamesByFqn[model.FullyQualifiedName] = names = new HashSet<string>(StringComparer.Ordinal);
+            }
+            AddModelSurfaceNames(model, names);
+        }
+
         var updated = new List<MockGenerationRequest>(requests);
         Dictionary<string, string>? delegateRenames = null;
 
@@ -54,12 +71,13 @@ internal static class SecondarySurfaceCollisionResolver
                 updated[a].Model.AdditionalInterfaceNames[0],
                 updated[b].Model.AdditionalInterfaceNames[0]));
 
+            // Shared signature set across all extension methods emitted on Mock<T1>: ordinary
+            // setup methods, indexer Item/SetItem helpers, and event Raise* helpers.
             var claimedMethodKeys = new HashSet<string>(StringComparer.Ordinal);
             var claimedNonMethodNames = new HashSet<string>(StringComparer.Ordinal);
-            var claimedAllNames = new HashSet<string>(StringComparer.Ordinal);
-            var claimedIndexerGetters = new HashSet<string>(StringComparer.Ordinal);
-            var claimedIndexerSetters = new HashSet<string>(StringComparer.Ordinal);
-            var claimedEventNames = new HashSet<string>(StringComparer.Ordinal);
+            var claimedAllNames = primaryNamesByFqn.TryGetValue(kvp.Key, out var primaryNames)
+                ? new HashSet<string>(primaryNames, StringComparer.Ordinal)
+                : new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var idx in indices)
             {
@@ -67,19 +85,10 @@ internal static class SecondarySurfaceCollisionResolver
                 var model = req.Model;
                 var shortName = MockImplBuilder.StripNamespaceFromFqn(model.AdditionalInterfaceNames[0]);
 
-                // Include this surface's own declared names so any prefix we pick doesn't collide
-                // with another member on the same surface either.
+                // Include primary names, previously claimed names, and this surface's own declared
+                // names so any prefix we pick never collides with another member on the same surface.
                 var localReserved = new HashSet<string>(claimedAllNames, StringComparer.Ordinal);
-                foreach (var m in model.Methods) localReserved.Add(m.Name);
-                foreach (var p in model.Properties)
-                {
-                    if (p.IsConfigurableSurfaceProperty) localReserved.Add(p.Name);
-                }
-                foreach (var e in model.Events)
-                {
-                    localReserved.Add(e.Name);
-                    localReserved.Add($"Raise{e.Name}");
-                }
+                AddModelSurfaceNames(model, localReserved);
 
                 var changed = false;
 
@@ -87,21 +96,21 @@ internal static class SecondarySurfaceCollisionResolver
                 var newMethods = ImmutableArray.CreateBuilder<MockMemberModel>(model.Methods.Length);
                 foreach (var m in model.Methods)
                 {
-                    var effectiveKey = EffectiveMethodKey(m);
-                    if (claimedMethodKeys.Contains(effectiveKey) || claimedNonMethodNames.Contains(m.Name))
+                    var setupKey = SetupMethodKey(m);
+                    if (claimedMethodKeys.Contains(setupKey) || claimedNonMethodNames.Contains(m.Name))
                     {
                         var renamedName = SecondarySurfaceFactory.ChooseUniquePrefixedName(shortName, m.Name, localReserved);
                         var renamed = m with { Name = renamedName };
                         RecordDelegateRenames(model, m, renamed, ref delegateRenames);
                         newMethods.Add(renamed);
-                        claimedMethodKeys.Add(EffectiveMethodKey(renamed));
+                        claimedMethodKeys.Add(SetupMethodKey(renamed));
                         claimedAllNames.Add(renamed.Name);
                         changed = true;
                     }
                     else
                     {
                         newMethods.Add(m);
-                        claimedMethodKeys.Add(effectiveKey);
+                        claimedMethodKeys.Add(setupKey);
                         claimedAllNames.Add(m.Name);
                     }
                 }
@@ -112,17 +121,19 @@ internal static class SecondarySurfaceCollisionResolver
                 {
                     if (p.IsIndexer)
                     {
-                        var getterKey = $"{p.IndexerSurfacePrefix}Item|{p.IndexerParamsKey}";
-                        var setterKey = $"{p.IndexerSurfacePrefix}SetItem|{p.IndexerParamsKey}|{p.ReturnType}";
-                        var collides = (p.HasGetter && claimedIndexerGetters.Contains(getterKey))
-                            || (p.HasSetter && claimedIndexerSetters.Contains(setterKey));
+                        var itemName = $"{p.IndexerSurfacePrefix}Item";
+                        var setItemName = $"{p.IndexerSurfacePrefix}SetItem";
+                        var getterKey = IndexerGetterSetupKey(p, p.IndexerSurfacePrefix);
+                        var setterKey = IndexerSetterSetupKey(p, p.IndexerSurfacePrefix);
+                        var collides = (p.HasGetter && (claimedMethodKeys.Contains(getterKey) || claimedNonMethodNames.Contains(itemName)))
+                            || (p.HasSetter && (claimedMethodKeys.Contains(setterKey) || claimedNonMethodNames.Contains(setItemName)));
                         if (collides)
                         {
                             var prefix = SecondarySurfaceFactory.ChooseUniqueIndexerPrefix(shortName, localReserved);
                             var renamed = p with { IndexerSurfacePrefix = prefix };
                             newProps.Add(renamed);
-                            if (renamed.HasGetter) claimedIndexerGetters.Add($"{prefix}Item|{renamed.IndexerParamsKey}");
-                            if (renamed.HasSetter) claimedIndexerSetters.Add($"{prefix}SetItem|{renamed.IndexerParamsKey}|{renamed.ReturnType}");
+                            if (renamed.HasGetter) claimedMethodKeys.Add(IndexerGetterSetupKey(renamed, prefix));
+                            if (renamed.HasSetter) claimedMethodKeys.Add(IndexerSetterSetupKey(renamed, prefix));
                             claimedAllNames.Add($"{prefix}Item");
                             claimedAllNames.Add($"{prefix}SetItem");
                             changed = true;
@@ -130,10 +141,10 @@ internal static class SecondarySurfaceCollisionResolver
                         else
                         {
                             newProps.Add(p);
-                            if (p.HasGetter) claimedIndexerGetters.Add(getterKey);
-                            if (p.HasSetter) claimedIndexerSetters.Add(setterKey);
-                            claimedAllNames.Add($"{p.IndexerSurfacePrefix}Item");
-                            claimedAllNames.Add($"{p.IndexerSurfacePrefix}SetItem");
+                            if (p.HasGetter) claimedMethodKeys.Add(getterKey);
+                            if (p.HasSetter) claimedMethodKeys.Add(setterKey);
+                            claimedAllNames.Add(itemName);
+                            claimedAllNames.Add(setItemName);
                         }
                         continue;
                     }
@@ -158,20 +169,30 @@ internal static class SecondarySurfaceCollisionResolver
                     }
                 }
 
-                // Events
+                // Events: keep every event in model.Events so typed raiser interfaces required by
+                // separate combos (e.g. Mock.Of<IRoot, IC>()) are still emitted; disambiguate only
+                // the Raise* extension method name when its signature collides with an earlier event
+                // or method.
                 var newEvents = ImmutableArray.CreateBuilder<MockEventModel>(model.Events.Length);
                 foreach (var e in model.Events)
                 {
-                    if (claimedEventNames.Contains(e.Name))
+                    var raiseName = e.RaiseMethodNameOverride ?? $"Raise{e.Name}";
+                    var raiseKey = EventRaiseSetupKey(e, raiseName);
+                    if (claimedMethodKeys.Contains(raiseKey) || claimedNonMethodNames.Contains(raiseName))
                     {
+                        var renamedRaise = SecondarySurfaceFactory.ChooseUniquePrefixedName(shortName, $"Raise{e.Name}", localReserved);
+                        var renamed = e with { RaiseMethodNameOverride = renamedRaise };
+                        newEvents.Add(renamed);
+                        claimedMethodKeys.Add(EventRaiseSetupKey(renamed, renamedRaise));
+                        claimedAllNames.Add(renamedRaise);
                         changed = true;
-                        continue;
                     }
-                    newEvents.Add(e);
-                    claimedEventNames.Add(e.Name);
-                    claimedNonMethodNames.Add(e.Name);
-                    claimedAllNames.Add(e.Name);
-                    claimedAllNames.Add($"Raise{e.Name}");
+                    else
+                    {
+                        newEvents.Add(e);
+                        claimedMethodKeys.Add(raiseKey);
+                        claimedAllNames.Add(raiseName);
+                    }
                 }
 
                 if (changed)
@@ -182,7 +203,7 @@ internal static class SecondarySurfaceCollisionResolver
                         {
                             Methods = new EquatableArray<MockMemberModel>(newMethods.MoveToImmutable()),
                             Properties = new EquatableArray<MockMemberModel>(newProps.MoveToImmutable()),
-                            Events = new EquatableArray<MockEventModel>(newEvents.ToImmutable())
+                            Events = new EquatableArray<MockEventModel>(newEvents.MoveToImmutable())
                         }
                     };
                 }
@@ -236,20 +257,73 @@ internal static class SecondarySurfaceCollisionResolver
         return updated;
     }
 
-    /// <summary>
-    /// Computes the overload-collision key for <paramref name="method"/> using its current
-    /// (possibly already prefixed) <see cref="MockMemberModel.Name"/> and original parameter shape.
-    /// </summary>
-    private static string EffectiveMethodKey(MockMemberModel method)
+    private static void AddModelSurfaceNames(MockTypeModel model, HashSet<string> names)
     {
-        // MethodKey is "M:{originalName}[`arity]({params})". Replace the original name portion
-        // with the current method.Name so already-prefixed methods compare by their emitted name.
-        var key = method.MethodKey;
-        var splitAt = key.IndexOf('`');
-        var parenAt = key.IndexOf('(');
-        var suffixStart = splitAt >= 0 && splitAt < parenAt ? splitAt : parenAt;
-        return suffixStart >= 0 ? $"M:{method.Name}{key.Substring(suffixStart)}" : $"M:{method.Name}";
+        foreach (var m in model.Methods)
+        {
+            if (MockMembersBuilder.IsConfigurableMethod(m)) names.Add(m.Name);
+        }
+        foreach (var p in model.Properties)
+        {
+            if (p.IsStaticAbstract || p.IsSharedSlotAlias) continue;
+            if (p.IsIndexer)
+            {
+                names.Add($"{p.IndexerSurfacePrefix}Item");
+                names.Add($"{p.IndexerSurfacePrefix}SetItem");
+            }
+            else if (p.IsConfigurableSurfaceProperty)
+            {
+                names.Add(p.Name);
+            }
+        }
+        foreach (var e in model.Events)
+        {
+            if (e.IsStaticAbstract) continue;
+            names.Add(e.Name);
+            names.Add(e.RaiseMethodNameOverride ?? $"Raise{e.Name}");
+        }
     }
+
+    /// <summary>
+    /// Computes the emitted setup extension signature key for <paramref name="method"/>, omitting
+    /// <c>out</c> parameters (which setup extensions omit) so e.g. <c>void Get(out int x)</c> and
+    /// <c>void Get()</c> are detected as colliding on <c>Mock&lt;T1&gt;</c>.
+    /// </summary>
+    private static string SetupMethodKey(MockMemberModel method)
+    {
+        var typeParams = method.TypeParameters.Length > 0
+            ? $"`{method.TypeParameters.Length.ToString(CultureInfo.InvariantCulture)}"
+            : "";
+        var paramTypes = string.Join(",", method.Parameters
+            .Where(p => p.Direction != ParameterDirection.Out)
+            .Select(p => NormalizeSetupParamType(p.FullyQualifiedType)));
+        return $"M:{method.Name}{typeParams}({paramTypes})";
+    }
+
+    private static string IndexerGetterSetupKey(MockMemberModel indexer, string prefix)
+    {
+        var paramTypes = string.Join(",", indexer.Parameters
+            .Select(p => NormalizeSetupParamType(p.FullyQualifiedType)));
+        return $"M:{prefix}Item({paramTypes})";
+    }
+
+    private static string IndexerSetterSetupKey(MockMemberModel indexer, string prefix)
+    {
+        var parts = indexer.Parameters
+            .Select(p => NormalizeSetupParamType(p.FullyQualifiedType))
+            .Append(NormalizeSetupParamType(indexer.ReturnType));
+        return $"M:{prefix}SetItem({string.Join(",", parts)})";
+    }
+
+    private static string EventRaiseSetupKey(MockEventModel evt, string raiseName)
+    {
+        var paramTypes = string.Join(",", evt.RaiseParameterList
+            .Select(p => $"{p.Direction.KeywordPrefix()}{NormalizeSetupParamType(p.FullyQualifiedType)}"));
+        return $"M:{raiseName}({paramTypes})";
+    }
+
+    private static string NormalizeSetupParamType(string typeName)
+        => typeName.TrimEnd('?');
 
     private static void RecordDelegateRenames(
         MockTypeModel surface, MockMemberModel original, MockMemberModel renamed,

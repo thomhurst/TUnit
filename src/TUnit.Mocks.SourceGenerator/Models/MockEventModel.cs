@@ -82,6 +82,12 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
     /// source event carries <see cref="System.ObsoleteAttribute"/>. Empty when not obsolete.</summary>
     public string ObsoleteAttribute { get; init; } = "";
 
+    /// <summary>
+    /// Optional override for the generated <c>Raise{Name}</c> extension method name when a secondary
+    /// surface's raise helper would collide with another secondary surface's event or method (#8273).
+    /// </summary>
+    public string? RaiseMethodNameOverride { get; init; }
+
     public bool Equals(MockEventModel? other)
     {
         if (other is null) return false;
@@ -98,7 +104,8 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
             && RaiseParametersPubliclyNameable == other.RaiseParametersPubliclyNameable
             && OwnerTypeIndex == other.OwnerTypeIndex
             && RaiseParameterList == other.RaiseParameterList
-            && ObsoleteAttribute == other.ObsoleteAttribute;
+            && ObsoleteAttribute == other.ObsoleteAttribute
+            && RaiseMethodNameOverride == other.RaiseMethodNameOverride;
     }
 
     public override int GetHashCode()
@@ -116,6 +123,7 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
             hash = hash * 31 + IsSignatureAccessibleFromAssembly.GetHashCode();
             hash = hash * 31 + RaiseParametersPubliclyNameable.GetHashCode();
             hash = hash * 31 + ObsoleteAttribute.GetHashCode();
+            hash = hash * 31 + (RaiseMethodNameOverride?.GetHashCode() ?? 0);
             hash = hash * 31 + OwnerTypeIndex;
             return hash;
         }

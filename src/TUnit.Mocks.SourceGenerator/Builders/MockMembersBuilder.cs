@@ -1948,9 +1948,11 @@ internal static class MockMembersBuilder
                 ? extensionParam
                 : $"{extensionParam}, {raiseParamStr}";
 
+            var raiseMethodName = evt.RaiseMethodNameOverride ?? $"Raise{evt.Name}";
+
             if (evt.RequiresTypedRaise)
             {
-                using (writer.Block($"public static void Raise{evt.Name}{typeParams}({raiseParams}){constraints}"))
+                using (writer.Block($"public static void {raiseMethodName}{typeParams}({raiseParams}){constraints}"))
                 {
                     writer.AppendLine($"(({EventRaiserBuilder.GetInterfaceType(model, evt)})global::TUnit.Mocks.MockRegistry.GetEngine(mock).Raisable!).Raise({EventRaiserBuilder.GetArguments(evt)});");
                 }
@@ -1972,7 +1974,7 @@ internal static class MockMembersBuilder
                 argsExpr = $"(object?)new object?[] {{ {paramNames} }}";
             }
 
-            using (writer.Block($"public static void Raise{evt.Name}{typeParams}({raiseParams}){constraints}"))
+            using (writer.Block($"public static void {raiseMethodName}{typeParams}({raiseParams}){constraints}"))
             {
                 writer.AppendLine($"((global::TUnit.Mocks.IRaisable)global::TUnit.Mocks.MockRegistry.GetEngine(mock).Raisable!).RaiseEvent(\"{evt.Name}\", {argsExpr});");
             }

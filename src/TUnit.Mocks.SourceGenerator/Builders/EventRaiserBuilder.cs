@@ -18,7 +18,8 @@ internal static class EventRaiserBuilder
         var seen = new HashSet<string>(System.StringComparer.Ordinal);
         foreach (var evt in model.Events)
         {
-            if (NeedsInterface(evt) && seen.Add(evt.Name))
+            if (evt.IsStaticAbstract || !seen.Add(evt.Name)) continue;
+            if (NeedsInterface(evt))
             {
                 yield return evt;
             }

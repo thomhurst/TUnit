@@ -424,10 +424,23 @@ internal static class MemberDiscovery
                         }
                         else
                         {
-                            var explicitName = RequiresExplicitImpl(primaryClassSymbol, indexer) ? interfaceFqn : null;
-                            if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}");
-                            state.SeenProperties[key] = state.Properties.Count;
-                            state.Properties.Add(Tag(CreateIndexerModel(indexer, ref state.MemberIdCounter, explicitName, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                            // A public indexer occupies its CLR metadata name ("Item" by default),
+                            // so it cannot coexist as public alongside a method/property/event with that name (CS0102).
+                            var indexerClrName = indexer.MetadataName;
+                            if (state.SeenPublicMethodNames.Contains(indexerClrName)
+                                || state.SeenPublicPropertyNames.Contains(indexerClrName)
+                                || state.SeenPublicEventNames.Contains(indexerClrName))
+                            {
+                                AddExplicitProperty(indexer, key, interfaceFqn, compilationAssembly, compilation, state, ownerTypeIndex);
+                            }
+                            else
+                            {
+                                var explicitName = RequiresExplicitImpl(primaryClassSymbol, indexer) ? interfaceFqn : null;
+                                if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}");
+                                else state.SeenPublicPropertyNames.Add(indexerClrName);
+                                state.SeenProperties[key] = state.Properties.Count;
+                                state.Properties.Add(Tag(CreateIndexerModel(indexer, ref state.MemberIdCounter, explicitName, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                            }
                         }
                         break;
                     }

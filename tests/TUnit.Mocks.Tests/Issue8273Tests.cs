@@ -57,6 +57,53 @@ public interface IThreeSecond
     int Get(int x);
 }
 
+// Additional Greptile edge cases:
+// 1. Inherited event with Action followed by typed ref-parameter delegate
+public delegate void RefIntHandler(ref int value);
+
+public interface ITypedEventA
+{
+    event Action Changed;
+}
+
+public interface ITypedEventB
+{
+    event RefIntHandler Changed;
+}
+
+public interface ITypedEventBoth : ITypedEventA, ITypedEventB;
+
+// 2. Separate combos sharing a primary where both secondary interfaces have a typed-raise event
+public interface ITypedComboRoot { }
+public interface ITypedComboB { event RefIntHandler Changed; }
+public interface ITypedComboC { event RefIntHandler Changed; }
+
+// 3. Primary already declares IC_Get while IB and IC both declare Get
+public interface IPrimaryPrefixRoot
+{
+    int IPrimaryPrefixC_Get(int x);
+}
+
+public interface IPrimaryPrefixB
+{
+    int Get(int x);
+}
+
+public interface IPrimaryPrefixC
+{
+    int Get(int x);
+}
+
+// 4. Omitted out parameter clashes with parameterless method on another secondary interface
+public interface IOutOmitRoot { }
+public interface IOutOmitB { void Get(out int x); }
+public interface IOutOmitC { void Get(); }
+
+// 5. Generated indexer Item helper clashes with ordinary method named Item on another secondary interface
+public interface IHelperClashRoot { }
+public interface IHelperClashMethod { int Item(int x); void RaisePing(); }
+public interface IHelperClashIndexer { int this[int x] { get; } event Action Ping; }
+
 // Case 5: Interface-prefix setup method/property colliding with a real declared member
 public interface IPrefixRoot
 {
@@ -184,5 +231,79 @@ public class Issue8273Tests
         await Assert.That(mock.Object.Tag).IsEqualTo("root-tag");
         await Assert.That(((IPrefixColliding)mock.Object).IPrefixColliding_Get(1)).IsEqualTo(10);
         await Assert.That(((IPrefixColliding)mock.Object).IPrefixColliding_Tag).IsEqualTo(20);
+    }
+
+    [Test]
+    public async Task Clashing_Action_And_Typed_Ref_Event_Compiles()
+    {
+        var mock = Mock.Of<ITypedEventBoth>();
+        var fired = 0;
+        ((ITypedEventA)mock.Object).Changed += () => fired++;
+        mock.RaiseChanged();
+
+        await Assert.That(fired).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Separate_Combos_With_Typed_Ref_Events_Keep_Raiser_Interfaces()
+    {
+        var b = Mock.Of<ITypedComboRoot, ITypedComboB>();
+        var c = Mock.Of<ITypedComboRoot, ITypedComboC>();
+        var bSeen = 0;
+        var cSeen = 0;
+        ((ITypedComboB)b.Object).Changed += (ref int v) => { bSeen = v; v = 10; };
+        ((ITypedComboC)c.Object).Changed += (ref int v) => { cSeen = v; v = 20; };
+
+        var bv = 1;
+        var cv = 2;
+        b.RaiseChanged(ref bv);
+        c.ITypedComboC_RaiseChanged(ref cv);
+
+        await Assert.That(bSeen).IsEqualTo(1);
+        await Assert.That(bv).IsEqualTo(10);
+        await Assert.That(cSeen).IsEqualTo(2);
+        await Assert.That(cv).IsEqualTo(20);
+    }
+
+    [Test]
+    public async Task Secondary_Prefix_Skips_Primary_Declared_Name()
+    {
+        var mock = Mock.Of<IPrimaryPrefixRoot, IPrimaryPrefixB, IPrimaryPrefixC>();
+        mock.IPrimaryPrefixC_Get(1).Returns(100);
+        mock.Get(1).Returns(200);
+
+        await Assert.That(mock.Object.IPrimaryPrefixC_Get(1)).IsEqualTo(100);
+        await Assert.That(((IPrimaryPrefixB)mock.Object).Get(1)).IsEqualTo(200);
+        await Assert.That(((IPrimaryPrefixC)mock.Object).Get(1)).IsEqualTo(200);
+    }
+
+    [Test]
+    public async Task Omitted_Out_Param_And_Parameterless_Secondary_Methods_Are_Unambiguous()
+    {
+        var mock = Mock.Of<IOutOmitRoot, IOutOmitB, IOutOmitC>();
+        mock.Get().SetsOutX(77);
+        mock.IOutOmitC_Get().Callback(() => { });
+
+        ((IOutOmitB)mock.Object).Get(out var x);
+        ((IOutOmitC)mock.Object).Get();
+
+        await Assert.That(x).IsEqualTo(77);
+        mock.Get().WasCalled(Times.Once);
+        mock.IOutOmitC_Get().WasCalled(Times.Once);
+    }
+
+    [Test]
+    public async Task Generated_Indexer_And_Raise_Helpers_Do_Not_Clash_With_Secondary_Methods()
+    {
+        var mock = Mock.Of<IHelperClashRoot, IHelperClashIndexer, IHelperClashMethod>();
+        mock.Item(3).Returns(30);
+        mock.IHelperClashMethod_Item(3).Returns(40);
+        var pinged = 0;
+        ((IHelperClashIndexer)mock.Object).Ping += () => pinged++;
+        mock.RaisePing();
+
+        await Assert.That(((IHelperClashIndexer)mock.Object)[3]).IsEqualTo(30);
+        await Assert.That(((IHelperClashMethod)mock.Object).Item(3)).IsEqualTo(40);
+        await Assert.That(pinged).IsEqualTo(1);
     }
 }
