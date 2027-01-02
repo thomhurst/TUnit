@@ -8,7 +8,7 @@ public class GenericTestGenerationTests
     [Test]
     public async Task SuppliedSkipFactoryBypassesGenericConstructionAndDispatch()
     {
-        var test = TestRunnerTests.CreateTest("generic-skip");
+        var test = SchedulingTestSupport.CreateTest("generic-skip");
         var context = test.Context;
         var executor = Substitute.For<ITestExecutor, ITestInstanceExecutor>();
         context.InternalDiscoveredTest = new DiscoveredTest<object> { TestContext = context, TestExecutor = executor };

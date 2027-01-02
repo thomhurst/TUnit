@@ -204,7 +204,7 @@ public class SharedParallelBudgetTests
 
         for (var i = 0; i < 4; i++)
         {
-            await limiter.WaitAsync(CancellationToken.None);
+            await Assert.That(limiter.TryTake()).IsTrue();
         }
 
         limiter.SetCeiling(2);

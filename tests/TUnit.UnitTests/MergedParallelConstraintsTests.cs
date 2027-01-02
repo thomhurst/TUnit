@@ -1,6 +1,5 @@
 using TUnit.Core;
 using TUnit.Core.Interfaces;
-using TUnit.Engine.Models;
 using TUnit.Engine.Scheduling;
 using TUnit.Engine.Services;
 using TUnit.Engine.Utilities;
@@ -10,44 +9,26 @@ namespace TUnit.UnitTests;
 /// <summary>
 /// A test can carry more than one <see cref="NotInParallelConstraint"/>:
 /// <c>DiscoveredTestContext.AddParallelConstraint</c> is public API, so an attribute of a
-/// user's own can add one beside the <c>[NotInParallel]</c> attribute's. Grouping used to take
+/// user's own can add one beside the <c>[NotInParallel]</c> attribute's. Planning used to take
 /// the first and discard the rest, which let two tests that share a discarded key overlap.
 /// </summary>
 public class MergedParallelConstraintsTests
 {
     // The whole point of the merge: a test asking for A and B must be blocked by a test that
-    // holds B. Asserting on the grouped key list alone would pass without the gate agreeing,
-    // so the grouped keys are handed to the real gate here.
-    [Test]
-    public async Task TestWithTwoKeyedConstraints_IsBlockedByATestHoldingItsSecondKey()
-    {
-        var both = CreateTest("holds-a-and-b", NotInParallel("A"), NotInParallel("B"));
-        var onlyB = CreateTest("holds-b", NotInParallel("B"));
-
-        var grouped = await Group(both, onlyB);
-
-        var gate = CreateGate();
-        await Assert.That(TryTake(gate, grouped, onlyB)).IsTrue();
-        await Assert.That(TryTake(gate, grouped, both)).IsFalse();
-
-        // And once B is given back, the waiter is started with both of its keys held.
-        var started = gate.Release(KeysOf(grouped, onlyB));
-        await Assert.That(started).IsNotNull();
-        await Assert.That(started!.Count).IsEqualTo(1);
-        await Assert.That(started[0].TestId).IsEqualTo("holds-a-and-b");
-    }
+    // holds B. The scheduler itself is checked in
+    // TestDispatcherTests.TestWithTwoKeyedConstraints_IsHeldBackByATestHoldingItsSecondKey.
 
     [Test]
     public async Task TwoKeyedConstraints_AreMergedIntoOneKeyedEntry()
     {
         var test = CreateTest("merged", NotInParallel("A"), NotInParallel("B"));
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        await Assert.That(grouped.KeyedNotInParallel.Length).IsEqualTo(1);
-        await Assert.That(grouped.KeyedNotInParallel[0].ConstraintKeys).IsEquivalentTo(["A", "B"]);
-        await Assert.That(grouped.NotInParallel).IsEmpty();
-        await Assert.That(grouped.Parallel).IsEmpty();
+        await Assert.That(planned.Keyed.Count).IsEqualTo(1);
+        await Assert.That(planned.Keyed[0].Keys).IsEquivalentTo(["A", "B"]);
+        await Assert.That(planned.Alone).IsEmpty();
+        await Assert.That(planned.Free).IsEmpty();
     }
 
     [Test]
@@ -55,9 +36,9 @@ public class MergedParallelConstraintsTests
     {
         var test = CreateTest("duplicate", NotInParallel("A", "B"), NotInParallel("B", "C"));
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        await Assert.That(grouped.KeyedNotInParallel[0].ConstraintKeys).IsEquivalentTo(["A", "B", "C"]);
+        await Assert.That(planned.Keyed[0].Keys).IsEquivalentTo(["A", "B", "C"]);
     }
 
     // Nothing on the way here drops a key a user named twice: NotInParallelConstraint copies
@@ -69,9 +50,9 @@ public class MergedParallelConstraintsTests
     {
         var test = CreateTest("repeated", NotInParallel("A", "A"));
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        var keys = grouped.KeyedNotInParallel[0].ConstraintKeys;
+        var keys = planned.Keyed[0].Keys;
         await Assert.That(keys.Count).IsEqualTo(1);
         await Assert.That(keys).IsEquivalentTo(["A"]);
     }
@@ -81,9 +62,9 @@ public class MergedParallelConstraintsTests
     {
         var test = CreateTest("repeated-then-merged", NotInParallel("A", "A"), NotInParallel("B"));
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        var keys = grouped.KeyedNotInParallel[0].ConstraintKeys;
+        var keys = planned.Keyed[0].Keys;
         await Assert.That(keys.Count).IsEqualTo(2);
         await Assert.That(keys).IsEquivalentTo(["A", "B"]);
     }
@@ -93,9 +74,9 @@ public class MergedParallelConstraintsTests
     {
         var test = CreateTest("overlapping", NotInParallel("A", "B"), NotInParallel("B", "A", "C"));
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        var keys = grouped.KeyedNotInParallel[0].ConstraintKeys;
+        var keys = planned.Keyed[0].Keys;
         await Assert.That(keys.Count).IsEqualTo(3);
         await Assert.That(keys).IsEquivalentTo(["A", "B", "C"]);
     }
@@ -107,10 +88,10 @@ public class MergedParallelConstraintsTests
     {
         var test = CreateTest("repeated-and-keyless", NotInParallel("A", "A"), NotInParallel());
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        await Assert.That(grouped.NotInParallel).IsEquivalentTo([test]);
-        await Assert.That(grouped.KeyedNotInParallel).IsEmpty();
+        await Assert.That(planned.Alone).IsEquivalentTo([test]);
+        await Assert.That(planned.Keyed).IsEmpty();
     }
 
     // Inside one the keys are kept beside the group's synthetic key, so this is where a
@@ -120,9 +101,9 @@ public class MergedParallelConstraintsTests
     {
         var test = CreateTest("grouped-repeated", new ParallelGroupConstraint("G", 0), NotInParallel("A", "A"), NotInParallel());
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        var keys = grouped.ConstrainedParallelGroups["G"].KeyedTests[0].ConstraintKeys;
+        var keys = planned.Grouped.Single(n => n.Group == ConstrainedLaneOf("G")).Keys;
         await Assert.That(keys.Count).IsEqualTo(2);
         await Assert.That(keys).IsEquivalentTo([ConstraintReport.ParallelGroupKey("G"), "A"]);
     }
@@ -132,55 +113,23 @@ public class MergedParallelConstraintsTests
     {
         var test = CreateTest("grouped-repeated-keyed", new ParallelGroupConstraint("G", 0), NotInParallel("A", "A"), NotInParallel("B"));
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        var keys = grouped.ConstrainedParallelGroups["G"].KeyedTests[0].ConstraintKeys;
+        var keys = planned.Grouped.Single(n => n.Group == ConstrainedLaneOf("G")).Keys;
         await Assert.That(keys.Count).IsEqualTo(2);
         await Assert.That(keys).IsEquivalentTo(["A", "B"]);
     }
 
-    // The parallelism limiter reads the constraints again to rank a test waiting for
-    // admission. It has to reach the same Order the grouped rank was built from, or a test
-    // queues for a slot in one order and for its keys in another.
+    // A merged test ranks by the earliest Order of its constraints. The scheduler starts keyed
+    // tests in this rank (TestGraphPlanner), so there is no second ordering to agree with.
     [Test]
-    public async Task ForAdmission_TakesTheEarliestOrderOfEveryConstraint()
-    {
-        var test = CreateTest("admission", NotInParallel("A", order: 20), NotInParallel("B", order: 3));
-
-        await Assert.That(TestPriority.ForAdmission(test).Order).IsEqualTo(3);
-    }
-
-    // An Order above the default is still the test's own Order, so the default must not be
-    // folded in as if it were another constraint's.
-    [Test]
-    public async Task ForAdmission_KeepsAnOrderAboveTheDefault()
-    {
-        var test = CreateTest("late-admission", NotInParallel("A", order: int.MaxValue));
-
-        await Assert.That(TestPriority.ForAdmission(test).Order).IsEqualTo(int.MaxValue);
-    }
-
-    [Test]
-    public async Task ForAdmission_WithoutAConstraint_IsTheDefaultOrder()
-    {
-        var test = CreateTest("unconstrained-admission");
-
-        await Assert.That(TestPriority.ForAdmission(test).Order).IsEqualTo(NotInParallelConstraint.DefaultOrder);
-    }
-
-    // Admission has to rank a merged test the same way round as grouping does, so pin both
-    // orderings against each other rather than only the grouped rank.
-    [Test]
-    public async Task ForAdmission_RanksAMergedTestTheWayGroupingDoes()
+    public async Task MergedTest_IsRankedByItsEarliestOrder()
     {
         var late = CreateTest("late-order", NotInParallel("K", order: 20));
         var early = CreateTest("early-order", NotInParallel("K", order: 20), NotInParallel("K", order: 1));
 
-        var admission = TestPriority.ForAdmission(early).CompareTo(TestPriority.ForAdmission(late));
-        await Assert.That(admission).IsLessThan(0);
-
-        var grouped = await Group(late, early);
-        var ranks = grouped.KeyedNotInParallel.ToDictionary(t => t.Test.TestId, t => t.Priority);
+        var planned = await Plan(late, early);
+        var ranks = planned.Keyed.ToDictionary(n => n.Test.TestId, n => n.Rank);
         await Assert.That(ranks["early-order"]).IsLessThan(ranks["late-order"]);
     }
 
@@ -192,10 +141,10 @@ public class MergedParallelConstraintsTests
     {
         var test = CreateTest("keyed-then-keyless", NotInParallel("A"), NotInParallel());
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        await Assert.That(grouped.NotInParallel).IsEquivalentTo([test]);
-        await Assert.That(grouped.KeyedNotInParallel).IsEmpty();
+        await Assert.That(planned.Alone).IsEquivalentTo([test]);
+        await Assert.That(planned.Keyed).IsEmpty();
     }
 
     [Test]
@@ -203,10 +152,10 @@ public class MergedParallelConstraintsTests
     {
         var test = CreateTest("keyless-then-keyed", NotInParallel(), NotInParallel("A"));
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        await Assert.That(grouped.NotInParallel).IsEquivalentTo([test]);
-        await Assert.That(grouped.KeyedNotInParallel).IsEmpty();
+        await Assert.That(planned.Alone).IsEquivalentTo([test]);
+        await Assert.That(planned.Keyed).IsEmpty();
     }
 
     [Test]
@@ -215,10 +164,10 @@ public class MergedParallelConstraintsTests
         var late = CreateTest("late", NotInParallel("K", order: 20));
         var early = CreateTest("early", NotInParallel("K", order: 20), NotInParallel("K", order: 1));
 
-        var grouped = await Group(late, early);
+        var planned = await Plan(late, early);
 
         // A lower Order runs first, so the merged test gets the lower scheduler rank.
-        var ranks = grouped.KeyedNotInParallel.ToDictionary(t => t.Test.TestId, t => t.Priority);
+        var ranks = planned.Keyed.ToDictionary(n => n.Test.TestId, n => n.Rank);
         await Assert.That(ranks["early"]).IsLessThan(ranks["late"]);
     }
 
@@ -230,10 +179,10 @@ public class MergedParallelConstraintsTests
     {
         var test = CreateTest("grouped", new ParallelGroupConstraint("G", 0), NotInParallel("A"), NotInParallel());
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        await Assert.That(grouped.ConstrainedParallelGroups.Count).IsEqualTo(1);
-        var keys = grouped.ConstrainedParallelGroups["G"].KeyedTests[0].ConstraintKeys;
+        await Assert.That(planned.Grouped.Count).IsEqualTo(1);
+        var keys = planned.Grouped.Single(n => n.Group == ConstrainedLaneOf("G")).Keys;
         await Assert.That(keys).Contains("A");
         await Assert.That(keys).Contains(ConstraintReport.ParallelGroupKey("G"));
     }
@@ -243,9 +192,9 @@ public class MergedParallelConstraintsTests
     {
         var test = CreateTest("grouped-keyed", new ParallelGroupConstraint("G", 0), NotInParallel("A"), NotInParallel("B"));
 
-        var grouped = await Group(test);
+        var planned = await Plan(test);
 
-        var keys = grouped.ConstrainedParallelGroups["G"].KeyedTests[0].ConstraintKeys;
+        var keys = planned.Grouped.Single(n => n.Group == ConstrainedLaneOf("G")).Keys;
         await Assert.That(keys).IsEquivalentTo(["A", "B"]);
     }
 
@@ -257,12 +206,12 @@ public class MergedParallelConstraintsTests
         var keyless = CreateTest("keyless", NotInParallel());
         var free = CreateTest("free");
 
-        var grouped = await Group(keyed, keyless, free);
+        var planned = await Plan(keyed, keyless, free);
 
-        await Assert.That(grouped.KeyedNotInParallel.Length).IsEqualTo(1);
-        await Assert.That(grouped.KeyedNotInParallel[0].ConstraintKeys).IsEquivalentTo(["A"]);
-        await Assert.That(grouped.NotInParallel).IsEquivalentTo([keyless]);
-        await Assert.That(grouped.Parallel).IsEquivalentTo([free]);
+        await Assert.That(planned.Keyed.Count).IsEqualTo(1);
+        await Assert.That(planned.Keyed[0].Keys).IsEquivalentTo(["A"]);
+        await Assert.That(planned.Alone).IsEquivalentTo([keyless]);
+        await Assert.That(planned.Free).IsEquivalentTo([free]);
     }
 
     // Merging constraints does not merge attribute scopes. A method-level [NotInParallel] still
@@ -282,6 +231,9 @@ public class MergedParallelConstraintsTests
         await Assert.That(((NotInParallelAttribute)filtered[0]).ConstraintKeys).IsEquivalentTo(["Method"]);
     }
 
+    // A group's [NotInParallel] tests run in a group of their own, apart from its other tests.
+    private static string ConstrainedLaneOf(string group) => ConstraintReport.ParallelGroupKey(group);
+
     private static NotInParallelConstraint NotInParallel(params string[] keys)
         => new(keys);
 
@@ -290,7 +242,7 @@ public class MergedParallelConstraintsTests
 
     private static AbstractExecutableTest CreateTest(string testId, params IParallelConstraint[] constraints)
     {
-        var test = TestRunnerTests.CreateTest(testId);
+        var test = SchedulingTestSupport.CreateTest(testId);
         foreach (var constraint in constraints)
         {
             ((ITestParallelization)test.Context).AddConstraint(constraint);
@@ -299,33 +251,21 @@ public class MergedParallelConstraintsTests
         return test;
     }
 
-    private static async Task<GroupedTests> Group(params AbstractExecutableTest[] tests)
+    private static async Task<Planned> Plan(params AbstractExecutableTest[] tests)
     {
-        var service = new TestGroupingService(ConstraintKeySchedulerTests.CreateQuietLogger());
-        return await service.GroupTestsByConstraintsAsync(tests);
+        var planner = new TestGraphPlanner(new ParallelLimitLockProvider(), new MaxParallelismLimiter(() => 64), SchedulingTestSupport.CreateQuietLogger());
+        return new Planned(await planner.PlanAsync(tests.ToList(), isDynamic: false));
     }
 
-    private static ConstraintKeyGate CreateGate() => new(new MaxParallelismLimiter(() => 16));
-
-    private static IReadOnlyList<string> KeysOf(GroupedTests grouped, AbstractExecutableTest test)
+    /// <summary>What the planner made of the tests: the keys and mode each one runs under, and its rank.</summary>
+    private sealed record Planned(List<SchedulerNode> Nodes)
     {
-        foreach (var entry in grouped.KeyedNotInParallel)
-        {
-            if (ReferenceEquals(entry.Test, test))
-            {
-                return entry.ConstraintKeys;
-            }
-        }
+        public List<SchedulerNode> Keyed => Nodes.Where(n => n.Mode == SchedulingMode.Ungrouped && n.Keys.Count > 0).ToList();
 
-        throw new InvalidOperationException($"'{test.TestId}' was not grouped as a keyed NotInParallel test.");
+        public List<AbstractExecutableTest> Alone => Nodes.Where(n => n.Mode == SchedulingMode.Exclusive).Select(n => n.Test).ToList();
+
+        public List<AbstractExecutableTest> Free => Nodes.Where(n => n.Mode == SchedulingMode.Ungrouped && n.Keys.Count == 0).Select(n => n.Test).ToList();
+
+        public List<SchedulerNode> Grouped => Nodes.Where(n => n.Mode == SchedulingMode.Group).ToList();
     }
-
-    private static bool TryTake(ConstraintKeyGate gate, GroupedTests grouped, AbstractExecutableTest test)
-        => gate.TryTakeOrQueue(new WaitingTest
-        {
-            TestId = test.TestId,
-            ConstraintKeys = KeysOf(grouped, test),
-            StartSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
-            Priority = 0
-        });
 }

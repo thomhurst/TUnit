@@ -91,7 +91,7 @@ public class TestInstanceActivityTests
         object fixture, ITestExecutor? executor = null, string[]? categories = null)
     {
         var coordinator = (TestCoordinator)TestContext.Current!.ServiceProvider.GetService(typeof(Engine.Interfaces.ITestCoordinator))!;
-        var test = TestRunnerTests.CreateTest(Guid.NewGuid().ToString());
+        var test = SchedulingTestSupport.CreateTest(Guid.NewGuid().ToString());
         var context = test.Context;
         try
         {

@@ -526,13 +526,13 @@ internal class TestExecutor
     private static bool HasTestSessionHooks()
         => !Sources.BeforeTestSessionHooks.IsEmpty || !Sources.AfterTestSessionHooks.IsEmpty;
 
-    private static bool HasAssemblyHooks(Assembly assembly)
+    internal static bool HasAssemblyHooks(Assembly assembly)
         => !Sources.BeforeEveryAssemblyHooks.IsEmpty ||
            !Sources.AfterEveryAssemblyHooks.IsEmpty ||
            Sources.BeforeAssemblyHooks.ContainsKey(assembly) ||
            Sources.AfterAssemblyHooks.ContainsKey(assembly);
 
-    private static bool HasClassHooks(Type testClass)
+    internal static bool HasClassHooks(Type testClass)
         => !Sources.BeforeEveryClassHooks.IsEmpty ||
            !Sources.AfterEveryClassHooks.IsEmpty ||
            ClassHookPresenceCache.GetOrAdd(testClass, static type =>

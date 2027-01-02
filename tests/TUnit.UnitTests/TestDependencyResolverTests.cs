@@ -11,7 +11,7 @@ public class TestDependencyResolverTests
     [Arguments(true)]
     public async Task Completed_Empty_Placeholder_Preserves_Outcome_And_Remains_A_Dependency(bool failed)
     {
-        var template = TestRunnerTests.CreateTest("empty", dependencyMetadata: [TestDependency.FromMethodName("missing")]);
+        var template = SchedulingTestSupport.CreateTest("empty", dependencyMetadata: [TestDependency.FromMethodName("missing")]);
         var placeholder = new DeferredEnumerationExecutableTest
         {
             TestId = template.TestId,
@@ -28,14 +28,14 @@ public class TestDependencyResolverTests
         await Assert.That(placeholder.Context.Result).IsNotNull();
         await Assert.That(placeholder.ExpansionCompletedWithoutChildren).IsTrue();
         var result = placeholder.Result;
-        var other = TestRunnerTests.CreateTest("other", dependencies: [placeholder]);
+        var other = SchedulingTestSupport.CreateTest("other", dependencies: [placeholder]);
         placeholder.Dependencies = [new ResolvedDependency
         {
             Test = other,
             Metadata = TestDependency.FromMethodName("other")
         }];
         resolver.RegisterTest(other);
-        var dependent = TestRunnerTests.CreateTest("dependent", dependencyMetadata: [TestDependency.FromMethodName("empty")]);
+        var dependent = SchedulingTestSupport.CreateTest("dependent", dependencyMetadata: [TestDependency.FromMethodName("empty")]);
         resolver.RegisterTest(dependent);
 
         resolver.ReplaceDeferredTests([(placeholder, Array.Empty<AbstractExecutableTest>())]);

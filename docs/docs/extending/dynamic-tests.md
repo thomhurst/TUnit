@@ -72,3 +72,5 @@ public class Runtime(int a, int b, int c)
     }
 }
 ```
+
+A test added this way keeps its own `[NotInParallel]` and `[ParallelGroup]` constraints, with one exception: while the test that added it is still running and has added tests that have not finished, the added test may run beside it, even if one of them is a global `[NotInParallel]` test or they are in different parallel groups. TUnit cannot tell whether the adding test awaits what it added, and keeping the added test out would make an adding test that does await it wait forever.

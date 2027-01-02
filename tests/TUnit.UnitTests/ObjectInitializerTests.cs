@@ -222,7 +222,7 @@ public class ObjectInitializerTests
 
     private static TestContext CreateFixtureContext(object fixture, ITestExecutor executor, IServiceProvider? services = null)
     {
-        var context = TestRunnerTests.CreateTest(fixture.GetType().Name, services: services).Context;
+        var context = SchedulingTestSupport.CreateTest(fixture.GetType().Name, services: services).Context;
         context.TestDetails = new TestDetails([])
         {
             TestId = context.Id, TestName = "fixture", ClassType = fixture.GetType(), ClassInstance = fixture,

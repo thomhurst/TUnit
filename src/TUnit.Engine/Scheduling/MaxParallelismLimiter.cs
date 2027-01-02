@@ -16,7 +16,6 @@ internal readonly record struct ParallelismLimits(int Initial, int Minimum, int 
 {
     public bool ReportConstraints { get; init; }
     public bool AuditConstraints { get; init; }
-    public bool PreferKeyedChains { get; init; }
     public string? ProfilePath { get; init; }
 
     public static ParallelismLimits Fixed(int maxParallelism) => new(maxParallelism, maxParallelism, maxParallelism);
@@ -39,27 +38,15 @@ internal readonly record struct ParallelismLimits(int Initial, int Minimum, int 
 }
 
 /// <summary>
-/// The session-wide --maximum-parallel-tests budget. The unconstrained phase, the keyed
-/// NotInParallel phase and dynamic test batches can all run at the same time, so they
-/// must draw from one budget for the configured cap to hold across all of them (#7074).
+/// The session-wide --maximum-parallel-tests budget: the global counted resource of the
+/// scheduler. Every test the <see cref="TestDispatcher"/> starts takes one slot with
+/// <see cref="TryTake"/>, atomically with its other resources, and the dispatcher gives it back
+/// when the test has finished. A test never holds a slot while it waits for anything.
 /// </summary>
 /// <remarks>
-/// <para>
-/// Take a slot only immediately before entering <see cref="TestRunner"/>: never while
-/// waiting on constraint keys. A dependency that a slot holder reaches first runs inline
-/// within that holder's slot (via the <see cref="TestRunner"/> dedup ledger).
-/// </para>
-/// <para>
-/// A slot holder never waits for anything a test without a slot may hold. Before it waits
-/// for a [ParallelLimiter], or for a test that is already running, <see cref="TestRunner"/>
-/// gives the slot back (<see cref="ReleaseWhileWaiting"/>) and takes one again afterwards.
-/// So a waiting test leaves its slot to a test that can run (#7890). It does the same while it
-/// queues for the global [NotInParallel] lock, and takes the slot again inside the lock (#8223).
-/// </para>
-/// <para>
-/// With adaptive parallelism the budget is resized while tests run (see
-/// <see cref="SetLimit"/>). It never exceeds <see cref="MaxParallelism"/>.
-/// </para>
+/// With adaptive parallelism or a shared budget the number of slots is resized while tests run
+/// (see <see cref="SetLimit"/>); <see cref="LimitChanged"/> tells the dispatcher to look again.
+/// It never exceeds <see cref="MaxParallelism"/>.
 /// </remarks>
 internal sealed class MaxParallelismLimiter
 {
@@ -88,7 +75,6 @@ internal sealed class MaxParallelismLimiter
 
     private long _slotChanges;
     private int _backlog;
-    private int _dependencyWaits;
     private double _ownCpuCores;
     private double _collectiveBudgetCpuShare;
     private double _currentMachineCpuUtilization;
@@ -126,15 +112,6 @@ internal sealed class MaxParallelismLimiter
 
     public ConstraintReport? Report { get; set; }
     public AdaptiveExecutionProfile? Profile { get; set; }
-    private KeyedSlotQueue? _slotQueue;
-
-    public void EnableKeyedAdmission()
-    {
-        if (Limits.PreferKeyedChains && _slotQueue is null)
-        {
-            Interlocked.CompareExchange(ref _slotQueue, new KeyedSlotQueue(_semaphore.Value), null);
-        }
-    }
 
     public ParallelismLimits Limits => _limits.Value;
 
@@ -165,20 +142,6 @@ internal sealed class MaxParallelismLimiter
     public int HeldSlots => _semaphore.Value.HeldSlots;
 
     /// <summary>
-    /// The number of tests waiting for a slot right now. A fixed budget does not count.
-    /// </summary>
-    public int Waiting => _semaphore.Value.Waiting;
-
-    /// <summary>
-    /// Counts the caller as waiting for a slot when <paramref name="wait"/> has to queue.
-    /// The caller awaits the task itself and hands the result to <see cref="EndWait"/>.
-    /// </summary>
-    public bool BeginWait(Task wait) => _semaphore.Value.BeginWait(wait);
-
-    /// <param name="counted">What <see cref="BeginWait"/> returned for the wait.</param>
-    public void EndWait(bool counted) => _semaphore.Value.EndWait(counted);
-
-    /// <summary>
     /// The number of tests with no [ParallelLimiter] of their own that are queued behind this
     /// budget's workers and have not started. Counted only under a budget that can be resized.
     /// Tests queued behind a limiter are counted by its lock.
@@ -196,7 +159,7 @@ internal sealed class MaxParallelismLimiter
     /// for a slot of this budget: their lane has no more workers than the budget has slots.
     /// </param>
     public bool HasUnmetDemand(bool limiterTestsQueued = false)
-        => AvailableSlots == 0 && (Backlog > 0 || Waiting > 0 || limiterTestsQueued);
+        => AvailableSlots == 0 && (Backlog > 0 || limiterTestsQueued);
 
     /// <summary>
     /// What the scheduler is doing that no parallel limit can change, for the adaptive
@@ -302,7 +265,7 @@ internal sealed class MaxParallelismLimiter
             return 1;
         }
 
-        var demanded = HeldSlots + Backlog + Waiting + Math.Max(0, additionalLimiterDemand);
+        var demanded = HeldSlots + Backlog + Math.Max(0, additionalLimiterDemand);
         return Math.Clamp(demanded, 0, Limits.Maximum);
     }
 
@@ -313,12 +276,9 @@ internal sealed class MaxParallelismLimiter
     public long ReleasedSlots => _semaphore.Value.CountedReleases;
 
     /// <summary>
-    /// Waits for a slot. An uncontended wait completes synchronously without allocating.
+    /// Takes a slot if one is free, without waiting.
     /// </summary>
-    public Task WaitAsync(CancellationToken cancellationToken, AbstractExecutableTest? test = null, int backlog = 0)
-        => Volatile.Read(ref _slotQueue) is { } queue
-            ? queue.WaitAsync(test is null ? default : TestPriority.ForAdmission(test), backlog, cancellationToken)
-            : _semaphore.Value.WaitAsync(cancellationToken);
+    public bool TryTake() => _semaphore.Value.TryTake();
 
     /// <summary>
     /// Returns the slot of a test that has finished.
@@ -326,41 +286,10 @@ internal sealed class MaxParallelismLimiter
     public void Release() => _semaphore.Value.Release(count: true);
 
     /// <summary>
-    /// Returns the slot of a test that is about to wait for something other than a slot: a
-    /// [ParallelLimiter], the global [NotInParallel] lock, or another test that is already running. A waiting test does no
-    /// work, so its slot goes to a test that can. The caller waits for a slot again afterwards.
+    /// Returns a slot taken by a test that then could not start, without counting it as a
+    /// finished test.
     /// </summary>
-    public void ReleaseWhileWaiting() => _semaphore.Value.Release(count: false);
-
-    /// <summary>
-    /// The number of tests that have given their slot back to wait for another test that
-    /// is already running, and are still waiting. Each of them keeps a worker of its lane
-    /// busy without using a slot, so a lane may have that many workers more than slots.
-    /// </summary>
-    public int DependencyWaits => Volatile.Read(ref _dependencyWaits);
-
-    /// <summary>
-    /// Raised when a test starts such a wait. A lane has as many workers as there are slots,
-    /// so without another worker the slot that was just given back would stay free while
-    /// the lane still has tests queued.
-    /// </summary>
-    public event Action? DependencyWaitStarted;
-
-    /// <summary>
-    /// Counts a test that has given its slot back with <see cref="ReleaseWhileWaiting"/> to
-    /// wait for another test. Paired with <see cref="EndDependencyWait"/>.
-    /// </summary>
-    /// <remarks>
-    /// Not for a test that waits for its [ParallelLimiter]: another worker of its lane
-    /// would find the same limiter full and give its slot back too.
-    /// </remarks>
-    public void BeginDependencyWait()
-    {
-        Interlocked.Increment(ref _dependencyWaits);
-        DependencyWaitStarted?.Invoke();
-    }
-
-    public void EndDependencyWait() => Interlocked.Decrement(ref _dependencyWaits);
+    public void ReleaseUnused() => _semaphore.Value.Release(count: false);
 
     /// <summary>
     /// Resizes the budget, clamped to <see cref="Limits"/>, and returns the new number of

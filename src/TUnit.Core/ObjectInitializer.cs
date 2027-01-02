@@ -120,7 +120,49 @@ internal static class ObjectInitializer
     internal static void ClearCache()
     {
         InitializationTasks.Clear();
+        InitializationEnded.Clear();
     }
+
+    /// <summary>
+    /// Whether <paramref name="obj"/> is initialized once for every test that uses it, so a
+    /// test can wait for another test's initialization of it.
+    /// </summary>
+    internal static bool IsInitializedOnce(object obj)
+        => obj is IAsyncInitializer and not ITestAttemptInitializer;
+
+    /// <summary>
+    /// The initialization of <paramref name="obj"/>, or <c>null</c> when nobody has started it.
+    /// </summary>
+    internal static Task? GetInitialization(object obj)
+        => InitializationTasks.TryGetValue(obj, out var initializationTask) ? initializationTask : null;
+
+    /// <summary>
+    /// Completes when the initialization of <paramref name="obj"/> ends, however it ends, also
+    /// when nobody has started it yet.
+    /// </summary>
+    internal static Task WhenInitializationEnds(object obj)
+    {
+        var ended = InitializationEnded.GetOrAdd(obj, static _ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+
+        // Started before the signal was published: the initializer may have missed it.
+        if (InitializationTasks.TryGetValue(obj, out var initializationTask))
+        {
+            initializationTask.ContinueWith(static (_, state) =>
+                {
+                    var (initialized, signal) = ((object, TaskCompletionSource<bool>)) state!;
+                    signal.TrySetResult(true);
+                    ((ICollection<KeyValuePair<object, TaskCompletionSource<bool>>>) InitializationEnded).Remove(new(initialized, signal));
+                },
+                (obj, ended), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        return ended.Task;
+    }
+
+    // Signals for WhenInitializationEnds, created only when a test waits for an object and
+    // removed once they are set, so they hold no object after its initialization.
+    private static readonly ConcurrentDictionary<object, TaskCompletionSource<bool>> InitializationEnded =
+        new(Helpers.ReferenceEqualityComparer<object>.Instance);
 
     // Kept async (rather than returning the WaitAsync task as a ValueTask) so that an
     // OperationCanceledException thrown by InitializeAsync still completes callers' tasks as
@@ -162,9 +204,19 @@ internal static class ObjectInitializer
             // SetException rather than SetCanceled, so callers get the original exception object -
             // including an OperationCanceledException thrown by InitializeAsync.
             completionSource.SetException(ex);
+            SignalEnded(asyncInitializer);
             return;
         }
 
         completionSource.SetResult(true);
+        SignalEnded(asyncInitializer);
+    }
+
+    private static void SignalEnded(object obj)
+    {
+        if (InitializationEnded.TryRemove(obj, out var ended))
+        {
+            ended.TrySetResult(true);
+        }
     }
 }

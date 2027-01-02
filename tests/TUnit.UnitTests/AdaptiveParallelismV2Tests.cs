@@ -644,12 +644,12 @@ public class AdaptiveParallelismV2Tests
                 ["high-long"] = 2000,
             });
 
-        var normalFast = TestRunnerTests.CreateTest("normal-fast");
-        var normalMed = TestRunnerTests.CreateTest("normal-med");
-        var normalSlow = TestRunnerTests.CreateTest("normal-slow");
-        var highShort = TestRunnerTests.CreateTest("high-short");
+        var normalFast = SchedulingTestSupport.CreateTest("normal-fast");
+        var normalMed = SchedulingTestSupport.CreateTest("normal-med");
+        var normalSlow = SchedulingTestSupport.CreateTest("normal-slow");
+        var highShort = SchedulingTestSupport.CreateTest("high-short");
         highShort.Context.ExecutionPriority = Priority.High;
-        var highLong = TestRunnerTests.CreateTest("high-long");
+        var highLong = SchedulingTestSupport.CreateTest("high-long");
         highLong.Context.ExecutionPriority = Priority.High;
 
         AbstractExecutableTest[] tests = [highShort, highLong, normalFast, normalMed, normalSlow];
@@ -663,15 +663,15 @@ public class AdaptiveParallelismV2Tests
     [Test]
     public async Task ConstraintAuditTracker_Strips_Constraints_And_Separates_Keep_From_Candidate()
     {
-        var failingKeyTest = TestRunnerTests.CreateTest("key-fail");
+        var failingKeyTest = SchedulingTestSupport.CreateTest("key-fail");
         ((ITestParallelization) failingKeyTest.Context).AddConstraint(new NotInParallelConstraint(["SharedState"]));
         failingKeyTest.SetResult(TestState.Failed, new InvalidOperationException("race"));
 
-        var passingKeyTest = TestRunnerTests.CreateTest("key-pass");
+        var passingKeyTest = SchedulingTestSupport.CreateTest("key-pass");
         ((ITestParallelization) passingKeyTest.Context).AddConstraint(new NotInParallelConstraint(["LoadThrottle"]));
         passingKeyTest.SetResult(TestState.Passed);
 
-        var passingLimiterTest = TestRunnerTests.CreateTest("limiter-pass");
+        var passingLimiterTest = SchedulingTestSupport.CreateTest("limiter-pass");
         passingLimiterTest.Context.ParallelLimiter = new DummyLimit();
         passingLimiterTest.SetResult(TestState.Passed);
 
@@ -718,7 +718,7 @@ public class AdaptiveParallelismV2Tests
         var trials = new AdaptiveLimiterTrials(provider, new TUnit.Core.Logging.NullLogger(), processorCount: 4);
 
         // Simulate a test entering and timing out inside LimiterA only.
-        await lockA.EnterAsync(CancellationToken.None);
+        await Assert.That(lockA.TryEnter()).IsTrue();
         lockA.Exit(testFailed: true, isContentionFailure: true);
 
         // Pass a machine sample with ContentionFailedTests: 0 (as AdaptiveParallelismController does).
@@ -788,15 +788,15 @@ public class AdaptiveParallelismV2Tests
         var limiter = provider.GetLock(new DummyLimit()); // Limit = 2
 
         // 2 tests running inside the limiter also hold 2 session slots; 50 more wait in limiter backlog.
-        await session.WaitAsync(CancellationToken.None);
-        await session.WaitAsync(CancellationToken.None);
-        await limiter.EnterAsync(CancellationToken.None);
-        await limiter.EnterAsync(CancellationToken.None);
+        await Assert.That(session.TryTake()).IsTrue();
+        await Assert.That(session.TryTake()).IsTrue();
+        await Assert.That(limiter.TryEnter()).IsTrue();
+        await Assert.That(limiter.TryEnter()).IsTrue();
         limiter.AddBacklog(50);
 
         // Full limiter of 2 has 0 free places -> additional limiter demand is 0 -> total demand is 2 (not 4!).
         var freePlaces = Math.Max(0, limiter.CurrentLimit - limiter.HeldPlaces);
-        var additional = Math.Min(freePlaces, limiter.Backlog + limiter.Waiting);
+        var additional = Math.Min(freePlaces, limiter.Backlog);
         await Assert.That(additional).IsEqualTo(0);
         await Assert.That(session.EstimateDemandedSlots(additional)).IsEqualTo(2);
 
@@ -809,14 +809,14 @@ public class AdaptiveParallelismV2Tests
     [Test]
     public async Task ConstraintAuditTracker_Marks_Skipped_Unrun_And_Cancelled_Groups_Incomplete_And_Handles_Dynamic_Batches()
     {
-        var skippedTest = TestRunnerTests.CreateTest("skipped-1");
+        var skippedTest = SchedulingTestSupport.CreateTest("skipped-1");
         ((ITestParallelization) skippedTest.Context).AddConstraint(new NotInParallelConstraint(["SkippedKey"]));
         skippedTest.SetResult(TestState.Skipped);
 
-        var unstartedTest = TestRunnerTests.CreateTest("unstarted-1");
+        var unstartedTest = SchedulingTestSupport.CreateTest("unstarted-1");
         ((ITestParallelization) unstartedTest.Context).AddConstraint(new NotInParallelConstraint(["UnstartedKey"]));
 
-        var dynamicPassing = TestRunnerTests.CreateTest("dynamic-pass");
+        var dynamicPassing = SchedulingTestSupport.CreateTest("dynamic-pass");
         ((ITestParallelization) dynamicPassing.Context).AddConstraint(new NotInParallelConstraint(["DynamicKey"]));
         dynamicPassing.SetResult(TestState.Passed);
 
@@ -956,13 +956,13 @@ public class AdaptiveParallelismV2Tests
     [Test]
     public async Task ConstraintAuditTracker_Deduplicates_Repeated_Keys_And_Separates_Distinct_Limiter_Types()
     {
-        var test1 = TestRunnerTests.CreateTest("dup-key");
+        var test1 = SchedulingTestSupport.CreateTest("dup-key");
         ((ITestParallelization) test1.Context).AddConstraint(new NotInParallelConstraint(["Shared"]));
         ((ITestParallelization) test1.Context).AddConstraint(new NotInParallelConstraint(["Shared"]));
         test1.Context.ParallelLimiter = new DummyLimit();
         test1.SetResult(TestState.Passed);
 
-        var test2 = TestRunnerTests.CreateTest("other-limiter");
+        var test2 = SchedulingTestSupport.CreateTest("other-limiter");
         test2.Context.ParallelLimiter = new OtherNamespaceLimitWrapper.DummyLimit();
         test2.SetResult(TestState.Failed);
 
@@ -1006,7 +1006,7 @@ public class AdaptiveParallelismV2Tests
         // Hold all places in healthyLock with queued demand so it wants to grow.
         for (var i = 0; i < healthyLock.Initial; i++)
         {
-            await healthyLock.EnterAsync(CancellationToken.None);
+            await Assert.That(healthyLock.TryEnter()).IsTrue();
         }
 
         healthyLock.AddBacklog(20);
@@ -1112,7 +1112,7 @@ public class AdaptiveParallelismV2Tests
         trials.Update(machine, sessionLimitBusy: false, sessionLimitChanged: false);
 
         // Limiter suffers a timeout failure in the same tick that the shared budget resizes.
-        await limiter.EnterAsync(CancellationToken.None);
+        await Assert.That(limiter.TryEnter()).IsTrue();
         limiter.Exit(testFailed: true, isContentionFailure: true);
 
         trials.Update(machine, sessionLimitBusy: false, sessionLimitChanged: true);

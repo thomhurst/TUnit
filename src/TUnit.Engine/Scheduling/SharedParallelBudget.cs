@@ -477,7 +477,7 @@ internal sealed class SharedParallelBudget : IDisposable
                 // Running limiter tests already hold session slots (HeldSlots). Add only
                 // queued limiter tests that can still enter free places of their limiter.
                 var freePlaces = Math.Max(0, lockItem.CurrentLimit - lockItem.HeldPlaces);
-                var waitingForLimiter = lockItem.Backlog + lockItem.Waiting;
+                var waitingForLimiter = lockItem.Backlog;
                 if (freePlaces > 0 && waitingForLimiter > 0)
                 {
                     additionalLimiterDemand += Math.Min(freePlaces, waitingForLimiter);
@@ -486,7 +486,7 @@ internal sealed class SharedParallelBudget : IDisposable
         }
 
         // Before tests enter workers (initial startup), default to full fixed budget so we don't
-        // advertise 0 demand before ExecuteGroupedTestsAsync populates the backlog.
+        // advertise 0 demand before the dispatcher publishes the backlog.
         var estimated = _limiter.EstimateDemandedSlots(additionalLimiterDemand);
         return estimated > 0 ? estimated : _budget;
     }

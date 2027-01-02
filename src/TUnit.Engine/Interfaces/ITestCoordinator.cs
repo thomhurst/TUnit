@@ -8,10 +8,9 @@ namespace TUnit.Engine.Interfaces;
 /// Interface for executing a single test.
 /// </summary>
 /// <remarks>
-/// Callers MUST invoke <see cref="ExecuteTestAsync"/> through <c>TestRunner</c>, not directly.
-/// <c>TestRunner</c> owns the dedup ledger that prevents double-execution when a test is reached
-/// via both the scheduler and dependency recursion. Bypassing <c>TestRunner</c> loses that
-/// guarantee and can cause the same test to run twice.
+/// Callers invoke <see cref="ExecuteTestAsync"/> through <c>TestRunner</c>, which the scheduler
+/// calls once per test after it has taken the test's resources; <c>TestRunner</c> claims the
+/// test (<c>TryStartExecution</c>), so a test never runs twice.
 /// </remarks>
 internal interface ITestCoordinator
 {
