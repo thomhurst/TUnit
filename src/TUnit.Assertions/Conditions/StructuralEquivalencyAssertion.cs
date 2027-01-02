@@ -233,10 +233,13 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
 
             object? actualValue;
 
+            // The expected side is the template: an actual of the type that declares the member,
+            // or of a type derived from it, is read through that same declaration even where the
+            // derived type hides it. Only an unrelated actual type is matched by member name.
             // In partial equivalency mode, skip members that don't exist on actual
             if (_usePartialEquivalency)
             {
-                var actualMember = ReflectionHelper.GetMemberInfo(actualType, member.Name);
+                var actualMember = ReflectionHelper.GetCorrespondingMember(member, actualType);
                 if (actualMember == null)
                 {
                     continue;
@@ -246,7 +249,7 @@ public class StructuralEquivalencyAssertion<TValue> : Assertion<TValue>
             }
             else
             {
-                var actualMember = ReflectionHelper.GetMemberInfo(actualType, member.Name);
+                var actualMember = ReflectionHelper.GetCorrespondingMember(member, actualType);
                 if (actualMember == null)
                 {
                     return AssertionResult.Failed($"Property {memberPath} did not match{Environment.NewLine}Expected: {FormatValue(expectedValue)}{Environment.NewLine}Received: null");

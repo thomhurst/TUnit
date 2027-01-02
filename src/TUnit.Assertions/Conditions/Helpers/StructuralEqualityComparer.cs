@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 
 namespace TUnit.Assertions.Conditions.Helpers;
 
@@ -115,12 +116,57 @@ public sealed class StructuralEqualityComparer<T> : IEqualityComparer<T>
             return Equals(x, y);
         }
 
+        // A member resolved on x's runtime type cannot always be read from y: when the two sides
+        // have different runtime types, x's winning declaration (a hiding field, say) may not exist
+        // on y at all. ReflectionHelper.GetCorrespondingMember - the rule the top-level assertion
+        // applies as well - reads x's own declaration from y whenever y's type derives from the
+        // type that declares it, as it always has been, so a base-typed x still compares its own
+        // declaration even where y's type hides it. Any other member is resolved by name on y's
+        // own runtime type - through the cached lookup, since this runs once per node pair - and a
+        // name y's type does not expose is a mismatch, not a crash. Only x's members are compared:
+        // a y with extra public members still matches, as it always has.
+        var differingTypes = xType != yType;
+
+        // That by-name lookup must not turn into a match between unrelated shapes, such as a list
+        // and an object that happens to have Count and Capacity, or an object with a Length and a
+        // string. When y is a value-compared type, or only one side is a collection, and y could
+        // not have been read through x's own members, the two are not equivalent. The last
+        // condition keeps every pair that x's members can read from y (a derived y with extra
+        // members, say) on its previous path.
+        if (differingTypes
+            && (TypeHelper.IsPrimitiveOrWellKnownType(yType) || IsCollection(x) != IsCollection(y))
+            && !AllDeclaredOn(members, yType))
+        {
+            return false;
+        }
+
         foreach (var member in members)
         {
+            var yMember = differingTypes ? ReflectionHelper.GetCorrespondingMember(member, yType) : member;
+            if (yMember == null)
+            {
+                return false;
+            }
+
             var xValue = ReflectionHelper.GetMemberValue(x, member);
-            var yValue = ReflectionHelper.GetMemberValue(y, member);
+            var yValue = ReflectionHelper.GetMemberValue(y, yMember);
 
             if (!CompareStructurally(xValue, yValue, visited))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsCollection(object value) => value is IEnumerable and not string;
+
+    private static bool AllDeclaredOn(MemberInfo[] members, Type type)
+    {
+        foreach (var member in members)
+        {
+            if (!ReflectionHelper.IsDeclaredOn(member, type))
             {
                 return false;
             }
