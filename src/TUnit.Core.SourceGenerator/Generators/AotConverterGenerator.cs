@@ -22,6 +22,7 @@ public class AotConverterGenerator : IIncrementalGenerator
     // DynamicTestBuilderAttribute are not matched, consistent with DynamicTestsGenerator, which also matches
     // this exact name, so such methods are never source-generated tests and need no converters.
     private const string TestAttributeMetadataName = "TUnit.Core.TestAttribute";
+    private const string InheritsTestsAttributeMetadataName = "TUnit.Core.InheritsTestsAttribute";
     private const string DynamicTestBuilderAttributeMetadataName = "TUnit.Core.DynamicTestBuilderAttribute";
 
     // Per-compilation caches. Many tests share parameter types (and BCL types such as string), and
@@ -47,9 +48,17 @@ public class AotConverterGenerator : IIncrementalGenerator
                 transform: static (ctx, ct) => GetTestMethodConversions(ctx, ct))
             .Collect();
 
+        var inheritedTests = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                InheritsTestsAttributeMetadataName,
+                predicate: static (node, _) => node is ClassDeclarationSyntax,
+                transform: static (ctx, ct) => GetInheritedTestConversions(ctx, ct))
+            .Collect();
+
         var allTypes = testMethods
             .Combine(dynamicTestBuilders)
-            .Select(static (pair, _) => MergeConversions(pair.Left, pair.Right))
+            .Combine(inheritedTests)
+            .Select(static (data, _) => MergeConversions(data.Left.Left.AddRange(data.Left.Right).AddRange(data.Right)))
             .Combine(enabledProvider)
             .WithTrackingName(ParseAotConverter);
 
@@ -97,13 +106,7 @@ public class AotConverterGenerator : IIncrementalGenerator
             // Types used by the test method's parameters and data source attributes.
             var methodTypes = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
             var orderedMethodTypes = new List<ITypeSymbol>();
-            foreach (var parameter in methodSymbol.Parameters)
-            {
-                AddType(parameter.Type, methodTypes, orderedMethodTypes);
-                ScanAttributesForTypes(parameter.GetAttributes(), methodTypes, orderedMethodTypes, methodSymbol.ContainingType, compilation, caches);
-            }
-
-            ScanAttributesForTypes(methodSymbol.GetAttributes(), methodTypes, orderedMethodTypes, methodSymbol.ContainingType, compilation, caches);
+            ScanTestMethod(methodSymbol, methodTypes, orderedMethodTypes, compilation, caches);
 
             var classConversions = methodSymbol.ContainingType is { } containingType
                 ? caches.GetClassConversions(containingType, cancellationToken)
@@ -128,15 +131,67 @@ public class AotConverterGenerator : IIncrementalGenerator
         }
     }
 
-    private static EquatableArray<ConversionMetadata> MergeConversions(
-        ImmutableArray<TestMethodConversions?> testMethods,
-        ImmutableArray<TestMethodConversions?> dynamicTestBuilders)
+    // An inherited test can come from another assembly, and its parameter types can depend on the type
+    // arguments of a generic base class, so scan it as a member of the closed base type.
+    private static TestMethodConversions? GetInheritedTestConversions(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
+    {
+        if (context.TargetSymbol is not INamedTypeSymbol { IsAbstract: false } classSymbol)
+        {
+            return null;
+        }
+
+        try
+        {
+            var compilation = context.SemanticModel.Compilation;
+            var caches = Caches.GetValue(compilation, static c => new CompilationCaches(c));
+
+            var types = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+            var orderedTypes = new List<ITypeSymbol>();
+            for (var baseType = classSymbol.BaseType; baseType is not null; baseType = baseType.BaseType)
+            {
+                foreach (var method in baseType.GetMembers().OfType<IMethodSymbol>())
+                {
+                    if (method.GetAttributes().Any(static attribute => attribute.IsTestAttribute()))
+                    {
+                        ScanTestMethod(method, types, orderedTypes, compilation, caches);
+                    }
+                }
+            }
+
+            var classConversions = caches.GetClassConversions(classSymbol, cancellationToken);
+
+            return new TestMethodConversions(
+                classConversions?.TreeIndex ?? -1,
+                classConversions?.Position ?? -1,
+                classConversions?.Conversions ?? EquatableArray<ConversionEntry>.Empty,
+                caches.GetTreeIndex(context.TargetNode.SyntaxTree),
+                context.TargetNode.SpanStart,
+                caches.GetConversions(orderedTypes, cancellationToken));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new InvalidOperationException($"Error in AotConverterGenerator.GetInheritedTestConversions for {classSymbol.ToDisplayString()}: {ex.GetType().Name}: {ex.Message}", ex);
+        }
+    }
+
+    private static void ScanTestMethod(IMethodSymbol method, HashSet<ITypeSymbol> typesToScan, List<ITypeSymbol> orderedTypes, Compilation compilation, CompilationCaches caches)
+    {
+        foreach (var parameter in method.Parameters)
+        {
+            AddType(parameter.Type, typesToScan, orderedTypes);
+            ScanAttributesForTypes(parameter.GetAttributes(), typesToScan, orderedTypes, method.ContainingType, compilation, caches);
+        }
+
+        ScanAttributesForTypes(method.GetAttributes(), typesToScan, orderedTypes, method.ContainingType, compilation, caches);
+    }
+
+    private static EquatableArray<ConversionMetadata> MergeConversions(ImmutableArray<TestMethodConversions?> testMethods)
     {
         // Rebuild the declaration order of a full syntax walk (a test class is scanned at its first
         // declaration, a test method at its own position) so converter numbering stays stable.
         var entries = new List<(int TreeIndex, int Position, EquatableArray<ConversionEntry> Conversions)>();
 
-        foreach (var method in testMethods.Concat(dynamicTestBuilders))
+        foreach (var method in testMethods)
         {
             if (method is null)
             {
@@ -331,18 +386,17 @@ public class AotConverterGenerator : IIncrementalGenerator
             // DateTime is the exception: IConvertible parses it with the current culture, Parse here is invariant.
             // nint and nuint are not IConvertible, so they need Parse too.
             if (namedType.SpecialType is SpecialType.None or SpecialType.System_DateTime or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
-                && !TypeContainsGenericTypeParameters(namedType)
+                && !CodeGenerationHelpers.ContainsTypeParameter(namedType)
                 && namedType.IsParsableFromString() && IsAccessibleType(namedType, compilation)
                 && !((CSharpCompilation)compilation).ClassifyConversion(compilation.GetSpecialType(SpecialType.System_String), namedType).Exists
-                && FindPublicParse(namedType) is { } takesFormatProvider)
+                && FindPublicParse(namedType, compilation) is { } parseMethod)
             {
                 conversions.Add(ToConversionEntry(new ConversionInfo
                 {
                     SourceType = compilation.GetSpecialType(SpecialType.System_String),
                     TargetType = namedType,
                     IsImplicit = false,
-                    ParseFromString = true,
-                    ParseTakesFormatProvider = takesFormatProvider,
+                    ParseMethod = parseMethod,
                 }));
             }
             // A string argument for a [TypeConverter] type is converted by constructing the declared
@@ -416,8 +470,9 @@ public class AotConverterGenerator : IIncrementalGenerator
                 conversion.TargetType.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or
                     SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or
                     SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64,
-            ParseFromString = conversion.ParseFromString,
-            ParseTakesFormatProvider = conversion.ParseTakesFormatProvider,
+            ParseDeclaringType = conversion.ParseMethod?.ContainingType.GloballyQualified(),
+            ParseTakesFormatProvider = conversion.ParseMethod is { Parameters.Length: 2 },
+            ParseReturnsTargetType = SymbolEqualityComparer.Default.Equals(conversion.ParseMethod?.ReturnType, conversion.TargetType),
             TypeConverter = conversion.TypeConverter?.GloballyQualified(),
             PassTargetTypeToConverter = conversion.PassTargetTypeToConverter,
         });
@@ -501,7 +556,7 @@ public class AotConverterGenerator : IIncrementalGenerator
             return null;
         }
 
-        if (TypeContainsGenericTypeParameters(sourceType) || TypeContainsGenericTypeParameters(targetType))
+        if (CodeGenerationHelpers.ContainsTypeParameter(sourceType) || CodeGenerationHelpers.ContainsTypeParameter(targetType))
         {
             return null;
         }
@@ -560,37 +615,6 @@ public class AotConverterGenerator : IIncrementalGenerator
 
             var args = attribute.ConstructorArguments;
             return args.Length >= 2 && args[1].Value is true;
-        }
-
-        return false;
-    }
-
-    private static bool TypeContainsGenericTypeParameters(ITypeSymbol type)
-    {
-        if (type.TypeKind == TypeKind.TypeParameter)
-        {
-            return true;
-        }
-
-        if (type is INamedTypeSymbol namedTypeSymbol)
-        {
-            foreach (var typeArgument in namedTypeSymbol.TypeArguments)
-            {
-                if (TypeContainsGenericTypeParameters(typeArgument))
-                {
-                    return true;
-                }
-            }
-        }
-
-        if (type is IArrayTypeSymbol arrayTypeSymbol)
-        {
-            return TypeContainsGenericTypeParameters(arrayTypeSymbol.ElementType);
-        }
-
-        if (type is IPointerTypeSymbol pointerTypeSymbol)
-        {
-            return TypeContainsGenericTypeParameters(pointerTypeSymbol.PointedAtType);
         }
 
         return false;
@@ -700,10 +724,20 @@ public class AotConverterGenerator : IIncrementalGenerator
                 writer.Indent();
                 // For explicit conversions, we need to use an explicit cast
                 // For implicit conversions, variable assignment works fine
-                if (conversion.ParseFromString)
+                if (conversion.ParseDeclaringType is { } parseDeclaringType)
                 {
-                    var formatProvider = conversion.ParseTakesFormatProvider ? ", global::System.Globalization.CultureInfo.InvariantCulture" : "";
-                    writer.AppendLine($"{targetTypeName} converted = {targetTypeName}.Parse(sourceTypedValue{formatProvider});");
+                    // The cast selects the overload that was found, not one that takes a CultureInfo.
+                    var formatProvider = conversion.ParseTakesFormatProvider ? ", (global::System.IFormatProvider)global::System.Globalization.CultureInfo.InvariantCulture" : "";
+                    if (conversion.ParseReturnsTargetType)
+                    {
+                        writer.AppendLine($"{targetTypeName} converted = {parseDeclaringType}.Parse(sourceTypedValue{formatProvider});");
+                    }
+                    else
+                    {
+                        // Only the created value tells whether it fits. If not, leave the string for the binder to reject.
+                        writer.AppendLine($"object? converted = {parseDeclaringType}.Parse(sourceTypedValue{formatProvider});");
+                        writer.AppendLine($"if (converted is not (null or {targetType.PatternTypeName})) return value;");
+                    }
                 }
                 else if (conversion.TypeConverter is { } typeConverter)
                 {
@@ -784,8 +818,9 @@ public class AotConverterGenerator : IIncrementalGenerator
         public required bool TypesAreDifferent { get; init; }
         public required bool IsImplicit { get; init; }
         public bool RoundsDecimalToIntegral { get; init; }
-        public bool ParseFromString { get; init; }
+        public string? ParseDeclaringType { get; init; }
         public bool ParseTakesFormatProvider { get; init; }
+        public bool ParseReturnsTargetType { get; init; }
         public string? TypeConverter { get; init; }
         public bool PassTargetTypeToConverter { get; init; }
     }
@@ -949,40 +984,44 @@ public class AotConverterGenerator : IIncrementalGenerator
         public required ITypeSymbol SourceType { get; init; }
         public required ITypeSymbol TargetType { get; init; }
         public required bool IsImplicit { get; init; }
-        public bool ParseFromString { get; init; }
-        public bool ParseTakesFormatProvider { get; init; }
+        public IMethodSymbol? ParseMethod { get; init; }
         public INamedTypeSymbol? TypeConverter { get; init; }
         public bool PassTargetTypeToConverter { get; init; }
     }
 
     /// <summary>
-    /// Returns whether the public static Parse overload to call takes an <see cref="IFormatProvider"/>, or null
-    /// when there is none (e.g. Parse implemented explicitly). Older frameworks lack Guid.Parse(string, IFormatProvider).
+    /// Finds the public static Parse method to call, or null when there is none (e.g. Parse implemented explicitly).
+    /// Like the reflection lookup in CastHelper, this takes the most derived Parse(string, IFormatProvider), which a
+    /// base type may declare. Parse(string) is only for older frameworks, which lack Guid.Parse(string, IFormatProvider).
     /// </summary>
-    private static bool? FindPublicParse(INamedTypeSymbol type)
+    private static IMethodSymbol? FindPublicParse(INamedTypeSymbol type, Compilation compilation)
     {
-        bool? found = null;
-        foreach (var method in type.GetMembers("Parse").OfType<IMethodSymbol>())
+        for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
         {
-            if (method is not { IsStatic: true, IsGenericMethod: false, DeclaredAccessibility: Accessibility.Public } || IsObsoleteAsError(method)
-                || method.Parameters.Length == 0 || method.Parameters[0].Type.SpecialType != SpecialType.System_String
-                || method.Parameters.Any(static p => p.RefKind is RefKind.Ref or RefKind.Out)
-                || !SymbolEqualityComparer.Default.Equals(method.ReturnType, type))
+            if (FindParseOverload(current, takesFormatProvider: true) is { } method)
             {
-                continue;
-            }
+                if (IsCallableFor(method))
+                {
+                    return method;
+                }
 
-            if (method.Parameters is [_, { Type.Name: "IFormatProvider", Type.ContainingNamespace.Name: "System" }])
-            {
-                return true;
-            }
-
-            if (method.Parameters.Length == 1)
-            {
-                found = false;
+                break;
             }
         }
 
-        return found;
+        return FindParseOverload(type, takesFormatProvider: false) is { } parse && IsCallableFor(parse) ? parse : null;
+
+        // A base type can declare its own type as the result and still create the derived one.
+        bool IsCallableFor(IMethodSymbol method)
+            => !IsObsoleteAsError(method)
+                && ((CSharpCompilation)compilation).ClassifyConversion(method.ReturnType, type) is { IsIdentity: true } or { IsReference: true } or { IsUnboxing: true };
     }
+
+    private static IMethodSymbol? FindParseOverload(INamedTypeSymbol type, bool takesFormatProvider)
+        => type.GetMembers("Parse").OfType<IMethodSymbol>().FirstOrDefault(method =>
+            method is { IsStatic: true, IsGenericMethod: false, DeclaredAccessibility: Accessibility.Public }
+            && method.Parameters.Length == (takesFormatProvider ? 2 : 1)
+            && method.Parameters[0].Type.SpecialType == SpecialType.System_String
+            && method.Parameters.All(static p => p.RefKind is not (RefKind.Ref or RefKind.Out))
+            && (!takesFormatProvider || method.Parameters[1].Type is { Name: "IFormatProvider", ContainingNamespace.Name: "System" }));
 }

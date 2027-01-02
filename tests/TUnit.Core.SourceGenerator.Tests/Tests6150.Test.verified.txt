@@ -27,7 +27,7 @@ internal static class TUnit_TestProject_Bugs__6150_Tests__TestSource
                             }
                         case 1:
                             {
-                                return new global::System.Threading.Tasks.ValueTask(instance.JaggedArray((args[0] is null ? null : args[0] is byte[][] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<byte[]>(args[0]))));
+                                return new global::System.Threading.Tasks.ValueTask(instance.JaggedArray((args[0] is null ? null : args[0] is byte[][] arr ? arr : args[0] is global::System.Array { Rank: 1 } __arraySource && __arraySource is not byte[] ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Cast<object>(__arraySource), __arrayInner0 => (__arrayInner0 switch { byte[] __array1 => __array1, global::System.Array { Rank: 1 } __arraySource1 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource1.GetType(), typeof(byte[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<byte>(__arraySource1), var __arrayOther1 => global::TUnit.Core.Helpers.CastHelper.Cast<byte[]>(__arrayOther1) }))) : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<byte[]>(args[0]))));
                             }
                         case 2:
                             {

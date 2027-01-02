@@ -82,5 +82,17 @@ public abstract class DecimalStringArgumentsBase<T>
             throw new InvalidOperationException($"Expected 100 but got {value}");
         }
     }
+
+#pragma warning disable TUnit0001
+    [Test]
+    [Arguments(0, new object[] { new string[] { "1.5", "1e2" } })]
+    public void DecimalJaggedArrayFromStrings(int marker, T[][] values)
+    {
+        if (values is not [[1.5m, 100m]])
+        {
+            throw new InvalidOperationException($"Unexpected {values.Length} inner arrays");
+        }
+    }
+#pragma warning restore TUnit0001
 }
 #endif

@@ -312,7 +312,7 @@ public static class CastHelper
         {
             try
             {
-                result = Enum.ToObject(targetType, value);
+                result = value is string name ? Enum.Parse(targetType, name) : Enum.ToObject(targetType, value);
                 return true;
             }
             catch
@@ -393,7 +393,12 @@ public static class CastHelper
             try
             {
                 result = parseMethod.Invoke(null, [value, System.Globalization.CultureInfo.InvariantCulture]);
-                return true;
+
+                // A Parse inherited from a base type may create something other than the target type.
+                if (result is null || targetType.IsInstanceOfType(result))
+                {
+                    return true;
+                }
             }
             catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException or TargetInvocationException { InnerException: FormatException or OverflowException or ArgumentException })
             {
@@ -417,8 +422,10 @@ public static class CastHelper
             return null;
         }
 
-        return type.GetMethod("Parse",
-            BindingFlags.Public | BindingFlags.Static,
+        // Parse can be inherited, e.g. from ParsableBase<TSelf>. The most derived one wins.
+        // Keep in sync with AotConverterGenerator.FindPublicParse.
+        return type.GetMethod("Parse", 0,
+            BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy,
             null,
             [typeof(string), typeof(IFormatProvider)],
             null);

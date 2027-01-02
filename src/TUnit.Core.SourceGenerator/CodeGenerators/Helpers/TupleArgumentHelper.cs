@@ -25,7 +25,9 @@ public static class TupleArgumentHelper
 
     private static string GenerateCastExpression(ITypeSymbol type, string expression, int depth)
     {
-        if (type is IArrayTypeSymbol { IsSZArray: true } arrayType && ConvertsArrayElementWise(arrayType.ElementType))
+        var jaggedElementType = GetConvertibleInnerArray(type);
+        if (type is IArrayTypeSymbol { IsSZArray: true } arrayType
+            && (jaggedElementType is not null || ConvertsArrayElementWise(arrayType.ElementType)))
         {
             // An array of another element type, such as string[] for an int[] parameter, converts
             // element by element. CastHelper.Cast<int[]> cannot do that under Native AOT, where it
@@ -36,7 +38,10 @@ public static class TupleArgumentHelper
             var array = $"__array{depth.ToString(CultureInfo.InvariantCulture)}";
             var source = $"__arraySource{depth.ToString(CultureInfo.InvariantCulture)}";
             var other = $"__arrayOther{depth.ToString(CultureInfo.InvariantCulture)}";
-            return $"({expression} switch {{ {arrayTypeName} {array} => {array}, global::System.Array {{ Rank: 1 }} {source} when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter({source}.GetType(), typeof({arrayTypeName}), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<{arrayType.ElementType.GloballyQualified()}>({source}), var {other} => global::TUnit.Core.Helpers.CastHelper.Cast<{arrayTypeName}>({other}) }})";
+            var conversion = jaggedElementType is not null
+                ? ConvertInnerArrays(jaggedElementType, source, depth)
+                : $"global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<{arrayType.ElementType.GloballyQualified()}>({source})";
+            return $"({expression} switch {{ {arrayTypeName} {array} => {array}, global::System.Array {{ Rank: 1 }} {source} when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter({source}.GetType(), typeof({arrayTypeName}), out _) => {conversion}, var {other} => global::TUnit.Core.Helpers.CastHelper.Cast<{arrayTypeName}>({other}) }})";
         }
 
         var tupleType = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
@@ -56,6 +61,30 @@ public static class TupleArgumentHelper
         var construction = ConstructTuple(tuple, input, ref index, depth);
         // Nullable tuples box as their underlying tuple, or null. The fallback preserves null.
         return $"({expression} switch {{ var {value} when {value} is not {tuple.GloballyQualified()} && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple({value}) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot({value}) is {{ Length: {index.ToString(CultureInfo.InvariantCulture)} }} {input} => ({type.GloballyQualified()}){construction}, var {fallback} => global::TUnit.Core.Helpers.CastHelper.Cast<{type.GloballyQualified()}>({fallback}) }})";
+    }
+
+    // The inner array type of a jagged array of value types, such as int[] for int[][]. CastHelper cannot
+    // convert the inner arrays under Native AOT, so generated code converts them one by one.
+    private static IArrayTypeSymbol? GetConvertibleInnerArray(ITypeSymbol type)
+    {
+        if (type is not IArrayTypeSymbol { IsSZArray: true, ElementType: IArrayTypeSymbol { IsSZArray: true } inner })
+        {
+            return null;
+        }
+
+        ITypeSymbol innermost = inner;
+        while (innermost is IArrayTypeSymbol { IsSZArray: true } array)
+        {
+            innermost = array.ElementType;
+        }
+
+        return innermost is { IsValueType: true, TypeKind: not TypeKind.TypeParameter } ? inner : null;
+    }
+
+    private static string ConvertInnerArrays(IArrayTypeSymbol innerType, string source, int depth)
+    {
+        var inner = $"__arrayInner{depth.ToString(CultureInfo.InvariantCulture)}";
+        return $"global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Cast<object>({source}), {inner} => {GenerateCastExpression(innerType, inner, depth + 1)}))";
     }
 
     // Value types and string: no array is an instance of them.
@@ -257,7 +286,10 @@ public static class TupleArgumentHelper
                         // array of a different runtime type element-wise (e.g. an object[] supplied by a
                         // MatrixAttribute subclass for a MyEnum[] parameter — issue #6678).
                         var singleArg = $"{argumentsArrayName}[{regularParamCount.ToString(CultureInfo.InvariantCulture)}]";
-                        var checkAndCast = $"({singleArg} is null ? null : {singleArg} is {paramsParam.Type.GloballyQualified()} arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<{elementType.GloballyQualified()}>({singleArg}))";
+                        var convertInnerArrays = GetConvertibleInnerArray(paramsParam.Type) is { } innerType
+                            ? $"{singleArg} is global::System.Array {{ Rank: 1 }} __arraySource && __arraySource is not {innerType.GloballyQualified()} ? {ConvertInnerArrays(innerType, "__arraySource", 0)} : "
+                            : "";
+                        var checkAndCast = $"({singleArg} is null ? null : {singleArg} is {paramsParam.Type.GloballyQualified()} arr ? arr : {convertInnerArrays}global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<{elementType.GloballyQualified()}>({singleArg}))";
                         argumentExpressions.Add(new InvocationArgument(checkAndCast));
                     }
                     else
