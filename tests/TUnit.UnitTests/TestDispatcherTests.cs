@@ -1020,6 +1020,10 @@ public class TestDispatcherTests
             if (ReferenceEquals(test, adder))
             {
                 first = CreateTest("group-a", addedBy: adder, constraints: Group("a"));
+                // Keep the group running until busy has started: without this, on a
+                // starved runner the whole group can start and finish before busy's
+                // start task ever gets scheduled, and the overlap is never observed.
+                harness.Coordinator.SetExecutionTask(first, harness.Coordinator.Started(busy));
                 harness.Queue.Enqueue(first);
                 harness.Coordinator.SetExecutionTask(adder, AddSecondGroupAsync());
             }
@@ -1033,6 +1037,7 @@ public class TestDispatcherTests
         async Task AddSecondGroupAsync()
         {
             await harness.Coordinator.Started(first!).WaitAsync(HangTimeout);
+            await harness.Coordinator.Started(busy).WaitAsync(HangTimeout);
             groupStarted.SetResult();
             second = CreateTest("group-b", addedBy: adder, constraints: Group("b"));
             harness.Queue.Enqueue(second);
