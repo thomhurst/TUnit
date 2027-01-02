@@ -25,6 +25,21 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
     public string EventHandlerTypeNonNullable => EventHandlerType.TrimEnd('?');
 
     /// <summary>
+    /// The handler type without nullable reference annotations anywhere in the type
+    /// (preserving <c>Nullable&lt;T&gt;</c> value types), used to match compatible CLR event slots.
+    /// </summary>
+    public string EventHandlerIdentity { get; init; } = "";
+
+    /// <summary>
+    /// When non-null, this explicit event reuses another event's backing field (e.g. two compatible
+    /// explicit events on a multi-type mock whose name collides with a primary method) and emits no
+    /// separate backing field, raise helper, or dispatch case (#8273).
+    /// </summary>
+    public string? SharedBackingFieldName { get; init; }
+
+    public bool IsSharedEventAlias => SharedBackingFieldName is not null;
+
+    /// <summary>
     /// The argument expression for invoking the backing delegate.
     /// E.g., "this, args" for EventHandler&lt;string&gt;, or "arg1, arg2" for Action&lt;string, int&gt;.
     /// </summary>
@@ -66,6 +81,13 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
     public int OwnerTypeIndex { get; init; }
 
     /// <summary>
+    /// Additional 1-based <see cref="MockTypeModel.AdditionalInterfaceNames"/> indices that
+    /// declare the same event on a multi-type mock, so the combo implementation satisfies each
+    /// secondary surface's typed raiser contract (#8273).
+    /// </summary>
+    public EquatableArray<int> AdditionalOwnerTypeIndices { get; init; } = EquatableArray<int>.Empty;
+
+    /// <summary>
     /// Structured representation of raise parameters. Use this instead of parsing RaiseParameters
     /// by comma — which breaks for generic types like Func&lt;int, string&gt;.
     /// </summary>
@@ -82,11 +104,19 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
     /// source event carries <see cref="System.ObsoleteAttribute"/>. Empty when not obsolete.</summary>
     public string ObsoleteAttribute { get; init; } = "";
 
+    /// <summary>
+    /// Optional override for the generated <c>Raise{Name}</c> extension method name when a secondary
+    /// surface's raise helper would collide with another secondary surface's event or method (#8273).
+    /// </summary>
+    public string? RaiseMethodNameOverride { get; init; }
+
     public bool Equals(MockEventModel? other)
     {
         if (other is null) return false;
         return Name == other.Name
             && EventHandlerType == other.EventHandlerType
+            && EventHandlerIdentity == other.EventHandlerIdentity
+            && SharedBackingFieldName == other.SharedBackingFieldName
             && InvokeArgs == other.InvokeArgs
             && EventArgsType == other.EventArgsType
             && ExplicitInterfaceName == other.ExplicitInterfaceName
@@ -97,8 +127,10 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
             && IsSignatureAccessibleFromAssembly == other.IsSignatureAccessibleFromAssembly
             && RaiseParametersPubliclyNameable == other.RaiseParametersPubliclyNameable
             && OwnerTypeIndex == other.OwnerTypeIndex
+            && AdditionalOwnerTypeIndices.Equals(other.AdditionalOwnerTypeIndices)
             && RaiseParameterList == other.RaiseParameterList
-            && ObsoleteAttribute == other.ObsoleteAttribute;
+            && ObsoleteAttribute == other.ObsoleteAttribute
+            && RaiseMethodNameOverride == other.RaiseMethodNameOverride;
     }
 
     public override int GetHashCode()
@@ -108,6 +140,8 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
             int hash = 17;
             hash = hash * 31 + Name.GetHashCode();
             hash = hash * 31 + EventHandlerType.GetHashCode();
+            hash = hash * 31 + EventHandlerIdentity.GetHashCode();
+            hash = hash * 31 + (SharedBackingFieldName?.GetHashCode() ?? 0);
             hash = hash * 31 + RaiseParameterList.GetHashCode();
             hash = hash * 31 + (ExplicitInterfaceName?.GetHashCode() ?? 0);
             hash = hash * 31 + (DeclaringInterfaceName?.GetHashCode() ?? 0);
@@ -116,7 +150,9 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
             hash = hash * 31 + IsSignatureAccessibleFromAssembly.GetHashCode();
             hash = hash * 31 + RaiseParametersPubliclyNameable.GetHashCode();
             hash = hash * 31 + ObsoleteAttribute.GetHashCode();
+            hash = hash * 31 + (RaiseMethodNameOverride?.GetHashCode() ?? 0);
             hash = hash * 31 + OwnerTypeIndex;
+            hash = hash * 31 + AdditionalOwnerTypeIndices.GetHashCode();
             return hash;
         }
     }

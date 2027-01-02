@@ -98,8 +98,9 @@ public class MockGenerator : IIncrementalGenerator
                 // duplicate hint names abort the generator and take every mock in the compilation
                 // with them. See issue #6505. One target mocked in several modes is not such a
                 // collision — it just has to agree on who emits the shared member surface (#6834).
-                return SharedMemberSurfaceResolver.Resolve(
-                    GeneratedNameCollisionDetector.Annotate(requests));
+                return SecondarySurfaceCollisionResolver.Resolve(
+                    SharedMemberSurfaceResolver.Resolve(
+                        GeneratedNameCollisionDetector.Annotate(requests)));
             })
             .WithTrackingName(MockTrackingNames.DistinctRequests);
 

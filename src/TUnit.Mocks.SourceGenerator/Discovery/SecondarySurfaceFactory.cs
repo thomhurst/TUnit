@@ -41,6 +41,7 @@ internal static class SecondarySurfaceFactory
         public readonly Dictionary<string, MockMemberModel> PrimaryProperties = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryIndexerParams = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryNames = new(System.StringComparer.Ordinal);
+        public readonly HashSet<string> PrimaryNonMethodNames = new(System.StringComparer.Ordinal);
         public readonly HashSet<string> PrimaryEventNames = new(System.StringComparer.Ordinal);
     }
 
@@ -82,12 +83,17 @@ internal static class SecondarySurfaceFactory
             // union-deduped onto the primary slot whether or not it's configurable), but rename
             // decisions only consider names the builder actually exposes as extensions.
             context.PrimaryProperties[p.PropertyKey] = p.WithAccessorsOfAliases(primary.Properties);
-            if (p.IsConfigurableSurfaceProperty) context.PrimaryNames.Add(p.Name);
+            if (p.IsConfigurableSurfaceProperty)
+            {
+                context.PrimaryNames.Add(p.Name);
+                context.PrimaryNonMethodNames.Add(p.Name);
+            }
             if (p.IsIndexer) context.PrimaryIndexerParams.Add(p.IndexerParamsKey);
         }
         foreach (var e in primary.Events)
         {
             context.PrimaryNames.Add(e.Name);
+            context.PrimaryNonMethodNames.Add(e.Name);
             context.PrimaryEventNames.Add(e.Name);
         }
 
@@ -167,12 +173,37 @@ internal static class SecondarySurfaceFactory
     {
         var shortName = MockImplBuilder.StripNamespaceFromFqn(interfaceFqn);
 
-        var methods = ImmutableArray.CreateBuilder<MockMemberModel>();
+        // Names already declared on the primary or standalone surfaces cannot be used as a generated
+        // interface-prefixed setup name (otherwise e.g. a real IBoth_SetItem method collides with
+        // the prefixed indexer setup, CS0111 / CS0102 — #8273).
+        var reservedNames = new HashSet<string>(context.PrimaryNames, System.StringComparer.Ordinal);
         foreach (var m in standalone.Methods)
         {
-            // Static abstracts have no bridge on the multi path; explicit members are
-            // interface-internal shims — both excluded, same as the single-type surface.
-            if (m.IsStaticAbstract || m.ExplicitInterfaceName is not null) continue;
+            if (!m.IsStaticAbstract && m.ExplicitInterfaceName is null) reservedNames.Add(m.Name);
+        }
+        foreach (var p in standalone.Properties)
+        {
+            if (!p.IsStaticAbstract && p.IsConfigurableSurfaceProperty) reservedNames.Add(p.Name);
+        }
+        foreach (var e in standalone.Events)
+        {
+            if (!e.IsStaticAbstract && e.ExplicitInterfaceName is null)
+            {
+                reservedNames.Add(e.Name);
+                reservedNames.Add($"Raise{e.Name}");
+            }
+        }
+
+        var methods = ImmutableArray.CreateBuilder<MockMemberModel>();
+        // Exclude static abstracts and explicit interface shims before out-parameter disambiguation
+        // so shims cannot force KeepOutParamsInExtensionSignature on the sole public surface method.
+        var disambiguatedStandaloneMethods = MockMembersBuilder.ApplyOutDisambiguation(
+            new EquatableArray<MockMemberModel>(
+                standalone.Methods.Where(m => !m.IsStaticAbstract && m.ExplicitInterfaceName is null).ToImmutableArray())).ToList();
+        var allocatedMethodPrefixes = new Dictionary<string, string>(System.StringComparer.Ordinal);
+        var allocatedMethodKeys = new HashSet<string>(System.StringComparer.Ordinal);
+        foreach (var m in disambiguatedStandaloneMethods)
+        {
             if (context.PrimaryMethodSignatures.Contains(m.FullMethodKey)) continue;
             // A slot that calls one of the primary's methods with another return type never dispatches its
             // own id, so a setup for it would have no effect. A slot that calls a method of another
@@ -184,12 +215,38 @@ internal static class SecondarySurfaceFactory
             var method = m with { OmitsRefStructArguments = false };
             // Rename changes the extension's Name only; MemberId stays the standalone ordinal and
             // ComputeMemberIdMap correlates by the ORIGINAL signature key, so the map is unaffected.
-            methods.Add(context.PrimaryMethodNameParams.Contains(m.MethodKey)
-                ? method with { Name = $"{shortName}_{m.Name}" } // same name+params, different return — would be ambiguous
-                : method);
+            var needsRename = context.PrimaryMethodNameParams.Contains(m.MethodKey)
+                || context.PrimaryNonMethodNames.Contains(m.Name);
+            if (!needsRename)
+            {
+                methods.Add(method);
+                continue;
+            }
+
+            // Reuse one allocated prefix across signature-distinct overloads of the same method
+            // (e.g. ISecondary_Get(int) and ISecondary_Get(string)) while escalating real signature
+            // conflicts or collisions with declared names.
+            string chosenName;
+            if (allocatedMethodPrefixes.TryGetValue(m.Name, out var existingPrefix)
+                && allocatedMethodKeys.Add(SecondarySurfaceCollisionResolver.SetupMethodKey(method with { Name = existingPrefix })))
+            {
+                chosenName = existingPrefix;
+            }
+            else
+            {
+                chosenName = ChooseUniquePrefixedName(shortName, m.Name, reservedNames);
+                if (!allocatedMethodPrefixes.ContainsKey(m.Name))
+                {
+                    allocatedMethodPrefixes[m.Name] = chosenName;
+                }
+                allocatedMethodKeys.Add(SecondarySurfaceCollisionResolver.SetupMethodKey(method with { Name = chosenName }));
+            }
+            methods.Add(method with { Name = chosenName });
         }
 
         var properties = ImmutableArray.CreateBuilder<MockMemberModel>();
+        string? allocatedIndexerPrefix = null;
+        var allocatedIndexerKeys = new HashSet<string>(System.StringComparer.Ordinal);
         foreach (var p in standalone.Properties)
         {
             // An explicit indexer with ids of its own has setups (see MockMembersBuilder.SurfaceProperties).
@@ -203,13 +260,32 @@ internal static class SecondarySurfaceFactory
             {
                 // The prefix keeps a second indexer with these parameters apart from the first one, and from
                 // the setups that other additional interfaces have for theirs.
-                properties.Add(p.ExplicitInterfaceName is not null || context.PrimaryIndexerParams.Contains(p.IndexerParamsKey)
-                    ? surface with { IndexerSurfacePrefix = $"{shortName}_" }
-                    : surface);
+                if (p.ExplicitInterfaceName is not null || context.PrimaryIndexerParams.Contains(p.IndexerParamsKey))
+                {
+                    string prefix;
+                    if (allocatedIndexerPrefix is not null
+                        && (!surface.HasGetter || !allocatedIndexerKeys.Contains(SecondarySurfaceCollisionResolver.IndexerGetterSetupKey(surface, allocatedIndexerPrefix)))
+                        && (!surface.HasSetter || !allocatedIndexerKeys.Contains(SecondarySurfaceCollisionResolver.IndexerSetterSetupKey(surface, allocatedIndexerPrefix))))
+                    {
+                        prefix = allocatedIndexerPrefix;
+                    }
+                    else
+                    {
+                        prefix = ChooseUniqueIndexerPrefix(shortName, reservedNames);
+                        allocatedIndexerPrefix ??= prefix;
+                    }
+                    if (surface.HasGetter) allocatedIndexerKeys.Add(SecondarySurfaceCollisionResolver.IndexerGetterSetupKey(surface, prefix));
+                    if (surface.HasSetter) allocatedIndexerKeys.Add(SecondarySurfaceCollisionResolver.IndexerSetterSetupKey(surface, prefix));
+                    properties.Add(surface with { IndexerSurfacePrefix = prefix });
+                }
+                else
+                {
+                    properties.Add(surface);
+                }
                 continue;
             }
             properties.Add(context.PrimaryNames.Contains(p.Name)
-                ? surface with { Name = $"{shortName}_{p.Name}" }
+                ? surface with { Name = ChooseUniquePrefixedName(shortName, p.Name, reservedNames) }
                 : surface);
         }
 
@@ -333,5 +409,57 @@ internal static class SecondarySurfaceFactory
 
         static bool IsNonSpanRefStructSetter(MockParameterModel parameter)
             => parameter.Direction is ParameterDirection.Out or ParameterDirection.Ref && parameter.IsNonSpanRefStruct;
+    }
+
+    /// <summary>
+    /// Chooses a prefixed setup name (<c>{shortName}_{memberName}</c>, escalating with a numeric suffix
+    /// when a declared or previously chosen name already occupies it) and reserves it.
+    /// </summary>
+    internal static string ChooseUniquePrefixedName(string shortName, string memberName, HashSet<string> reservedNames)
+    {
+        var candidate = $"{shortName}_{memberName}";
+        if (reservedNames.Add(candidate))
+        {
+            return candidate;
+        }
+
+        var suffix = 2;
+        while (true)
+        {
+            candidate = $"{shortName}_{memberName}_{suffix.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+            if (reservedNames.Add(candidate))
+            {
+                return candidate;
+            }
+            suffix++;
+        }
+    }
+
+    /// <summary>
+    /// Chooses an indexer setup prefix (<c>{shortName}_</c>, escalating when <c>{prefix}Item</c> or
+    /// <c>{prefix}SetItem</c> collides with a declared member name) and reserves both names.
+    /// </summary>
+    internal static string ChooseUniqueIndexerPrefix(string shortName, HashSet<string> reservedNames)
+    {
+        var prefix = $"{shortName}_";
+        if (!reservedNames.Contains($"{prefix}Item") && !reservedNames.Contains($"{prefix}SetItem"))
+        {
+            reservedNames.Add($"{prefix}Item");
+            reservedNames.Add($"{prefix}SetItem");
+            return prefix;
+        }
+
+        var suffix = 2;
+        while (true)
+        {
+            prefix = $"{shortName}_{suffix.ToString(System.Globalization.CultureInfo.InvariantCulture)}_";
+            if (!reservedNames.Contains($"{prefix}Item") && !reservedNames.Contains($"{prefix}SetItem"))
+            {
+                reservedNames.Add($"{prefix}Item");
+                reservedNames.Add($"{prefix}SetItem");
+                return prefix;
+            }
+            suffix++;
+        }
     }
 }

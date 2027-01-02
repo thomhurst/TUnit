@@ -38,7 +38,12 @@ internal static class MemberDiscovery
         /// </summary>
         public readonly Dictionary<string, int?> SeenFullMethods = new();
         public readonly Dictionary<string, int?> SeenProperties = new();
-        public readonly HashSet<string> SeenEvents = new();
+        public readonly Dictionary<string, int?> SeenEvents = new();
+        public readonly Dictionary<string, int> SeenCompatibleEvents = new();
+        public readonly HashSet<string> SeenPublicMethodNames = new(System.StringComparer.Ordinal);
+        public readonly HashSet<string> SeenPublicPropertyNames = new(System.StringComparer.Ordinal);
+        public readonly HashSet<string> SeenPublicIndexerClrNames = new(System.StringComparer.Ordinal);
+        public readonly HashSet<string> SeenPublicEventNames = new(System.StringComparer.Ordinal);
         /// <summary>
         /// Explicit interface impls collected for members blocked by a non-mockable class member,
         /// keyed "interfaceFqn|memberKey". Prevents duplicate explicit impls when the same base
@@ -246,6 +251,44 @@ internal static class MemberDiscovery
         }
     }
 
+    private static string GetEventHandlerIdentity(ITypeSymbol type)
+    {
+        if (type.TypeKind == TypeKind.Dynamic || type.SpecialType == SpecialType.System_Object)
+        {
+            return "object";
+        }
+        if (type is IArrayTypeSymbol arrayType)
+        {
+            return $"{GetEventHandlerIdentity(arrayType.ElementType)}[{new string(',', arrayType.Rank - 1)}]";
+        }
+        if (type is INamedTypeSymbol namedType)
+        {
+            if (namedType.TupleUnderlyingType is { } tupleUnderlying)
+            {
+                namedType = tupleUnderlying;
+            }
+            string prefix;
+            if (namedType.ContainingType is not null)
+            {
+                prefix = $"{GetEventHandlerIdentity(namedType.ContainingType)}.";
+            }
+            else
+            {
+                var asm = namedType.ContainingAssembly?.Identity.ToString() ?? "";
+                prefix = namedType.ContainingNamespace is { IsGlobalNamespace: false } ns
+                    ? $"[{asm}]global::{ns.ToDisplayString()}."
+                    : $"[{asm}]global::";
+            }
+            if (namedType.TypeArguments.Length == 0)
+            {
+                return $"{prefix}{namedType.Name}";
+            }
+            var args = string.Join(", ", namedType.TypeArguments.Select(GetEventHandlerIdentity));
+            return $"{prefix}{namedType.Name}<{args}>";
+        }
+        return type.GetFullyQualifiedName();
+    }
+
     private static MockMemberModel Tag(MockMemberModel model, int ownerTypeIndex)
         => ownerTypeIndex == 0 ? model : model with { OwnerTypeIndex = ownerTypeIndex };
 
@@ -329,6 +372,7 @@ internal static class MemberDiscovery
 
                     case IPropertySymbol property when !property.IsIndexer:
                     {
+                        state.SeenPublicPropertyNames.Add(property.Name);
                         var key = $"P:{property.Name}";
                         if (state.SeenProperties.TryGetValue(key, out var existingIndex))
                         {
@@ -368,16 +412,28 @@ internal static class MemberDiscovery
                         }
                         else
                         {
-                            var explicitName = RequiresExplicitImpl(primaryClassSymbol, property) ? interfaceFqn : null;
-                            if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}");
-                            state.SeenProperties[key] = state.Properties.Count;
-                            state.Properties.Add(Tag(CreatePropertyModel(property, ref state.MemberIdCounter, explicitName, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                            var nameClashes = state.SeenPublicMethodNames.Contains(property.Name)
+                                || state.SeenPublicIndexerClrNames.Contains(property.Name)
+                                || state.SeenPublicEventNames.Contains(property.Name);
+                            if (nameClashes)
+                            {
+                                AddExplicitProperty(property, key, interfaceFqn, compilationAssembly, compilation, state, ownerTypeIndex);
+                            }
+                            else
+                            {
+                                var explicitName = RequiresExplicitImpl(primaryClassSymbol, property) ? interfaceFqn : null;
+                                if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}");
+                                else state.SeenPublicPropertyNames.Add(property.Name);
+                                state.SeenProperties[key] = state.Properties.Count;
+                                state.Properties.Add(Tag(CreatePropertyModel(property, ref state.MemberIdCounter, explicitName, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                            }
                         }
                         break;
                     }
 
                     case IPropertySymbol indexer when indexer.IsIndexer:
                     {
+                        state.SeenPublicIndexerClrNames.Add(indexer.MetadataName);
                         var key = GetIndexerKey(indexer);
                         if (state.SeenProperties.TryGetValue(key, out var existingIndex))
                         {
@@ -410,10 +466,24 @@ internal static class MemberDiscovery
                         }
                         else
                         {
-                            var explicitName = RequiresExplicitImpl(primaryClassSymbol, indexer) ? interfaceFqn : null;
-                            if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}");
-                            state.SeenProperties[key] = state.Properties.Count;
-                            state.Properties.Add(Tag(CreateIndexerModel(indexer, ref state.MemberIdCounter, explicitName, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                            // A public indexer occupies its CLR metadata name ("Item" by default),
+                            // so it cannot coexist as public alongside a non-indexer method/property/event
+                            // with that name (CS0102), while other indexers may overload it freely.
+                            var indexerClrName = indexer.MetadataName;
+                            if (state.SeenPublicMethodNames.Contains(indexerClrName)
+                                || state.SeenPublicPropertyNames.Contains(indexerClrName)
+                                || state.SeenPublicEventNames.Contains(indexerClrName))
+                            {
+                                AddExplicitProperty(indexer, key, interfaceFqn, compilationAssembly, compilation, state, ownerTypeIndex);
+                            }
+                            else
+                            {
+                                var explicitName = RequiresExplicitImpl(primaryClassSymbol, indexer) ? interfaceFqn : null;
+                                if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}");
+                                else state.SeenPublicIndexerClrNames.Add(indexerClrName);
+                                state.SeenProperties[key] = state.Properties.Count;
+                                state.Properties.Add(Tag(CreateIndexerModel(indexer, ref state.MemberIdCounter, explicitName, interfaceFqn, compilationAssembly, compilation), ownerTypeIndex));
+                            }
                         }
                         break;
                     }
@@ -421,19 +491,87 @@ internal static class MemberDiscovery
                     case IEventSymbol evt:
                     {
                         var key = $"E:{evt.Name}";
-                        if (!state.SeenEvents.Add(key))
+                        var handlerIdentity = GetEventHandlerIdentity(evt.Type);
+                        var compatKey = $"{key}|{handlerIdentity}";
+
+                        if (!evt.IsStatic && state.SeenCompatibleEvents.TryGetValue(compatKey, out var compatIndex))
                         {
-                            // Distinct event slot hidden by `new` (or inherited twice) — the wrapper
-                            // needs its own explicit forward for it too (#6252).
-                            if (primaryClassSymbol is null)
+                            var existingEvt = state.Events[compatIndex];
+                            if (ownerTypeIndex > 0
+                                && existingEvt.OwnerTypeIndex > 0
+                                && existingEvt.OwnerTypeIndex != ownerTypeIndex
+                                && !existingEvt.AdditionalOwnerTypeIndices.AsImmutableArray().Contains(ownerTypeIndex))
                             {
-                                RecordAdditionalWrapperInterfaceForEvent(state.Events, evt.Name, interfaceFqn);
+                                existingEvt = existingEvt with
+                                {
+                                    AdditionalOwnerTypeIndices = new EquatableArray<int>(
+                                        existingEvt.AdditionalOwnerTypeIndices.AsImmutableArray().Add(ownerTypeIndex))
+                                };
+                                state.Events[compatIndex] = existingEvt;
+                            }
+
+                            if (existingEvt.ExplicitInterfaceName is null && existingEvt.OverrideAccessModifier == "public")
+                            {
+                                // Distinct event slot hidden by `new` (or inherited twice) — the wrapper
+                                // needs its own explicit forward for it too (#6252).
+                                if (primaryClassSymbol is null)
+                                {
+                                    RecordAdditionalWrapperInterfaceForEvent(state.Events, evt.Name, interfaceFqn);
+                                }
+                            }
+                            else if (state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
+                            {
+                                // Compatible explicit event (or non-public class event that cannot implicitly
+                                // implement the public interface event): emit the explicit interface
+                                // implementation sharing the first event's backing field so raising reaches both slots (#8273).
+                                var sharedField = Builders.MockImplBuilder.GetEventBackingFieldName(existingEvt);
+                                var alias = Tag(CreateEventModel(evt, interfaceFqn, interfaceFqn, compilation: compilation), ownerTypeIndex) with
+                                {
+                                    SharedBackingFieldName = sharedField
+                                };
+                                state.Events.Add(alias);
                             }
                             continue;
                         }
 
-                        var explicitName = RequiresExplicitImpl(primaryClassSymbol, evt) ? interfaceFqn : null;
+                        if (state.SeenEvents.TryGetValue(key, out var existingIndex))
+                        {
+                            if ((existingIndex.HasValue || primaryClassSymbol is not null)
+                                && state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}"))
+                            {
+                                // Different handler type (CS0738), static abstract collision, or blocked by a
+                                // non-mockable class event: implement explicitly for this interface slot.
+                                var newIndex = state.Events.Count;
+                                state.Events.Add(Tag(CreateEventModel(evt, interfaceFqn, interfaceFqn, compilation: compilation), ownerTypeIndex));
+                                if (!evt.IsStatic)
+                                {
+                                    state.SeenCompatibleEvents[compatKey] = newIndex;
+                                }
+                            }
+                            continue;
+                        }
+
+                        var explicitName = RequiresExplicitImpl(primaryClassSymbol, evt)
+                            || state.SeenPublicMethodNames.Contains(evt.Name)
+                            || state.SeenPublicPropertyNames.Contains(evt.Name)
+                            || state.SeenPublicIndexerClrNames.Contains(evt.Name)
+                            ? interfaceFqn
+                            : null;
+                        if (explicitName is not null)
+                        {
+                            if (!state.SeenExplicitImpls.Add($"{interfaceFqn}|{key}")) continue;
+                        }
+                        else
+                        {
+                            state.SeenEvents[key] = state.Events.Count;
+                            state.SeenPublicEventNames.Add(evt.Name);
+                        }
+                        var addedIndex = state.Events.Count;
                         state.Events.Add(Tag(CreateEventModel(evt, explicitName, interfaceFqn, compilation: compilation), ownerTypeIndex));
+                        if (!evt.IsStatic)
+                        {
+                            state.SeenCompatibleEvents[compatKey] = addedIndex;
+                        }
                         break;
                     }
                 }
@@ -472,8 +610,19 @@ internal static class MemberDiscovery
         int ownerTypeIndex, INamedTypeSymbol? primaryClassSymbol)
     {
         var fullKey = GetFullMethodKey(method);
+        var nameBlockedByNonMethod = state.SeenPublicPropertyNames.Contains(method.Name)
+            || state.SeenPublicIndexerClrNames.Contains(method.Name)
+            || state.SeenPublicEventNames.Contains(method.Name);
         if (!state.SeenMethods.TryGetValue(GetMethodKey(method), out var existing))
         {
+            if (nameBlockedByNonMethod)
+            {
+                if (state.SeenExplicitImpls.Contains($"{interfaceFqn}|{fullKey}")) return new(MethodSlotKind.AnsweredByClass);
+                int? explicitSharedId = state.SeenFullMethods.TryGetValue(fullKey, out var idx) && idx is { } foundIdx && foundIdx >= 0
+                    ? state.Methods[foundIdx].MemberId
+                    : null;
+                return new(MethodSlotKind.Explicit, SharedMemberId: explicitSharedId);
+            }
             return new(RequiresExplicitImpl(primaryClassSymbol, method) ? MethodSlotKind.Explicit : MethodSlotKind.Public);
         }
 
@@ -499,6 +648,7 @@ internal static class MemberDiscovery
         // the public method if that accepts its type arguments and returns something it can return.
         if (existing.Method is not null
             && state.Methods[existing.Index] is { ExplicitInterfaceName: null } target
+            && HasMatchingRefKinds(existing.Method, method)
             && AcceptsTypeArgumentsOf(target, method))
         {
             if (GetSignatureKey(existing.Method) == GetSignatureKey(method)
@@ -530,6 +680,7 @@ internal static class MemberDiscovery
 
         var explicitName = slot.Kind == MethodSlotKind.Public ? null : interfaceFqn;
         if (explicitName is not null) state.SeenExplicitImpls.Add($"{interfaceFqn}|{fullKey}");
+        else state.SeenPublicMethodNames.Add(method.Name);
 
         var model = CreateMethodModel(method, ref state.MemberIdCounter, explicitName, interfaceFqn,
             explicitInterfaceCanDelegate: slot.Kind == MethodSlotKind.ExplicitDelegate, compilation: compilation,
@@ -587,11 +738,13 @@ internal static class MemberDiscovery
                     var sealedKey = GetMethodKey(sealedMethod);
                     MarkFullMethodSeen(sealedMethod, sealedKey);
                     seenMethods.TryAdd(sealedKey, NonMockableEntry);
+                    state.SeenPublicMethodNames.Add(sealedMethod.Name);
                     continue;
                 }
                 if (member is IPropertySymbol { IsSealed: true } sealedProp)
                 {
                     seenProperties.TryAdd($"P:{sealedProp.Name}", null);
+                    if (!sealedProp.IsIndexer) state.SeenPublicPropertyNames.Add(sealedProp.Name);
                     continue;
                 }
 
@@ -605,6 +758,7 @@ internal static class MemberDiscovery
                 {
                     case IMethodSymbol method when method.MethodKind == MethodKind.Ordinary:
                     {
+                        state.SeenPublicMethodNames.Add(method.Name);
                         var key = GetMethodKey(method);
                         // Seed both seen sets so the interface loop doesn't re-add class members
                         MarkFullMethodSeen(method, key);
@@ -631,6 +785,7 @@ internal static class MemberDiscovery
 
                     case IPropertySymbol property when !property.IsIndexer:
                     {
+                        state.SeenPublicPropertyNames.Add(property.Name);
                         var key = $"P:{property.Name}";
                         if (property.IsAbstract || property.IsVirtual || property.IsOverride)
                         {
@@ -656,6 +811,7 @@ internal static class MemberDiscovery
 
                     case IPropertySymbol indexer when indexer.IsIndexer:
                     {
+                        state.SeenPublicIndexerClrNames.Add(indexer.MetadataName);
                         var key = GetIndexerKey(indexer);
                         if (indexer.IsAbstract || indexer.IsVirtual || indexer.IsOverride)
                         {
@@ -681,15 +837,19 @@ internal static class MemberDiscovery
 
                     case IEventSymbol evt:
                     {
+                        state.SeenPublicEventNames.Add(evt.Name);
                         var key = $"E:{evt.Name}";
                         if (evt.IsAbstract || evt.IsVirtual || evt.IsOverride)
                         {
-                            if (!seenEvents.Add(key)) continue;
+                            if (seenEvents.ContainsKey(key)) continue;
+                            var addedIndex = events.Count;
+                            seenEvents[key] = addedIndex;
                             events.Add(CreateEventModel(evt, null, compilationAssembly: compilationAssembly, compilation: compilation));
+                            state.SeenCompatibleEvents[$"{key}|{GetEventHandlerIdentity(evt.Type)}"] = addedIndex;
                         }
                         else
                         {
-                            seenEvents.Add(key);
+                            seenEvents.TryAdd(key, null);
                         }
                         break;
                     }
@@ -1242,7 +1402,8 @@ internal static class MemberDiscovery
                     Name = EscapeIdentifier(p.Name),
                     Type = p.Type.GetMinimallyQualifiedNameWithNullability(),
                     FullyQualifiedType = p.Type.GetFullyQualifiedNameWithNullability(),
-                    Direction = p.GetParameterDirection()
+                    Direction = p.GetParameterDirection(),
+                    IsValueType = p.Type.IsValueType
                 }).ToImmutableArray()
             ),
             ExplicitInterfaceName = explicitInterfaceName,
@@ -1405,6 +1566,7 @@ internal static class MemberDiscovery
                 FullyQualifiedType = p.Type.GetFullyQualifiedNameWithNullability(),
                 Type = p.Type.GetMinimallyQualifiedNameWithNullability(),
                 Direction = p.GetParameterDirection(),
+                IsValueType = p.Type.IsValueType,
                 IsRefStruct = p.Type.IsRefLikeType || p.Type is ITypeParameterSymbol typeParam && typeParam.AllowsRefStruct()
             }).ToImmutableArray());
 
@@ -1412,6 +1574,7 @@ internal static class MemberDiscovery
         {
             Name = evt.Name,
             EventHandlerType = eventHandlerType,
+            EventHandlerIdentity = GetEventHandlerIdentity(evt.Type),
             InvokeArgs = invokeArgs,
             EventArgsType = eventArgsType,
             ExplicitInterfaceName = explicitInterfaceName,
@@ -1479,11 +1642,34 @@ internal static class MemberDiscovery
 
     private static string GetSignatureKey(IMethodSymbol method, bool positionalReturnType = false)
     {
-        var methodKey = GetMethodKey(method);
-        if (!positionalReturnType) return $"{methodKey}:{method.ReturnType.GetFullyQualifiedName()}";
-
         using var positionalNames = MethodTypeParameterRenames.EnterPositional(method);
-        return $"{methodKey}:{method.ReturnType.GetFullyQualifiedName()}";
+        var paramTypes = string.Join(',', method.Parameters.Select(p =>
+            p.Type.GetFullyQualifiedName() + FormatRefKindKey(p.RefKind)));
+        var typeParams = method.TypeParameters.Length > 0 ? $"`{method.TypeParameters.Length.ToString(CultureInfo.InvariantCulture)}" : "";
+        var prefix = $"M:{method.Name}{typeParams}({paramTypes})";
+        if (positionalReturnType) return $"{prefix}:{method.ReturnType.GetFullyQualifiedName()}";
+
+        positionalNames.Dispose();
+        return $"{prefix}:{method.ReturnType.GetFullyQualifiedName()}";
+    }
+
+    private static string FormatRefKindKey(RefKind refKind) => refKind switch
+    {
+        RefKind.None => "",
+        RefKind.Ref => "&ref",
+        RefKind.Out => "&out",
+        RefKind.In => "&in",
+        _ => $"&{((int)refKind).ToString(CultureInfo.InvariantCulture)}"
+    };
+
+    private static bool HasMatchingRefKinds(IMethodSymbol first, IMethodSymbol second)
+    {
+        if (first.Parameters.Length != second.Parameters.Length) return false;
+        for (var i = 0; i < first.Parameters.Length; i++)
+        {
+            if (first.Parameters[i].RefKind != second.Parameters[i].RefKind) return false;
+        }
+        return true;
     }
 
     /// <summary>Whether <paramref name="target"/> can be called with every type argument that <paramref name="method"/> allows.</summary>

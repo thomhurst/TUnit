@@ -76,7 +76,7 @@ internal static class MockMembersBuilder
         // name appends the interface; for everything else it equals GetSafeName(FullyQualifiedName).
         var safeName = MockImplBuilder.GetCompositeSafeName(model);
         var mockableType = MockImplBuilder.GetMockableTypeName(model);
-        var instanceEvents = model.Events.Where(IsConfigurableEvent).ToArray();
+        var instanceEvents = GetDistinctConfigurableEvents(model);
         var hasEvents = instanceEvents.Length > 0;
         var mockNamespace = MockImplBuilder.GetMockNamespace(model);
 
@@ -239,6 +239,20 @@ internal static class MockMembersBuilder
 
     private static bool IsConfigurableEvent(MockEventModel evt)
         => evt.IsSignatureAccessibleFromAssembly && !evt.IsStaticAbstract;
+
+    private static MockEventModel[] GetDistinctConfigurableEvents(MockTypeModel model)
+    {
+        var result = new List<MockEventModel>();
+        var seenNames = new HashSet<string>(System.StringComparer.Ordinal);
+        foreach (var evt in model.Events)
+        {
+            if (IsConfigurableEvent(evt) && seenNames.Add(evt.Name))
+            {
+                result.Add(evt);
+            }
+        }
+        return result.ToArray();
+    }
 
     /// <summary>
     /// The properties and indexers that get setup extensions, each with every accessor its slots
@@ -1321,7 +1335,7 @@ internal static class MockMembersBuilder
     /// overloads differing only by direction (e.g. <c>Foo(int)</c> vs <c>Foo(ref int)</c>) are not
     /// treated as collisions.
     /// </summary>
-    private static IEnumerable<MockMemberModel> ApplyOutDisambiguation(EquatableArray<MockMemberModel> methods)
+    internal static IEnumerable<MockMemberModel> ApplyOutDisambiguation(EquatableArray<MockMemberModel> methods)
     {
         var flagged = new HashSet<int>();
         var byKey = new Dictionary<string, List<MockMemberModel>>(System.StringComparer.Ordinal);
@@ -1922,7 +1936,7 @@ internal static class MockMembersBuilder
         var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var constraints = MockImplBuilder.GetConstraintClauses(model);
         bool first = true;
-        foreach (var evt in model.Events.Where(IsConfigurableEvent))
+        foreach (var evt in GetDistinctConfigurableEvents(model))
         {
             if (!first) writer.AppendLine();
             first = false;
@@ -1934,9 +1948,11 @@ internal static class MockMembersBuilder
                 ? extensionParam
                 : $"{extensionParam}, {raiseParamStr}";
 
+            var raiseMethodName = evt.RaiseMethodNameOverride ?? $"Raise{evt.Name}";
+
             if (evt.RequiresTypedRaise)
             {
-                using (writer.Block($"public static void Raise{evt.Name}{typeParams}({raiseParams}){constraints}"))
+                using (writer.Block($"public static void {raiseMethodName}{typeParams}({raiseParams}){constraints}"))
                 {
                     writer.AppendLine($"(({EventRaiserBuilder.GetInterfaceType(model, evt)})global::TUnit.Mocks.MockRegistry.GetEngine(mock).Raisable!).Raise({EventRaiserBuilder.GetArguments(evt)});");
                 }
@@ -1958,9 +1974,13 @@ internal static class MockMembersBuilder
                 argsExpr = $"(object?)new object?[] {{ {paramNames} }}";
             }
 
-            using (writer.Block($"public static void Raise{evt.Name}{typeParams}({raiseParams}){constraints}"))
+            var dispatchName = model.IsSecondaryMemberSurface
+                ? $"{model.AdditionalInterfaceNames[0]}.{evt.Name}"
+                : evt.Name;
+
+            using (writer.Block($"public static void {raiseMethodName}{typeParams}({raiseParams}){constraints}"))
             {
-                writer.AppendLine($"((global::TUnit.Mocks.IRaisable)global::TUnit.Mocks.MockRegistry.GetEngine(mock).Raisable!).RaiseEvent(\"{evt.Name}\", {argsExpr});");
+                writer.AppendLine($"((global::TUnit.Mocks.IRaisable)global::TUnit.Mocks.MockRegistry.GetEngine(mock).Raisable!).RaiseEvent(\"{dispatchName}\", {argsExpr});");
             }
         }
     }

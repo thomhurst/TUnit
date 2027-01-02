@@ -328,7 +328,7 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
         var impl = RunGenerator(source).Single(generated => generated.Contains("IPrimary_ICursor_ICursorMockImpl :"));
         await Assert.That(impl).Contains("is global::Consumer.IPrimary_Move_M0_Cell_RefSetter");
         await Assert.That(impl).Contains("is global::Consumer.IPrimary_First_ICursor_Read_M0_Cell_OutSetter");
-        await Assert.That(impl).Contains("is global::Consumer.IPrimary_Second_ICursor_Read_M0_Value_OutSetter");
+        await Assert.That(impl).Contains("is global::Consumer.IPrimary_Second_ICursor_ICursor_Read_M0_Value_OutSetter");
     }
 
     [Test]
