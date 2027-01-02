@@ -7,7 +7,7 @@ sidebar_position: 4
 # Mock Library Benchmarks
 
 :::info Last Updated
-These benchmarks were automatically generated on **2027-01-01** from the latest CI run.
+These benchmarks were automatically generated on **2027-01-02** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
@@ -51,7 +51,7 @@ Each benchmark category tests a specific aspect of mocking library usage:
 
 - **Tool**: BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
 - **OS**: Ubuntu Latest (GitHub Actions)
-- **Runtime**: .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+- **Runtime**: .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
 - **Statistical Rigor**: Multiple iterations with warm-up and outlier detection
 - **Memory**: Allocation tracking enabled via `[MemoryDiagnoser]`
 
@@ -76,4 +76,4 @@ These benchmarks run automatically daily via [GitHub Actions](https://github.com
 Each benchmark runs multiple iterations with statistical analysis to ensure accuracy. Results may vary based on hardware and test characteristics.
 :::
 
-*Last generated: 2027-01-01T02:20:00.380Z*
+*Last generated: 2027-01-02T02:20:32.413Z*
