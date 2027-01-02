@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using TUnit.Core.SourceGenerator.CodeGenerators.Helpers;
 using TUnit.Core.SourceGenerator.CodeGenerators.Writers;
+using TUnit.Core.SourceGenerator.Extensions;
 using TUnit.Core.SourceGenerator.Helpers;
 
 namespace TUnit.Core.SourceGenerator.Models;
@@ -23,6 +25,14 @@ public record CompilationContext(CSharpCompilation Compilation, AttributeWriter 
     /// </summary>
     private readonly ConcurrentDictionary<INamedTypeSymbol, string?> _rowMetadataReaders = new(SymbolEqualityComparer.IncludeNullability);
 
+    private readonly ConcurrentDictionary<IAssemblySymbol, AssemblyAttributeInfo> _assemblyAttributeInfos =
+        new(SymbolEqualityComparer.Default);
+
+    private readonly ConcurrentDictionary<INamedTypeSymbol, ClassAttributeInfo> _classAttributeInfos =
+        new(SymbolEqualityComparer.Default);
+
+    private AssemblyAttributeInfo? _compilationAssemblyInfo;
+
     public string? GetRowMetadataReader(INamedTypeSymbol attributeClass)
     {
         if (!_rowMetadataReaders.TryGetValue(attributeClass, out var reader))
@@ -31,6 +41,209 @@ public record CompilationContext(CSharpCompilation Compilation, AttributeWriter 
         }
 
         return reader;
+    }
+
+    public AssemblyAttributeInfo GetAssemblyAttributeInfo(IAssemblySymbol assembly)
+    {
+        if (SymbolEqualityComparer.Default.Equals(assembly, Compilation.Assembly))
+        {
+            return _compilationAssemblyInfo ??= AssemblyAttributeInfo.Create(assembly, AttributeWriter);
+        }
+
+        return _assemblyAttributeInfos.GetOrAdd(assembly, symbol => AssemblyAttributeInfo.Create(symbol, AttributeWriter));
+    }
+
+    public ClassAttributeInfo GetClassAttributeInfo(INamedTypeSymbol typeSymbol)
+    {
+        return _classAttributeInfos.GetOrAdd(typeSymbol, symbol => ClassAttributeInfo.Create(symbol, AttributeWriter));
+    }
+}
+
+/// <summary>
+/// Per-compilation view of an assembly's filter attributes, computed once per assembly.
+/// </summary>
+public sealed class AssemblyAttributeInfo
+{
+    private AssemblyAttributeInfo(
+        AttributeData[] writableAttributes,
+        string[] categories,
+        string[] properties,
+        int? repeatCount)
+    {
+        WritableAttributes = writableAttributes;
+        Categories = categories;
+        Properties = properties;
+        RepeatCount = repeatCount;
+    }
+
+    public AttributeData[] WritableAttributes { get; }
+
+    public string[] Categories { get; }
+
+    public string[] Properties { get; }
+
+    public int? RepeatCount { get; }
+
+    internal static AssemblyAttributeInfo Create(IAssemblySymbol assembly, AttributeWriter attributeWriter)
+    {
+        List<AttributeData>? writableAttributes = null;
+        HashSet<string>? categories = null;
+        List<string>? properties = null;
+        int? repeatCount = null;
+
+        foreach (var attribute in assembly.GetAttributes())
+        {
+            if (attributeWriter.CanWriteAttribute(attribute))
+            {
+                (writableAttributes ??= []).Add(attribute);
+            }
+
+            if (attribute.TryGetCategory(out var category))
+            {
+                (categories ??= new HashSet<string>()).Add(category);
+            }
+
+            if (attribute.TryGetProperty(out var property))
+            {
+                var propertyList = properties ??= [];
+                if (!propertyList.Contains(property))
+                {
+                    propertyList.Add(property);
+                }
+            }
+
+            if (repeatCount is null && attribute.TryGetRepeatCount(out var count))
+            {
+                repeatCount = count;
+            }
+        }
+
+        return new AssemblyAttributeInfo(
+            writableAttributes?.ToArray() ?? Array.Empty<AttributeData>(),
+            categories is null ? Array.Empty<string>() : categories.ToArray(),
+            properties?.ToArray() ?? Array.Empty<string>(),
+            repeatCount);
+    }
+}
+
+/// <summary>
+/// Per-compilation view of a type's attributes and inherited filter data, computed once per type.
+/// </summary>
+public sealed class ClassAttributeInfo
+{
+    private ClassAttributeInfo(
+        AttributeData[] attributesIncludingBaseTypes,
+        AttributeData[] writableAttributesIncludingBaseTypes,
+        string[] categories,
+        string[] properties,
+        int? repeatCount,
+        string[] dependsOnFilters,
+        AttributeData[] dependsOnAttributes,
+        bool hasDataSources,
+        AttributeData[] classDataSources)
+    {
+        AttributesIncludingBaseTypes = attributesIncludingBaseTypes;
+        WritableAttributesIncludingBaseTypes = writableAttributesIncludingBaseTypes;
+        Categories = categories;
+        Properties = properties;
+        RepeatCount = repeatCount;
+        DependsOnFilters = dependsOnFilters;
+        DependsOnAttributes = dependsOnAttributes;
+        HasDataSources = hasDataSources;
+        ClassDataSources = classDataSources;
+    }
+
+    public AttributeData[] AttributesIncludingBaseTypes { get; }
+
+    public AttributeData[] WritableAttributesIncludingBaseTypes { get; }
+
+    public string[] Categories { get; }
+
+    public string[] Properties { get; }
+
+    public int? RepeatCount { get; }
+
+    public string[] DependsOnFilters { get; }
+
+    public AttributeData[] DependsOnAttributes { get; }
+
+    public bool HasDataSources { get; }
+
+    public AttributeData[] ClassDataSources { get; }
+
+    internal static ClassAttributeInfo Create(INamedTypeSymbol typeSymbol, AttributeWriter attributeWriter)
+    {
+        HashSet<string>? categories = null;
+        List<string>? properties = null;
+        int? repeatCount = null;
+        List<string>? dependsOnFilters = null;
+        List<AttributeData>? dependsOnAttributes = null;
+
+        foreach (var attribute in typeSymbol.GetAttributes())
+        {
+            if (attribute.TryGetCategory(out var category))
+            {
+                (categories ??= new HashSet<string>()).Add(category);
+            }
+
+            if (attribute.TryGetProperty(out var property))
+            {
+                var propertyList = properties ??= [];
+                if (!propertyList.Contains(property))
+                {
+                    propertyList.Add(property);
+                }
+            }
+
+            if (repeatCount is null && attribute.TryGetRepeatCount(out var count))
+            {
+                repeatCount = count;
+            }
+
+            if (attribute.TryGetDependsOnFilter(out var filter))
+            {
+                var filterList = dependsOnFilters ??= [];
+                if (!filterList.Contains(filter))
+                {
+                    filterList.Add(filter);
+                }
+            }
+
+            if (attribute.IsTUnitCoreDependsOnAttribute())
+            {
+                (dependsOnAttributes ??= []).Add(attribute);
+            }
+        }
+
+        List<AttributeData>? allAttributes = null;
+        List<AttributeData>? writableAttributes = null;
+        List<AttributeData>? classDataSources = null;
+
+        foreach (var attribute in typeSymbol.GetAttributesIncludingBaseTypes())
+        {
+            (allAttributes ??= []).Add(attribute);
+
+            if (attributeWriter.CanWriteAttribute(attribute))
+            {
+                (writableAttributes ??= []).Add(attribute);
+            }
+
+            if (DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass))
+            {
+                (classDataSources ??= []).Add(attribute);
+            }
+        }
+
+        return new ClassAttributeInfo(
+            allAttributes?.ToArray() ?? Array.Empty<AttributeData>(),
+            writableAttributes?.ToArray() ?? Array.Empty<AttributeData>(),
+            categories is null ? Array.Empty<string>() : categories.ToArray(),
+            properties?.ToArray() ?? Array.Empty<string>(),
+            repeatCount,
+            dependsOnFilters?.ToArray() ?? Array.Empty<string>(),
+            dependsOnAttributes?.ToArray() ?? Array.Empty<AttributeData>(),
+            classDataSources is { Count: > 0 },
+            classDataSources?.ToArray() ?? Array.Empty<AttributeData>());
     }
 }
 

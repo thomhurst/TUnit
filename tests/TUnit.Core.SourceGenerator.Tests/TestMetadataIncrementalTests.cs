@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using TUnit.Core.SourceGenerator.Generators;
 using TUnit.Core.SourceGenerator.Models;
@@ -213,6 +214,153 @@ public class TestMetadataIncrementalTests
         {
             await Assert.That(steps.SelectMany(step => step.Outputs).Where(output => output.Value is not null)).IsEmpty();
         }
+    }
+
+    [Test]
+    public async Task FilterDataMergesScopedAttributesAndRespectsRepeatPrecedence()
+    {
+        var tree = CSharpSyntaxTree.ParseText("""
+            using TUnit.Core;
+            [assembly: Category("assembly")]
+            [assembly: Category("shared")]
+            [assembly: Property("a", "assembly")]
+            [assembly: Property("shared", "assembly")]
+            [assembly: Repeat(4)]
+            public static class Settings
+            {
+                public const int ConstValue = 7;
+                public const string ConstText = "named";
+            }
+            [Category("class")]
+            [Category("shared")]
+            [Property("c", "class")]
+            [Property("shared", "class")]
+            [Repeat(3)]
+            [DependsOn("ClassDependency")]
+            public class Tests
+            {
+                [Test]
+                [Category("method")]
+                [Category("class")]
+                [Property("m", "method")]
+                [Property("c", "class")]
+                [Repeat(0)]
+                [DependsOn("MethodDependency")]
+                [Arguments(1)]
+                [Arguments(-2)]
+                [Arguments(+3)]
+                [Arguments(Settings.ConstValue)]
+                [Arguments(1, DisplayName = Settings.ConstText)]
+                public void Run(object value) { }
+
+                [Test]
+                [Arguments(1.5)]
+                public void Decimal(decimal value) { }
+            }
+            """);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator());
+        driver = driver.RunGenerators(CreateCompilation(tree));
+        var source = GetSource(driver);
+
+        await Assert.That(driver.GetRunResult().Diagnostics).IsEmpty();
+        await Assert.That(source).Contains("categories: new string[] { \"method\", \"class\", \"shared\", \"assembly\" }");
+        await Assert.That(source).Contains("properties: new string[] { \"m=method\", \"c=class\", \"shared=class\", \"a=assembly\", \"shared=assembly\" }");
+        await Assert.That(source).Contains("dependsOn: new string[] { \":MethodDependency\", \":ClassDependency\" }");
+        var entries = driver.GetRunResult().GeneratedTrees
+            .SelectMany(tree => tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+            .Where(call => call.Expression.ToString() == "__builder.Create")
+            .Select(call => call.ArgumentList.ToString()).ToArray();
+        var run = entries.Single(entry => entry.Contains("methodName: \"Run\""));
+        var decimalEntry = entries.Single(entry => entry.Contains("methodName: \"Decimal\""));
+        await Assert.That(run).DoesNotContain("repeatCount:");
+        await Assert.That(decimalEntry).Contains("repeatCount: 3,");
+
+        await Assert.That(source).Contains("new global::TUnit.Core.ArgumentsAttribute(1),");
+        await Assert.That(source).Contains("new global::TUnit.Core.ArgumentsAttribute(-2),");
+        await Assert.That(source).Contains("new global::TUnit.Core.ArgumentsAttribute(+3),");
+        await Assert.That(source).Contains("new global::TUnit.Core.ArgumentsAttribute(7),");
+        await Assert.That(source).Contains("new global::TUnit.Core.ArgumentsAttribute(1.5m),");
+        await Assert.That(source).Contains("DisplayName = \"named\"");
+    }
+
+    [Test]
+    public async Task InheritedTestsSuppressOverridesAndTestHiding()
+    {
+        var tree = CSharpSyntaxTree.ParseText("""
+            using TUnit.Core;
+            public abstract class BaseTests
+            {
+                [Test] public void Inherited() { }
+                [Test] public virtual void Overridden() { }
+                [Test] public virtual void HiddenByTest() { }
+                [Test] public virtual void HiddenByPlain() { }
+                [Test] public void Overloaded() { }
+                [Test] public void Overloaded(int value) { }
+            }
+            [InheritsTests]
+            public class DerivedTests : BaseTests
+            {
+                public override void Overridden() { }
+                [Test] public new void HiddenByTest() { }
+                public new void HiddenByPlain() { }
+                [Test] public new void Overloaded() { }
+            }
+            """);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator());
+        driver = driver.RunGenerators(CreateCompilation(tree));
+        var trees = driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()).ToArray();
+        var source = string.Join("\n", trees);
+
+        await Assert.That(driver.GetRunResult().Diagnostics).IsEmpty();
+        await Assert.That(trees.Count(t => t.Contains("MethodMetadataFactory.Create(\"Inherited\""))).IsEqualTo(1);
+        await Assert.That(trees.Count(t => t.Contains("MethodMetadataFactory.Create(\"Overridden\""))).IsEqualTo(0);
+        await Assert.That(trees.Count(t => t.Contains("MethodMetadataFactory.Create(\"HiddenByTest\""))).IsEqualTo(0);
+        await Assert.That(trees.Count(t => t.Contains("MethodMetadataFactory.Create(\"HiddenByPlain\""))).IsEqualTo(1);
+        await Assert.That(trees.Count(t => t.Contains("MethodMetadataFactory.Create(\"Overloaded\""))).IsEqualTo(1);
+
+        await Assert.That(source).Contains("instance.HiddenByTest()");
+        await Assert.That(source).Contains("instance.HiddenByPlain()");
+        await Assert.That(source).Contains("instance.Overloaded()");
+    }
+
+    [Test]
+    public async Task ReturnPatternsClassifyTasksValueTasksAndCustomAwaitables()
+    {
+        var tree = CSharpSyntaxTree.ParseText("""
+            #nullable enable
+            using System.Threading.Tasks;
+            using TUnit.Core;
+            public class CustomAwaitable
+            {
+                public System.Runtime.CompilerServices.TaskAwaiter GetAwaiter() => Task.CompletedTask.GetAwaiter();
+            }
+            public class ReturnTypeTests
+            {
+                [Test] public void VoidMethod() { }
+                [Test] public Task TaskMethod() => Task.CompletedTask;
+                [Test] public Task<int> TaskIntMethod() => Task.FromResult(1);
+                [Test] public ValueTask ValueTaskMethod() => default;
+                [Test] public ValueTask<int> ValueTaskIntMethod() => new ValueTask<int>(1);
+                [Test] public Task? TaskNullableMethod() => Task.CompletedTask;
+                [Test] public ValueTask? ValueTaskNullableMethod() => default;
+                [Test] public CustomAwaitable CustomMethod() => new();
+            }
+            """);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator());
+        driver = driver.RunGenerators(CreateCompilation(tree));
+        var source = GetSource(driver);
+
+        await Assert.That(driver.GetRunResult().Diagnostics).IsEmpty();
+        await Assert.That(source).Contains("instance.VoidMethod();");
+        await Assert.That(source).Contains("return default(global::System.Threading.Tasks.ValueTask);");
+        await Assert.That(source).Contains("return new global::System.Threading.Tasks.ValueTask(instance.TaskMethod());");
+        await Assert.That(source).Contains("return new global::System.Threading.Tasks.ValueTask(instance.TaskIntMethod());");
+        await Assert.That(source).Contains("return instance.ValueTaskMethod();");
+        await Assert.That(source).Contains("return new global::System.Threading.Tasks.ValueTask(instance.ValueTaskIntMethod().AsTask());");
+        await Assert.That(source).Contains("return new global::System.Threading.Tasks.ValueTask(instance.TaskNullableMethod());");
+        await Assert.That(source).Contains("var __tunit_methodResult = instance.ValueTaskNullableMethod();");
+        await Assert.That(source).DoesNotContain("return instance.ValueTaskNullableMethod();");
+        await Assert.That(source).Contains("var __tunit_methodResult = instance.CustomMethod();");
     }
 
     private static GeneratorDriver CreateTrackedDriver() => CSharpGeneratorDriver.Create(

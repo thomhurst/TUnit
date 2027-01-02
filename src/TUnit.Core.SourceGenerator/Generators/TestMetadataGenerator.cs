@@ -68,7 +68,14 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             .ForAttributeWithMetadataName(
                 "TUnit.Core.TestAttribute",
                 predicate: static (node, _) => node is MethodDeclarationSyntax,
-                transform: static (ctx, _) => (MethodDeclarationSyntax)ctx.TargetNode)
+                transform: (ctx, _) =>
+                {
+                    if (ctx.SemanticModel.Compilation is CSharpCompilation csharpCompilation)
+                    {
+                        GetGenerationState(csharpCompilation).RegisterSyntaxContext(ctx);
+                    }
+                    return (MethodDeclarationSyntax)ctx.TargetNode;
+                })
             .WithTrackingName(TestMethodSyntaxStep)
             .Combine(enabledProvider)
             .Combine(context.CompilationProvider)
@@ -86,7 +93,14 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             .ForAttributeWithMetadataName(
                 "TUnit.Core.InheritsTestsAttribute",
                 predicate: static (node, _) => node is ClassDeclarationSyntax,
-                transform: static (ctx, _) => (ClassDeclarationSyntax)ctx.TargetNode)
+                transform: (ctx, _) =>
+                {
+                    if (ctx.SemanticModel.Compilation is CSharpCompilation csharpCompilation)
+                    {
+                        GetGenerationState(csharpCompilation).RegisterSyntaxContext(ctx);
+                    }
+                    return (ClassDeclarationSyntax)ctx.TargetNode;
+                })
             .WithTrackingName(InheritsTestsSyntaxStep)
             .Combine(enabledProvider)
             .Combine(context.CompilationProvider)
@@ -137,11 +151,9 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     {
         private readonly ConcurrentDictionary<INamedTypeSymbol, ClassLevelCode> _classCode = new(SymbolEqualityComparer.Default);
 
-        // Test methods arrive grouped by syntax tree, so remembering the last semantic model avoids
-        // creating one per method without holding a model for every tree for the compilation's lifetime.
-        // Unsynchronized on purpose: a race only costs an extra GetSemanticModel call, because the value is
-        // read into a local and its syntax tree is checked before use.
-        private SemanticModel? _lastSemanticModel;
+        // The target symbols already decoded by ForAttributeWithMetadataName. Populated for fresh builds
+        // and edited trees; cached-tree runs fall back to the shared semantic model.
+        private readonly ConcurrentDictionary<SyntaxNode, ISymbol> _targetSymbols = new();
 
         public GenerationState(CSharpCompilation compilation)
         {
@@ -149,6 +161,12 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
 
         public CompilationContext CompilationContext { get; }
+
+        public void RegisterSyntaxContext(GeneratorAttributeSyntaxContext context)
+        {
+            CompilationContext.AttributeWriter.RegisterSemanticModel(context.SemanticModel);
+            _targetSymbols[context.TargetNode] = context.TargetSymbol;
+        }
 
         public SemanticModel? GetSemanticModel(SyntaxTree syntaxTree)
         {
@@ -160,14 +178,19 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 return null;
             }
 
-            var semanticModel = _lastSemanticModel;
-            if (semanticModel is null || semanticModel.SyntaxTree != syntaxTree)
+            return CompilationContext.AttributeWriter.GetSemanticModel(syntaxTree);
+        }
+
+        public TSymbol? GetDeclaredSymbol<TSymbol>(SyntaxNode node, CancellationToken cancellationToken)
+            where TSymbol : class, ISymbol
+        {
+            if (_targetSymbols.TryGetValue(node, out var symbol))
             {
-                semanticModel = compilation.GetSemanticModel(syntaxTree);
-                _lastSemanticModel = semanticModel;
+                return symbol as TSymbol;
             }
 
-            return semanticModel;
+            var semanticModel = GetSemanticModel(node.SyntaxTree);
+            return semanticModel is null ? null : semanticModel.GetDeclaredSymbol(node, cancellationToken) as TSymbol;
         }
 
         public ClassLevelCode GetClassLevelCode(INamedTypeSymbol typeSymbol) =>
@@ -226,7 +249,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         GenerationState state,
         CancellationToken cancellationToken)
     {
-        if (state.GetSemanticModel(methodSyntax.SyntaxTree)?.GetDeclaredSymbol(methodSyntax, cancellationToken) is not IMethodSymbol methodSymbol)
+        var methodSymbol = state.GetDeclaredSymbol<IMethodSymbol>(methodSyntax, cancellationToken);
+        if (methodSymbol is null)
         {
             return null;
         }
@@ -270,7 +294,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         GenerationState state,
         CancellationToken cancellationToken)
     {
-        if (state.GetSemanticModel(classSyntax.SyntaxTree)?.GetDeclaredSymbol(classSyntax, cancellationToken) is not INamedTypeSymbol classSymbol)
+        var classSymbol = state.GetDeclaredSymbol<INamedTypeSymbol>(classSyntax, cancellationToken);
+        if (classSymbol is null)
         {
             return null;
         }
@@ -733,14 +758,6 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             .Skip(method.GetAttributes().Length)
             .Where(attribute => !DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass));
     }
-
-    /// <summary>
-    /// The test method's own attributes followed by those inherited from overridden methods.
-    /// </summary>
-    private static IEnumerable<AttributeData> GetMethodAttributesIncludingOverridden(TestMethodMetadata testMethod)
-        => testMethod.MethodSymbol.OverriddenMethod is null
-            ? testMethod.MethodAttributes
-            : testMethod.MethodAttributes.Concat(GetAttributesInheritedFromOverriddenMethods(testMethod.MethodSymbol));
 
     private static IEnumerable<IMethodSymbol> GetOverrideChain(IMethodSymbol method)
     {
@@ -2906,7 +2923,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         // Build filtered attributes
         var filteredAttributes = new List<AttributeData>();
 
-        foreach (var attr in testMethod.MethodSymbol.GetAttributes())
+        foreach (var attr in testMethod.MethodAttributes)
         {
             if (DataSourceAttributeHelper.IsArguments(attr.AttributeClass) && entry.SpecificArgumentsAttribute != null)
             {
@@ -2926,9 +2943,15 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
         }
 
-        filteredAttributes.AddRange(GetAttributesInheritedFromOverriddenMethods(testMethod.MethodSymbol));
-        filteredAttributes.AddRange(testMethod.TypeSymbol.GetAttributesIncludingBaseTypes());
-        filteredAttributes.AddRange(testMethod.TypeSymbol.ContainingAssembly.GetAttributes());
+        if (testMethod.MethodSymbol.OverriddenMethod is not null)
+        {
+            filteredAttributes.AddRange(GetAttributesInheritedFromOverriddenMethods(testMethod.MethodSymbol));
+        }
+
+        var classInfo = testMethod.CompilationContext.GetClassAttributeInfo(testMethod.TypeSymbol);
+        var assemblyInfo = testMethod.CompilationContext.GetAssemblyAttributeInfo(testMethod.TypeSymbol.ContainingAssembly);
+        filteredAttributes.AddRange(classInfo.WritableAttributesIncludingBaseTypes);
+        filteredAttributes.AddRange(assemblyInfo.WritableAttributes);
 
         writer.AppendLine("return new global::System.Attribute[]");
         writer.AppendLine("{");
@@ -2985,7 +3008,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         EmitConcreteDataSources(writer, testMethod, entry);
 
         // Dependencies
-        var depsExpr = PreGenerateDependenciesExpression(testMethod.MethodSymbol);
+        var depsExpr = PreGenerateDependenciesExpression(testMethod.MethodSymbol, testMethod.CompilationContext);
         if (depsExpr != null)
         {
             writer.AppendLine($"dependencies: {depsExpr},");
@@ -3024,33 +3047,150 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// </summary>
     private static void WriteFilterDataArguments(CodeWriter writer, TestMethodMetadata testMethod, bool includeHasDataSource = true)
     {
-        var categories = ExtractCategories(testMethod);
-        if (categories.Count > 0)
+        var compilationContext = testMethod.CompilationContext;
+        var classInfo = compilationContext.GetClassAttributeInfo(testMethod.TypeSymbol);
+        var assemblyInfo = compilationContext.GetAssemblyAttributeInfo(testMethod.TypeSymbol.ContainingAssembly);
+
+        var methodFilters = new MethodFilterData();
+        foreach (var attribute in testMethod.MethodAttributes)
+        {
+            methodFilters.Add(attribute, trackDataSource: true);
+        }
+
+        if (testMethod.MethodSymbol.OverriddenMethod is not null)
+        {
+            foreach (var attribute in GetAttributesInheritedFromOverriddenMethods(testMethod.MethodSymbol))
+            {
+                methodFilters.Add(attribute, trackDataSource: false);
+            }
+        }
+
+        var categories = methodFilters.Categories;
+        if (classInfo.Categories.Length > 0)
+        {
+            categories ??= new HashSet<string>();
+            foreach (var category in classInfo.Categories)
+            {
+                categories.Add(category);
+            }
+        }
+
+        if (assemblyInfo.Categories.Length > 0)
+        {
+            categories ??= new HashSet<string>();
+            foreach (var category in assemblyInfo.Categories)
+            {
+                categories.Add(category);
+            }
+        }
+
+        if (categories is { Count: > 0 })
         {
             writer.AppendLine($"categories: new string[] {{ {string.Join(", ", categories.Select(c => $"\"{EscapeString(c)}\""))} }},");
         }
 
-        var properties = ExtractProperties(testMethod);
-        if (properties.Length > 0)
+        var properties = methodFilters.Properties;
+        if (classInfo.Properties.Length > 0)
+        {
+            properties ??= [];
+            foreach (var property in classInfo.Properties)
+            {
+                if (!properties.Contains(property))
+                {
+                    properties.Add(property);
+                }
+            }
+        }
+
+        if (assemblyInfo.Properties.Length > 0)
+        {
+            properties ??= [];
+            foreach (var property in assemblyInfo.Properties)
+            {
+                if (!properties.Contains(property))
+                {
+                    properties.Add(property);
+                }
+            }
+        }
+
+        if (properties is { Count: > 0 })
         {
             writer.AppendLine($"properties: new string[] {{ {string.Join(", ", properties.Select(p => $"\"{EscapeString(p)}\""))} }},");
         }
 
-        if (includeHasDataSource && HasDataSources(testMethod))
+        if (includeHasDataSource && (methodFilters.HasDataSource || classInfo.HasDataSources))
         {
             writer.AppendLine("hasDataSource: true,");
         }
 
-        var repeatCount = ExtractRepeatCount(testMethod);
+        var repeatCount = methodFilters.RepeatCount ?? classInfo.RepeatCount ?? assemblyInfo.RepeatCount ?? 0;
         if (repeatCount != 0)
         {
             writer.AppendLine($"repeatCount: {repeatCount.ToString(CultureInfo.InvariantCulture)},");
         }
 
-        var dependsOn = ExtractDependsOn(testMethod);
-        if (dependsOn.Length > 0)
+        var dependsOn = methodFilters.DependsOn;
+        if (classInfo.DependsOnFilters.Length > 0)
+        {
+            dependsOn ??= [];
+            foreach (var dependency in classInfo.DependsOnFilters)
+            {
+                if (!dependsOn.Contains(dependency))
+                {
+                    dependsOn.Add(dependency);
+                }
+            }
+        }
+
+        if (dependsOn is { Count: > 0 })
         {
             writer.AppendLine($"dependsOn: new string[] {{ {string.Join(", ", dependsOn.Select(d => $"\"{EscapeString(d)}\""))} }},");
+        }
+    }
+
+    private struct MethodFilterData
+    {
+        public HashSet<string>? Categories;
+        public List<string>? Properties;
+        public List<string>? DependsOn;
+        public int? RepeatCount;
+        public bool HasDataSource;
+
+        public void Add(AttributeData attribute, bool trackDataSource)
+        {
+            if (attribute.TryGetCategory(out var category))
+            {
+                (Categories ??= new HashSet<string>()).Add(category);
+            }
+
+            if (attribute.TryGetProperty(out var property))
+            {
+                var properties = Properties ??= [];
+                if (!properties.Contains(property))
+                {
+                    properties.Add(property);
+                }
+            }
+
+            if (RepeatCount is null && attribute.TryGetRepeatCount(out var repeatCount))
+            {
+                RepeatCount = repeatCount;
+            }
+
+            if (attribute.TryGetDependsOnFilter(out var dependency))
+            {
+                var dependencies = DependsOn ??= [];
+                if (!dependencies.Contains(dependency))
+                {
+                    dependencies.Add(dependency);
+                }
+            }
+
+            if (trackDataSource && DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass))
+            {
+                HasDataSource = true;
+            }
         }
     }
 
@@ -3080,6 +3220,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
         // Method data sources
         List<AttributeData> methodDataSources;
+        var allClassDataSources = testMethod.CompilationContext.GetClassAttributeInfo(typeSymbol).ClassDataSources;
         AttributeData[] classDataSources;
         ClassDataSourcePartition? classDataSourcePartition = null;
 
@@ -3117,15 +3258,13 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             classDataSources = classDataSourcePartition is not null
                 ? classDataSourcePartition.DataSources
                 : entry.HasClassRows || entry.HasNoClassRow
-                ? typeSymbol.GetAttributesIncludingBaseTypes()
+                ? allClassDataSources
                     .Where(entry.IsSpecificClassDataSource)
                     .ToArray()
                 // Only method rows inferred this instantiation, so no class row is scoped to it. Its
                 // constructor arguments come from every class-level data source, as for a
                 // [GenerateGenericTest] instantiation, and as reflection mode builds it (#7161).
-                : typeSymbol.GetAttributesIncludingBaseTypes()
-                    .Where(a => DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass))
-                    .ToArray();
+                : allClassDataSources;
         }
         else
         {
@@ -3133,9 +3272,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 .Where(a => DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass))
                 .ToList();
 
-            classDataSources = typeSymbol.GetAttributesIncludingBaseTypes()
-                .Where(a => DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass))
-                .ToArray();
+            classDataSources = allClassDataSources;
         }
 
         if (entry.MethodConstraintViolations is { Count: > 0 } violations)
@@ -3257,9 +3394,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
 
         var typeSymbol = testMethod.TypeSymbol;
-        var allClassDataSources = typeSymbol.GetAttributesIncludingBaseTypes()
-            .Where(a => DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass))
-            .ToArray();
+        var allClassDataSources = testMethod.CompilationContext.GetClassAttributeInfo(typeSymbol).ClassDataSources;
 
         // A class-level [Arguments] row is typed by its values; other sources by their declared type arguments
         var hasClassArgumentsRows = false;
@@ -3485,36 +3620,48 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         // text is still usable for literal extraction, but only a tree in this compilation can provide the
         // semantic model needed to fully qualify identifiers.
         var attributeSyntax = attr.GetApplicationSyntax(compilation, out var syntaxIsInCompilation);
-        var semanticModel = attributeSyntax is not null && syntaxIsInCompilation
-            ? compilationContext.AttributeWriter.GetSemanticModel(attributeSyntax.SyntaxTree)
-            : null;
-
-        if (semanticModel is null)
+        if (attributeSyntax is null || !syntaxIsInCompilation)
         {
             GenerateArgumentsAttributeFromTypedConstants(writer, attrTypeName, attr, targetParameters, attributeSyntax, compilation);
             return;
         }
 
         // Get the argument expressions from syntax
-        var argumentList = attributeSyntax!.ArgumentList;
+        var argumentList = attributeSyntax.ArgumentList;
         if (argumentList == null || argumentList.Arguments.Count == 0)
         {
             writer.AppendLine($"new {attrTypeName}(),");
             return;
         }
 
+        var positionalCount = 0;
+        foreach (var argument in argumentList.Arguments)
+        {
+            if (argument.NameEquals == null)
+            {
+                positionalCount++;
+            }
+        }
+
+        SemanticModel? semanticModel = null;
+        FullyQualifiedWithGlobalPrefixRewriter? rewriter = null;
+
         writer.Append($"new {attrTypeName}(");
 
         // Only process positional arguments (exclude named arguments)
-        var positionalArgs = argumentList.Arguments.Where(a => a.NameEquals == null).ToArray();
-        for (var i = 0; i < positionalArgs.Length; i++)
+        var positionalIndex = 0;
+        foreach (var argumentSyntax in argumentList.Arguments)
         {
-            var argumentSyntax = positionalArgs[i];
+            if (argumentSyntax.NameEquals != null)
+            {
+                continue;
+            }
+
             var expression = argumentSyntax.Expression;
 
             // Get target parameter type
-            var targetParameterType = i < targetParameters.Length
-                ? targetParameters[i].Type
+            var targetParameterType = positionalIndex < targetParameters.Length
+                ? targetParameters[positionalIndex].Type
                 : null;
 
             // Preserve exact decimal digits only for supported numeric literal syntax.
@@ -3525,40 +3672,66 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             {
                 writer.Append(decimalLiteral);
             }
+            else if (AttributeWriter.IsPlainLiteralExpression(expression))
+            {
+                writer.Append(expression.ToFullString());
+            }
             else
             {
                 // For other types (including strings and nulls), rewrite with fully qualified names
-                var fullyQualifiedExpression = expression.Accept(new FullyQualifiedWithGlobalPrefixRewriter(semanticModel))!;
+                semanticModel ??= compilationContext.AttributeWriter.GetSemanticModel(attributeSyntax.SyntaxTree);
+                rewriter ??= new FullyQualifiedWithGlobalPrefixRewriter(semanticModel);
+                var fullyQualifiedExpression = expression.Accept(rewriter)!;
                 writer.Append(fullyQualifiedExpression.ToFullString());
             }
 
-            if (i < positionalArgs.Length - 1)
+            if (positionalIndex < positionalCount - 1)
             {
                 writer.Append(", ");
             }
+
+            positionalIndex++;
         }
 
         writer.Append(")");
 
         // Handle named arguments (like Skip property)
-        var namedArgs = argumentList.Arguments.Where(a => a.NameEquals != null).ToArray();
-        if (namedArgs.Length > 0)
+        var namedCount = argumentList.Arguments.Count - positionalCount;
+        if (namedCount > 0)
         {
             writer.AppendLine();
             writer.AppendLine("{");
             writer.Indent();
 
-            for (var i = 0; i < namedArgs.Length; i++)
+            var namedIndex = 0;
+            foreach (var namedArg in argumentList.Arguments)
             {
-                var namedArg = namedArgs[i];
-                var propertyName = namedArg.NameEquals!.Name.ToString();
-                var fullyQualifiedExpression = namedArg.Expression.Accept(new FullyQualifiedWithGlobalPrefixRewriter(semanticModel))!;
-                writer.Append($"{propertyName} = {fullyQualifiedExpression.ToFullString()}");
+                if (namedArg.NameEquals == null)
+                {
+                    continue;
+                }
 
-                if (i < namedArgs.Length - 1)
+                var propertyName = namedArg.NameEquals.Name.ToString();
+                string formattedExpression;
+                if (AttributeWriter.IsPlainLiteralExpression(namedArg.Expression))
+                {
+                    formattedExpression = namedArg.Expression.ToFullString();
+                }
+                else
+                {
+                    semanticModel ??= compilationContext.AttributeWriter.GetSemanticModel(attributeSyntax.SyntaxTree);
+                    rewriter ??= new FullyQualifiedWithGlobalPrefixRewriter(semanticModel);
+                    formattedExpression = namedArg.Expression.Accept(rewriter)!.ToFullString();
+                }
+
+                writer.Append($"{propertyName} = {formattedExpression}");
+
+                if (namedIndex < namedCount - 1)
                 {
                     writer.AppendLine(",");
                 }
+
+                namedIndex++;
             }
 
             writer.AppendLine();
@@ -4716,11 +4889,21 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
     private static IEnumerable<AttributeData> GetTestAttributes(TestMethodMetadata testMethod)
     {
-        return testMethod.MethodSymbol.GetAttributes()
-            .Where(a => !DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass))
-            .Concat(GetAttributesInheritedFromOverriddenMethods(testMethod.MethodSymbol))
-            .Concat(testMethod.TypeSymbol.GetAttributesIncludingBaseTypes())
-            .Concat(testMethod.TypeSymbol.ContainingAssembly.GetAttributes());
+        var compilationContext = testMethod.CompilationContext;
+        var classInfo = compilationContext.GetClassAttributeInfo(testMethod.TypeSymbol);
+        var assemblyInfo = compilationContext.GetAssemblyAttributeInfo(testMethod.TypeSymbol.ContainingAssembly);
+
+        var attributes = testMethod.MethodAttributes
+            .Where(a => !DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass));
+
+        if (testMethod.MethodSymbol.OverriddenMethod is not null)
+        {
+            attributes = attributes.Concat(GetAttributesInheritedFromOverriddenMethods(testMethod.MethodSymbol));
+        }
+
+        return attributes
+            .Concat(classInfo.WritableAttributesIncludingBaseTypes)
+            .Concat(assemblyInfo.WritableAttributes);
     }
 
     private static (int CancellationTokenCount, IParameterSymbol[] ParametersFromArgs) ParseInvokerParameters(IMethodSymbol methodSymbol)
@@ -4738,255 +4921,6 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// <remarks>Keep in step with the other copies of this rule: TUnit0001 (<c>ParameterExtensions.WithoutTestMethodCancellationTokens</c>), the generator (<c>TestMetadataGenerator.GetDataParameters</c>), the runtime (<c>DataGeneratorMetadataCreator.FilterOutCancellationToken</c>, <c>DataUnwrapper</c>) and reflection discovery (<c>ReflectionTestMetadata</c>, <c>ReflectionTestDataCollector</c>).</remarks>
     private static IParameterSymbol[] GetDataParameters(IMethodSymbol methodSymbol)
         => methodSymbol.Parameters.Where(p => !p.Type.IsCancellationToken()).ToArray();
-
-    private static HashSet<string> ExtractCategories(TestMethodMetadata testMethod)
-    {
-        var categories = new HashSet<string>();
-
-        // Check method attributes
-        foreach (var attr in GetMethodAttributesIncludingOverridden(testMethod))
-        {
-            if (attr.AttributeClass?.Name == "CategoryAttribute" &&
-                attr.ConstructorArguments.Length > 0 &&
-                attr.ConstructorArguments[0].Value is string category)
-            {
-                categories.Add(category);
-            }
-        }
-
-        // Check class attributes
-        foreach (var attr in testMethod.TypeSymbol.GetAttributes())
-        {
-            if (attr.AttributeClass?.Name == "CategoryAttribute" &&
-                attr.ConstructorArguments.Length > 0 &&
-                attr.ConstructorArguments[0].Value is string category)
-            {
-                categories.Add(category);
-            }
-        }
-
-        // Check assembly attributes
-        foreach (var attr in testMethod.TypeSymbol.ContainingAssembly.GetAttributes())
-        {
-            if (attr.AttributeClass?.Name == "CategoryAttribute" &&
-                attr.ConstructorArguments.Length > 0 &&
-                attr.ConstructorArguments[0].Value is string category)
-            {
-                categories.Add(category);
-            }
-        }
-
-        return categories;
-    }
-
-    private static string[] ExtractProperties(TestMethodMetadata testMethod)
-    {
-        var properties = new List<string>();
-
-        // Check method attributes
-        foreach (var attr in GetMethodAttributesIncludingOverridden(testMethod))
-        {
-            if (attr.AttributeClass?.Name == "PropertyAttribute" &&
-                attr.ConstructorArguments is [{ Value: string key } _, _, ..] &&
-                attr.ConstructorArguments[1].Value is string value)
-            {
-                properties.Add($"{key}={value}");
-            }
-        }
-
-        // Check class attributes
-        foreach (var attr in testMethod.TypeSymbol.GetAttributes())
-        {
-            if (attr.AttributeClass?.Name == "PropertyAttribute" &&
-                attr.ConstructorArguments.Length >= 2 &&
-                attr.ConstructorArguments[0].Value is string key &&
-                attr.ConstructorArguments[1].Value is string value)
-            {
-                properties.Add($"{key}={value}");
-            }
-        }
-
-        // Check assembly attributes
-        foreach (var attr in testMethod.TypeSymbol.ContainingAssembly.GetAttributes())
-        {
-            if (attr.AttributeClass?.Name == "PropertyAttribute" &&
-                attr.ConstructorArguments.Length >= 2 &&
-                attr.ConstructorArguments[0].Value is string key &&
-                attr.ConstructorArguments[1].Value is string value)
-            {
-                properties.Add($"{key}={value}");
-            }
-        }
-
-        return properties.Distinct().ToArray();
-    }
-
-    private static bool HasDataSources(TestMethodMetadata testMethod)
-    {
-        // Check for data source attributes on the method
-        foreach (var attr in testMethod.MethodAttributes)
-        {
-            if (DataSourceAttributeHelper.IsDataSourceAttribute(attr.AttributeClass))
-            {
-                return true;
-            }
-        }
-
-        // Constructor data sources can be inherited.
-        foreach (var attr in testMethod.TypeSymbol.GetAttributesIncludingBaseTypes())
-        {
-            if (DataSourceAttributeHelper.IsDataSourceAttribute(attr.AttributeClass))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static int ExtractRepeatCount(TestMethodMetadata testMethod)
-    {
-        // Check method attributes first
-        foreach (var attr in GetMethodAttributesIncludingOverridden(testMethod))
-        {
-            if (attr.AttributeClass?.Name == "RepeatAttribute" &&
-                attr.AttributeClass.ContainingNamespace?.ToDisplayString() == "TUnit.Core" &&
-                attr.ConstructorArguments.Length > 0 &&
-                attr.ConstructorArguments[0].Value is int count)
-            {
-                return count;
-            }
-        }
-
-        // Check class attributes
-        foreach (var attr in testMethod.TypeSymbol.GetAttributes())
-        {
-            if (attr.AttributeClass?.Name == "RepeatAttribute" &&
-                attr.AttributeClass.ContainingNamespace?.ToDisplayString() == "TUnit.Core" &&
-                attr.ConstructorArguments.Length > 0 &&
-                attr.ConstructorArguments[0].Value is int count)
-            {
-                return count;
-            }
-        }
-
-        // Check assembly attributes
-        foreach (var attr in testMethod.TypeSymbol.ContainingAssembly.GetAttributes())
-        {
-            if (attr.AttributeClass?.Name == "RepeatAttribute" &&
-                attr.AttributeClass.ContainingNamespace?.ToDisplayString() == "TUnit.Core" &&
-                attr.ConstructorArguments.Length > 0 &&
-                attr.ConstructorArguments[0].Value is int count)
-            {
-                return count;
-            }
-        }
-
-        return 0;
-    }
-
-    private static string[] ExtractDependsOn(TestMethodMetadata testMethod)
-    {
-        var dependencies = new List<string>();
-
-        // Check method attributes
-        foreach (var attr in GetMethodAttributesIncludingOverridden(testMethod))
-        {
-            var attrClass = attr.AttributeClass;
-            if (attrClass == null)
-            {
-                continue;
-            }
-
-            // Handle DependsOnAttribute and DependsOnAttribute<T>
-            if (attrClass.Name == "DependsOnAttribute" ||
-                (attrClass.IsGenericType && attrClass.ConstructedFrom?.Name == "DependsOnAttribute"))
-            {
-                string? className = null;
-                string? methodName = null;
-
-                // For generic DependsOnAttribute<T>, get the type argument
-                if (attrClass.IsGenericType && attrClass.TypeArguments.Length > 0)
-                {
-                    className = attrClass.TypeArguments[0].Name;
-                }
-
-                // Check constructor arguments for class type and method name
-                for (int i = 0; i < attr.ConstructorArguments.Length; i++)
-                {
-                    var arg = attr.ConstructorArguments[i];
-                    // Skip array arguments (like parameterTypes)
-                    if (arg.Kind == TypedConstantKind.Array)
-                    {
-                        continue;
-                    }
-                    if (arg.Value is INamedTypeSymbol typeSymbol)
-                    {
-                        className = typeSymbol.Name;
-                    }
-                    else if (arg.Value is string strValue)
-                    {
-                        methodName = strValue;
-                    }
-                }
-
-                // Format: "ClassName:MethodName", ":MethodName" for same-class, "ClassName:" for all in class
-                var dependency = $"{className ?? ""}:{methodName ?? ""}";
-                if (dependency != ":")
-                {
-                    dependencies.Add(dependency);
-                }
-            }
-        }
-
-        // Check class attributes (class-level DependsOn)
-        foreach (var attr in testMethod.TypeSymbol.GetAttributes())
-        {
-            var attrClass = attr.AttributeClass;
-            if (attrClass == null)
-            {
-                continue;
-            }
-
-            if (attrClass.Name == "DependsOnAttribute" ||
-                (attrClass.IsGenericType && attrClass.ConstructedFrom?.Name == "DependsOnAttribute"))
-            {
-                string? className = null;
-                string? methodName = null;
-
-                if (attrClass.IsGenericType && attrClass.TypeArguments.Length > 0)
-                {
-                    className = attrClass.TypeArguments[0].Name;
-                }
-
-                for (int i = 0; i < attr.ConstructorArguments.Length; i++)
-                {
-                    var arg = attr.ConstructorArguments[i];
-                    // Skip array arguments (like parameterTypes)
-                    if (arg.Kind == TypedConstantKind.Array)
-                    {
-                        continue;
-                    }
-                    if (arg.Value is INamedTypeSymbol typeSymbol)
-                    {
-                        className = typeSymbol.Name;
-                    }
-                    else if (arg.Value is string strValue)
-                    {
-                        methodName = strValue;
-                    }
-                }
-
-                var dependency = $"{className ?? ""}:{methodName ?? ""}";
-                if (dependency != ":")
-                {
-                    dependencies.Add(dependency);
-                }
-            }
-        }
-
-        return dependencies.Distinct().ToArray();
-    }
 
     private static string EscapeString(string value)
     {
@@ -5062,13 +4996,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
 
         if (method.ReturnType is INamedTypeSymbol { Arity: 0, ContainingType: null } type
-            && type.ContainingNamespace is
-            {
-                Name: "Tasks",
-                ContainingNamespace.Name: "Threading",
-                ContainingNamespace.ContainingNamespace.Name: "System",
-                ContainingNamespace.ContainingNamespace.ContainingNamespace.IsGlobalNamespace: true
-            })
+            && IsSystemThreadingTasksNamespace(type.ContainingNamespace))
         {
             return type.Name switch
             {
@@ -5079,6 +5007,26 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
 
         return StandardReturnType.Custom;
+    }
+
+    private static bool IsSystemThreadingTasksNamespace(INamespaceSymbol? namespaceSymbol)
+    {
+        return namespaceSymbol is
+        {
+            Name: "Tasks",
+            ContainingNamespace:
+            {
+                Name: "Threading",
+                ContainingNamespace:
+                {
+                    Name: "System",
+                    ContainingNamespace:
+                    {
+                        IsGlobalNamespace: true
+                    }
+                }
+            }
+        };
     }
 
     private static TestMethodSourceCode PreGenerateMethodCode(TestMethodMetadata testMethod)
@@ -5111,7 +5059,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             ParametersArrayCode = parameterParts?.Array,
             InvokeBodyCode = PreGenerateInvokeBody(testMethod),
             TestDataSourcesCode = PreGenerateMethodDataSourcesExpression(testMethod),
-            DependenciesCode = PreGenerateDependenciesExpression(method),
+            DependenciesCode = PreGenerateDependenciesExpression(method, testMethod.CompilationContext),
         };
     }
 
@@ -5201,15 +5149,22 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// <summary>
     /// Returns a TestDependency[] expression, or null if empty (factory default).
     /// </summary>
-    private static string? PreGenerateDependenciesExpression(IMethodSymbol methodSymbol)
+    private static string? PreGenerateDependenciesExpression(IMethodSymbol methodSymbol, CompilationContext compilationContext)
     {
-        var dependsOnAttributes = methodSymbol.GetAttributes()
-            .Concat(methodSymbol.ContainingType.GetAttributes())
-            .Where(attr => attr.AttributeClass?.Name == "DependsOnAttribute" &&
-                          attr.AttributeClass.ContainingNamespace?.ToDisplayString() == "TUnit.Core")
-            .ToArray();
+        var classDependencies = compilationContext.GetClassAttributeInfo(methodSymbol.ContainingType).DependsOnAttributes;
+        List<AttributeData>? methodDependencies = null;
 
-        if (dependsOnAttributes.Length == 0)
+        foreach (var attribute in methodSymbol.GetAttributes())
+        {
+            if (attribute.IsTUnitCoreDependsOnAttribute())
+            {
+                (methodDependencies ??= []).Add(attribute);
+            }
+        }
+
+        var methodDependencyCount = methodDependencies?.Count ?? 0;
+        var totalCount = methodDependencyCount + classDependencies.Length;
+        if (totalCount == 0)
         {
             return null;
         }
@@ -5218,10 +5173,13 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         writer.AppendLine("new global::TUnit.Core.TestDependency[]");
         writer.AppendLine("{");
         writer.Indent();
-        for (var i = 0; i < dependsOnAttributes.Length; i++)
+        for (var i = 0; i < totalCount; i++)
         {
-            GenerateTestDependency(writer, dependsOnAttributes[i]);
-            if (i < dependsOnAttributes.Length - 1)
+            var attribute = i < methodDependencyCount
+                ? methodDependencies![i]
+                : classDependencies[i - methodDependencyCount];
+            GenerateTestDependency(writer, attribute);
+            if (i < totalCount - 1)
             {
                 writer.AppendLine(",");
             }
@@ -5237,11 +5195,16 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// </summary>
     private static string? PreGenerateMethodDataSourcesExpression(TestMethodMetadata testMethod)
     {
-        var methodDataSources = testMethod.MethodSymbol.GetAttributes()
-            .Where(a => DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass))
-            .ToArray();
+        List<AttributeData>? methodDataSources = null;
+        foreach (var attribute in testMethod.MethodAttributes)
+        {
+            if (DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass))
+            {
+                (methodDataSources ??= []).Add(attribute);
+            }
+        }
 
-        if (methodDataSources.Length == 0)
+        if (methodDataSources is null)
         {
             return null;
         }
@@ -5264,9 +5227,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// </summary>
     private static string? PreGenerateClassDataSourcesExpression(INamedTypeSymbol typeSymbol, CompilationContext compilationContext)
     {
-        var classDataSources = typeSymbol.GetAttributesIncludingBaseTypes()
-            .Where(a => DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass))
-            .ToArray();
+        var classDataSources = compilationContext.GetClassAttributeInfo(typeSymbol).ClassDataSources;
 
         if (classDataSources.Length == 0)
         {
@@ -5798,22 +5759,17 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             return TestReturnPattern.Void;
         }
 
-        var returnTypeName = method.ReturnType.ToDisplayString();
-
-        if (returnTypeName == "System.Threading.Tasks.ValueTask")
+        if (method.ReturnType is INamedTypeSymbol { ContainingType: null } returnType
+            && IsSystemThreadingTasksNamespace(returnType.ContainingNamespace))
         {
-            return TestReturnPattern.ValueTask;
-        }
-
-        if (returnTypeName.StartsWith("System.Threading.Tasks.ValueTask<", StringComparison.Ordinal))
-        {
-            return TestReturnPattern.ValueTaskOfT;
-        }
-
-        if (returnTypeName.StartsWith("System.Threading.Tasks.Task", StringComparison.Ordinal) ||
-            returnTypeName.StartsWith("Task<", StringComparison.Ordinal))
-        {
-            return TestReturnPattern.Task;
+            return (returnType.Name, returnType.Arity) switch
+            {
+                ("ValueTask", 0) => TestReturnPattern.ValueTask,
+                ("ValueTask", 1) => TestReturnPattern.ValueTaskOfT,
+                ("Task", 0) => TestReturnPattern.Task,
+                ("Task", 1) => TestReturnPattern.Task,
+                _ => TestReturnPattern.Unknown
+            };
         }
 
         return TestReturnPattern.Unknown;
@@ -6145,19 +6101,61 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             .OfType<IMethodSymbol>()
             .ToArray();
 
-        var result = new List<IMethodSymbol>();
+        var overriddenMethods = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+        var hidingCandidatesByName = new Dictionary<string, List<IMethodSymbol>>(StringComparer.Ordinal);
+        var inheritedCandidates = new List<IMethodSymbol>();
+
         foreach (var method in allMethods)
         {
-            if (!method.GetAttributes().Any(attr => attr.IsTestAttribute())
-                || SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, derivedClass.OriginalDefinition))
+            if (method.OverriddenMethod is not null)
+            {
+                for (var overridden = method.OverriddenMethod; overridden is not null; overridden = overridden.OverriddenMethod)
+                {
+                    overriddenMethods.Add(overridden);
+                }
+            }
+
+            if (!HasTestAttribute(method))
             {
                 continue;
             }
 
-            // Include undecorated overrides and declarations in intermediate bases.
-            // Only non-override hiding requires an explicit [Test] attribute.
-            var isSuppressed = allMethods.Any(derived => OverridesMethod(derived, method)
-                || (derived.GetAttributes().Any(attr => attr.IsTestAttribute()) && IsMethodHiding(derived, method)));
+            if (!method.IsOverride)
+            {
+                if (!hidingCandidatesByName.TryGetValue(method.Name, out var hidingCandidates))
+                {
+                    hidingCandidatesByName[method.Name] = hidingCandidates = new List<IMethodSymbol>();
+                }
+
+                hidingCandidates.Add(method);
+            }
+
+            if (!SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, derivedClass.OriginalDefinition))
+            {
+                inheritedCandidates.Add(method);
+            }
+        }
+
+        var result = new List<IMethodSymbol>();
+        foreach (var method in inheritedCandidates)
+        {
+            if (overriddenMethods.Contains(method))
+            {
+                continue;
+            }
+
+            var isSuppressed = false;
+            if (hidingCandidatesByName.TryGetValue(method.Name, out var hidingCandidates))
+            {
+                foreach (var hidingCandidate in hidingCandidates)
+                {
+                    if (IsMethodHiding(hidingCandidate, method))
+                    {
+                        isSuppressed = true;
+                        break;
+                    }
+                }
+            }
 
             if (!isSuppressed)
             {
@@ -6166,6 +6164,19 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         }
 
         return result;
+    }
+
+    private static bool HasTestAttribute(IMethodSymbol method)
+    {
+        foreach (var attribute in method.GetAttributes())
+        {
+            if (attribute.IsTestAttribute())
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool OverridesMethod(IMethodSymbol candidate, IMethodSymbol baseMethod)
