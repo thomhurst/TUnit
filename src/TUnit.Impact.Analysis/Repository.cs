@@ -45,7 +45,10 @@ internal sealed record Repository(string Root, string[] Projects, string[] Chang
         var diff = await GitAsync(root, "diff", "--no-renames", "--name-only", "-z", mergeBase, "--");
         var untracked = await GitAsync(root, "ls-files", "--others", "--exclude-standard", "-z");
         var tracked = await GitAsync(root, "ls-files", "--cached", "-z");
-        var files = Paths(tracked + untracked).ToArray();
+        // The index still lists a file that was deleted without staging. Leave it out: the project graph cache compares this list to
+        // decide whether a project has the same files.
+        var deleted = await GitAsync(root, "ls-files", "--deleted", "-z");
+        var files = Paths(tracked + untracked).Except(Paths(deleted), StringComparer.Ordinal).ToArray();
         var projects = files
             .Where(IsProject)
             .Where(path => File.Exists(Path.Combine(root, path)))

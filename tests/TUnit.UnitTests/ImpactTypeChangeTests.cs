@@ -1091,7 +1091,8 @@ public class ImpactTypeChangeTests
             files[file] = text;
         }
 
-        var edited = Edit(files, ("Reporter.cs", "Report(int value) => value * 2", "Report(long value) => (int)(value * 2)"));
+        // The changed attribute makes the edit count for the whole type, not only for the callers of the method.
+        var edited = Edit(files, ("Reporter.cs", "public static int Report(int value) => value * 2", "[System.ComponentModel.Browsable(false)] public static int Report(long value) => (int)(value * 2)"));
         await Assert.That(Select(files, edited)).IsEqualTo(expected).Because(scenario);
     }
 
@@ -1104,7 +1105,7 @@ public class ImpactTypeChangeTests
         var middle = Emit("Middle", "namespace Mid; public class Middle : Root.Owner { }", root);
         var leaf = Emit("Leaf", "namespace Top; public class Leaf : Mid.Middle { }", middle, root);
         var source = new SourceImpact { Reach = new() };
-        source.Read("Root/Owner.cs", owner, owner.Replace("Report(int value)", "Report(long value)").Replace("=> value;", "=> (int)value;"), true);
+        source.Read("Root/Owner.cs", owner, owner.Replace("public static int Report(int value)", "[System.ComponentModel.Browsable(false)] public static int Report(long value)").Replace("=> value;", "=> (int)value;"), true);
         var compilation = CSharpCompilation.Create("Suite",
             [CSharpSyntaxTree.ParseText("using TUnit.Core; public class LeafTests { [Test] public void Reports() => Top.Leaf.Report(2); }", path: Path.GetFullPath("Suite/LeafTests.cs"))],
             [.. ImpactReachabilityTests.References, leaf, middle, root], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -1131,7 +1132,7 @@ public class ImpactTypeChangeTests
     {
         const string before = "namespace Other; public static class Helper { public static int Create(int a) => a; }";
         var source = new SourceImpact { Reach = new() };
-        source.Read("Other/Helper.cs", before, before.Replace("int Create(int a)", "int Create(long a)").Replace("=> a;", "=> (int)a;"), true);
+        source.Read("Other/Helper.cs", before, before.Replace("public static int Create(int a)", "[System.ComponentModel.Browsable(false)] public static int Create(long a)").Replace("=> a;", "=> (int)a;"), true);
         var compilation = CSharpCompilation.Create("Fixture",
             [CSharpSyntaxTree.ParseText("namespace Lib; public static class Gadget { public static int Size() => Create(); private static int Create() => 2; }", path: Path.GetFullPath("Lib/Gadget.cs"))],
             ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -1618,7 +1619,7 @@ public class ImpactTypeChangeTests
             ["Suite.cs"] = "using Lib; using TUnit.Core; public class AdderTests { [Test] public void Adds() => Adder.Add(1, 2); } " +
                 "public class SetupTests { [Test] public void Attempts() => Setup.Attempts(); }"
         };
-        var edited = Edit(files, ("Retry.cs", "Limit(int attempts, bool forever = false) => forever ? int.MaxValue : attempts", "Limit(int attempts) => attempts"),
+        var edited = Edit(files, ("Retry.cs", "public static int Limit(int attempts, bool forever = false) => forever ? int.MaxValue : attempts", "[System.ComponentModel.Browsable(false)] public static int Limit(int attempts) => attempts"),
             ("Setup.cs", "Retry.Limit(3, forever: false)", "Retry.Limit(3)"));
         var reasons = new Dictionary<string, string>();
         await Assert.That(Select(files, edited, reasons: reasons)).IsEqualTo(expected).Because(scenario);
@@ -1699,6 +1700,157 @@ public class ImpactTypeChangeTests
                 """
         };
         await Assert.That(Select(files, Edit(files, ("Lib.cs", old, replacement)))).IsEqualTo(expected).Because(scenario);
+    }
+
+    // The edit changes the declaration of Edited. "Calls" uses it, and "Other" only uses another member of the type (#8324).
+    [Test]
+    [Arguments("accessibility", "private int Edited(int a) => a;", "public int Edited(int a) => a;")]
+    [Arguments("optional parameter", "public int Edited(int a) => a;", "public int Edited(int a, int b = 1) => a;")]
+    [Arguments("return type", "public int Edited(int a) => a;", "public long Edited(int a) => a;")]
+    [Arguments("async", "public System.Threading.Tasks.Task Edited(int a) => null!;", "public async System.Threading.Tasks.Task Edited(int a) => await System.Threading.Tasks.Task.Yield();")]
+    [Arguments("static", "public static int Edited(int a) => a;", "public static int Edited(int a, int b = 1) => a;")]
+    [Arguments("private static", "private static int Edited(int a) => a;", "private static int Edited(int a, int b = 1) => a;")]
+    public async Task A_Changed_Declaration_Only_Keeps_What_Calls_The_Method(string scenario, string old, string text)
+    {
+        foreach (var kind in (string[])["class", "record", "struct"])
+        {
+            var files = new Dictionary<string, string>
+            {
+                ["Lib.cs"] = "namespace Lib; public interface IService { int Other(int a); } public " + kind + " Service : IService { public int Other(int a) => a; public int Call() { _ = Edited(1); return 1; } " + old + " }",
+                ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void Calls() => new Service().Call(); [Test] public void Other() { " +
+                    // Boxing a struct names it, so everything that reflection finds in it counts.
+                    (kind == "struct" ? "new Service().Other(1);" : "IService service = new Service(); service.Other(1);") + " } }"
+            };
+            await Assert.That(Select(files, Edit(files, ("Lib.cs", old, text)))).IsEqualTo("Calls").Because(scenario + " in a " + kind);
+        }
+    }
+
+    [Test]
+    [Arguments("a base type", "public class Root { public int Edited(long a) => 1; } public class Service : Root { public int Other() => 1; public int Edited(int a) => 1; }",
+        "Edited(int a)", "Edited(string a)", "_ = new Service().Edited(1);")]
+    [Arguments("a delegate property of a base type", "public class Root { public System.Func<int, int> Edited => value => value + 10; } public class Service : Root { public int Other() => 1; public int Edited(int a) => a; }",
+        "public int Edited(int a)", "private int Edited(int a)", "_ = new Service().Edited(1);")]
+    [Arguments("a delegate field of a base type", "public class Root { public System.Func<int, int> Edited = value => value + 10; } public class Service : Root { public int Other() => 1; public int Edited(int a) => a; }",
+        "public int Edited(int a)", "private int Edited(int a)", "_ = new Service().Edited(1);")]
+    [Arguments("a base type, for a call without a receiver", "public class Root { public int Edited(long a) => 1; } public class Service : Root { public int Other() => 1; public int Go() => Edited(1); public int Edited(int a) => 1; }",
+        "Edited(int a)", "Edited(string a)", "_ = new Service().Go();")]
+    [Arguments("a base type, for a method group", "public class Root { public int Edited(int a) => 1; } public class Service : Root { public int Other() => 1; public int Edited(object a) => 1; public int Edited(int a, int b) => 1; }",
+        "Edited(object a)", "Edited(string a)", "System.Func<int, int> run = new Service().Edited; _ = run(1);")]
+    [Arguments("an extension method", "public static class More { public static int Edited(this Service service, int a) => a; } public class Root { } public class Service : Root { public int Other() => 1; public int Edited(int a) => a; }",
+        "public int Edited(int a) => a; }", "public int Edited(string a) => 1; }", "_ = new Service().Edited(1);")]
+    [Arguments("an extension method, behind a conditional access", "public static class More { public static int Edited(this Service service, int a) => a; } public class Root { } public class Service : Root { public int Other() => 1; public int Edited(int a) => a; }",
+        "public int Edited(int a) => a; }", "public int Edited(string a) => 1; }", "Service? service = new(); _ = service?.Edited(1);")]
+    public async Task A_Call_That_Binds_To_Another_Type_After_The_Edit_Is_Kept(string scenario, string code, string old, string text, string use)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib; " + code,
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void Calls() { " + use + " } [Test] public void Unrelated() { } }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", old, text)))).IsEqualTo("Calls").Because(scenario);
+    }
+
+    // The call looks in types that never had the edited method, so it cannot have run it.
+    [Test]
+    [Arguments("inherited call", "_ = new Other().Edited(1);")]
+    [Arguments("inherited call without a receiver", "_ = new Other().Go();")]
+    public async Task A_Call_Of_An_Unrelated_Method_With_The_Same_Name_Is_Not_Kept(string scenario, string use)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib; public class Root { public int Edited(int a) => 1; } public class Other : Root { public int Go() => Edited(1); } " +
+                "public class Base { public int Edited(long a) => 1; } public class Middle : Base { public int Edited(int a) => a; } public class Leaf : Middle { }",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void Unrelated() { " + use + " } [Test] public void Calls() => _ = new Leaf().Edited(1); }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "public int Edited(int a) => a;", "public int Edited(string a) => 1;")))).IsEqualTo("Calls").Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Name_From_A_Static_Import_That_Binds_To_Another_Type_After_The_Edit_Is_Kept()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib; public static class One { public static int Edited(int a) => a; } public static class Two { public static int Edited(long a) => 2; }",
+            ["Suite.cs"] = "using static Lib.One; using static Lib.Two; using TUnit.Core; public class Tests { [Test] public void Calls() => _ = Edited(1); [Test] public void Other() { } }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "Edited(int a) => a", "Edited(string a) => 1")))).IsEqualTo("Calls");
+    }
+
+    // The method can have implemented the member, and the interface or a base type does now. The call names neither.
+    [Test]
+    [Arguments("default of the interface", "public interface IService { int Edited(int a) => 1; } public class Service : IService { public int Edited(int a) => a; }")]
+    [Arguments("base type", "public interface IService { int Edited(int a); } public class Root { public int Edited(int a) => 1; } public class Service : Root, IService { public int Edited(int a) => a; }")]
+    [Arguments("derived type", "public interface IService { int Edited(int a) => 1; } public class Root { public int Edited(int a) => a; } public class Service : Root, IService { }")]
+    public async Task A_Method_That_No_Longer_Implements_An_Interface_Keeps_The_Type(string scenario, string code)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib; " + code,
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void Calls() { IService service = new Service(); service.Edited(1); } [Test] public void Other() { } }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "public int Edited(int a) => a;", "public int Edited(string a) => 1;")))).IsEqualTo("Calls").Because(scenario);
+    }
+
+    [Test]
+    [Arguments("virtual", "public class Service { public int Other() => 1; public virtual int Edited(int a) => 1; }", "Edited(int a)", "Edited(long a)")]
+    [Arguments("virtual before", "public class Service { public int Other() => 1; public virtual int Edited(int a) => a; }", "public virtual int", "public int")]
+    [Arguments("attribute", "public class Service { public int Other() => 1; public int Edited(int a) => a; }", "public int Edited", "[System.Obsolete] public int Edited")]
+    [Arguments("attribute of a parameter", "public class Service { public int Other() => 1; public int Edited(object? a) => 1; }", "object? a", "[System.Diagnostics.CodeAnalysis.AllowNull] object a")]
+    [Arguments("method that C# calls", "public class Service { public int Other() => 1; public void Deconstruct(out int a, out int b) { a = 1; b = 1; } }", "out int b", "out long b")]
+    [Arguments("renamed", "public class Service { public int Other() => 1; public int Edited(int a) => a; }", "Edited(int a)", "Renamed(int a)")]
+    [Arguments("two overloads", "public class Service { public int Other() => 1; public int Edited(int a) => a; public int Edited(int a, int b) => a; }", "(int a", "(long c, int a")]
+    public async Task A_Declaration_That_Matters_Without_A_Call_Keeps_The_Type(string scenario, string code, string old, string text)
+    {
+        var files = new Dictionary<string, string>
+        {
+            // Without a base type, a removed method is compared by its name.
+            ["Lib.cs"] = "namespace Lib; public class Root { } " + code.Replace("class Service", "class Service : Root"),
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void Uses() => new Service().Other(); [Test] public void Unrelated() { } }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", old, text)))).IsEqualTo("Uses").Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Changed_Declaration_Keeps_The_Users_Of_A_Branch_That_The_Edit_Drops()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "using System; namespace Lib; public class A { } public class B { } public class ForA { } public class ForB { } " +
+                "public static class Helper { internal static object Get(Type type) { if (type == typeof(A)) return new ForA(); if (type == typeof(B)) return new ForB(); return null!; } } " +
+                "public static class Resolver { public static object? Get<T>() => Helper.Get(typeof(T)); }",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void UsesA() => Resolver.Get<A>(); [Test] public void UsesB() => Resolver.Get<B>(); [Test] public void Other() { } }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "object Get(Type type)", "object? Get(Type type)"), ("Lib.cs", "if (type == typeof(B)) return new ForB(); ", ""))))
+            .IsEqualTo("UsesA,UsesB");
+    }
+
+    [Test]
+    public async Task A_Changed_Declaration_Keeps_Code_That_Lists_The_Members()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib; public class Root { } public class Service : Root { public int Other() => 1; public int Edited(int a) => 1; }",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void Reflects() => _ = typeof(Service).GetMethods().Length; " +
+                "[Test] public void Searches() => _ = typeof(Tests).Assembly.GetTypes().Length; [Test] public void Uses() => new Service().Other(); }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "Edited(int a)", "Edited(long a)")))).IsEqualTo("Reflects,Searches");
+    }
+
+    // A type that MVC found before the edit is gone from the index, or no longer one of those types (#8321).
+    [Test]
+    [Arguments("removed", "public class PingController { public int Get() => 1; }", "public class PingController { public int Get() => 1; }", "", "Mvc")]
+    [Arguments("other base", "public class Ping : Microsoft.AspNetCore.Mvc.ControllerBase { }", " : Microsoft.AspNetCore.Mvc.ControllerBase", "", "Mvc")]
+    [Arguments("added", "public class Marker { }", "public class Marker { }", "public class PingController { public int Get() => 1; } public class Marker { }", "Mvc")]
+    [Arguments("added action", "public class PingController { }", "public class PingController { }", "public class PingController { public int Get() => 1; }", "Mvc")]
+    [Arguments("field of another class", "public class Marker { public int A = 1; }", "public class Marker { public int A = 1; }", "public class Marker { public int A = 2; }", "")]
+    public async Task Adding_Controllers_Keeps_The_Test_When_MVC_Can_Find_Other_Types(string scenario, string code, string old, string text, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib; public class Kept { } " + code,
+            ["Suite.cs"] = "using Microsoft.Extensions.DependencyInjection; using TUnit.Core; public class Tests { [Test] public void Mvc() => Registration.AddControllers(null!); [Test] public void Other() { } }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", old, text)))).IsEqualTo(expected).Because(scenario);
     }
 
     [Test]
