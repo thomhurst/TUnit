@@ -57,6 +57,9 @@ internal sealed class TestDispatcher
     private readonly SemaphoreSlim _wakeHandled = new(0);
     private readonly Action _kick;
 
+    // One delegate for the run: Task.Run with a lambda would make a closure and a delegate per test.
+    private readonly Func<object?, Task> _runNode;
+
     // --- Owned by the dispatcher loop ---
     private readonly Dictionary<AbstractExecutableTest, SchedulerNode> _nodes = new(TUnit.Core.Helpers.ReferenceEqualityComparer<AbstractExecutableTest>.Instance);
     private readonly SortedSet<SchedulerNode> _ready = new(SchedulerNode.ReadyOrder);
@@ -92,6 +95,7 @@ internal sealed class TestDispatcher
         _reportUnschedulable = reportUnschedulable;
         _logger = logger;
         _kick = () => Post(new Signal(SignalKind.Kick));
+        _runNode = node => RunNodeAsync((SchedulerNode) node!);
         _resources = new RunResources(
             global,
             scopes ?? FixtureOpenings.Instance,
@@ -114,6 +118,10 @@ internal sealed class TestDispatcher
     public async Task RunAsync(IReadOnlyList<SchedulerNode> nodes, CancellationToken cancellationToken)
     {
         _cancellationToken = cancellationToken;
+#if NET
+        // Sized once for the run's tests, rather than grown step by step as they are added.
+        _nodes.EnsureCapacity(nodes.Count);
+#endif
         AddNodes(nodes);
 
         // A limit that changes, or a cancelled fixture that stops occupying a limiter's place,
@@ -604,7 +612,8 @@ internal sealed class TestDispatcher
         }
 
         EndWaits(node);
-        node.Test.ExecutionTask = Task.Run(() => RunNodeAsync(node));
+        // What Task.Run does, with the node passed as state.
+        node.Test.ExecutionTask = Task.Factory.StartNew(_runNode, node, CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default).Unwrap();
     }
 
     private async Task RunNodeAsync(SchedulerNode node)

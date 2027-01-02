@@ -413,6 +413,10 @@ internal sealed class ModeResource(ParallelismActivity activity) : SchedulerReso
     // The running tests of each mode (see SchedulerNode.ModeKey).
     private readonly Dictionary<string, HashSet<SchedulerNode>> _holders = new(StringComparer.Ordinal);
 
+    // The set of the last mode whose holders all left, for the next mode that gets holders:
+    // tests that run one at a time ([NotInParallel]) would otherwise each make a new set.
+    private HashSet<SchedulerNode>? _emptyHolders;
+
     // Per planning batch: ready or parked nodes in each phase. A later batch does not wait for
     // an earlier one's phases, which can depend on the test that added it (#8095).
     private readonly Dictionary<int, int[]> _activeByPhase = [];
@@ -448,7 +452,9 @@ internal sealed class ModeResource(ParallelismActivity activity) : SchedulerReso
     {
         if (!_holders.TryGetValue(node.ModeKey, out var holders))
         {
-            _holders.Add(node.ModeKey, holders = []);
+            holders = _emptyHolders ?? [];
+            _emptyHolders = null;
+            _holders.Add(node.ModeKey, holders);
         }
 
         holders.Add(node);
@@ -467,6 +473,7 @@ internal sealed class ModeResource(ParallelismActivity activity) : SchedulerReso
         if (holders.Count == 0)
         {
             _holders.Remove(node.ModeKey);
+            _emptyHolders = holders;
         }
 
         if (node.Mode == SchedulingMode.Exclusive)
